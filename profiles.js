@@ -1,4 +1,5 @@
 import { PROMPT as matthewDaleHoffmanPrompt } from "./prompts/matthew-dale-hoffman.js";
+import { PROMPT as sandeepMahankaliPrompt } from "./prompts/sandeep-mahankali.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import {
   normalizeRequiredExperienceInput,
@@ -38,6 +39,35 @@ export const BUILTIN_PROFILES = [
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     // Repeat Accenture twice — two distinct roles in FIXED COMPANY HISTORY.
+    requiredExperience: []
+  },
+  {
+    id: "sandeep-mahankali",
+    label: "Sandeep Mahankali (Salesforce)",
+    promptTemplate: sandeepMahankaliPrompt,
+    templateId: "sandeep-classic",
+    resumeFilePrefix: "Sandeep_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Sandeep Mahankali",
+    email: "",
+    phone: "",
+    linkedin: "",
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Salesforce Technical Architect",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
     requiredExperience: []
   },
   {
