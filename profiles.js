@@ -34,7 +34,7 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Salesforce Developer",
+    signatureTitle: "Senior Salesforce Engineer",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
