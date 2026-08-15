@@ -14,7 +14,7 @@ export const BUILTIN_PROFILES = [
     id: "zivuruf-ledomag",
     label: "Zivuruf Ledomag (Salesforce)",
     promptTemplate: sandeepMahankaliPrompt,
-    templateId: "ruled-sans",
+    templateId: "ats-modern",
     resumeFilePrefix: "Zivuruf_Resume",
     builtin: true,
     kind: "resume",
