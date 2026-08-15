@@ -135,8 +135,8 @@ const CSS = `
 
 export const atsModernTemplate = {
   id: "ats-modern",
-  label: "Brightstar template 4",
-  description: "Calibri · corporate-blue headings · single column, ATS-friendly.",
+  label: "2 · ATS Calibri",
+  description: "Calibri · Workday/Taleo-safe · US Fortune 500 ATS.",
   render(data) {
     const name = escapeHtml(data.name || "Resume");
     const headline = escapeHtml(data.headline || "");

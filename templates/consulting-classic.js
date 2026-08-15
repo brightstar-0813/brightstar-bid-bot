@@ -184,8 +184,8 @@ function renderJobs(jobs) {
 
 export const consultingClassicTemplate = {
   id: "consulting-classic",
-  label: "Brightstar template 5",
-  description: "Georgia serif · company/location then title/dates · conservative recruiter look.",
+  label: "3 · US Consulting",
+  description: "Georgia · US Big 4 / McKinsey-style · senior consultant and architect.",
   render(data) {
     const name = escapeHtml(data.name || "Resume");
     const headline = escapeHtml(data.headline || "");
