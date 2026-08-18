@@ -1,4 +1,4 @@
-import { PROMPT as sandeepMahankaliPrompt } from "./prompts/sandeep-mahankali.js";
+import { PROMPT as dmarioLewisPrompt } from "./prompts/dmario-lewis.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
@@ -14,14 +14,14 @@ export const GENERIC_COVER_LETTER_PROMPT = coverLetterPrompt;
 /** Built-in prompts shipped as separate files under /prompts. */
 export const BUILTIN_PROFILES = [
   {
-    id: "sandeep-mahankali",
-    label: "Sandeep Mahankali (Salesforce)",
-    promptTemplate: sandeepMahankaliPrompt,
+    id: "dmario-lewis",
+    label: "D'mario Lewis (Salesforce)",
+    promptTemplate: dmarioLewisPrompt,
     templateId: "ats-modern",
-    resumeFilePrefix: "Sandeep_Resume",
+    resumeFilePrefix: "Lewis_Resume",
     builtin: true,
     kind: "resume",
-    name: "Sandeep Mahankali",
+    name: "D'mario Lewis",
     email: "",
     phone: "",
     linkedin: "",
@@ -36,7 +36,7 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Salesforce Technical Architect",
+    signatureTitle: "Senior Salesforce Engineer",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
@@ -53,7 +53,7 @@ export const BUILTIN_PROFILES = [
 
 export { resolveExperienceRulesForPerson, normalizeRequiredExperienceInput, parseRequiredExperienceFromPrompt };
 
-export const DEFAULT_PROFILE_ID = "sandeep-mahankali";
+export const DEFAULT_PROFILE_ID = "dmario-lewis";
 
 /** @deprecated Use BUILTIN_PROFILES or getAllProfiles(). */
 export const PROFILES = BUILTIN_PROFILES;
