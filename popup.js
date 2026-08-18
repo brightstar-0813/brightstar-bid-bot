@@ -493,7 +493,7 @@ function promptNeedsPersonTemplate(prompt) {
   const p = String(prompt || "");
   if (!p.trim()) return true;
   if (!p.includes("{MASTER_RESUME}") || !p.includes("{NAME}") || !p.includes("{JD}")) return true;
-  if (/zivuruf\s+ledomag/i.test(p)) return true;
+  if (/zivuruf\s+ledomag|d.?mario\s+dirat/i.test(p)) return true;
   return false;
 }
 
@@ -521,7 +521,7 @@ function applyExtractedProfileToForm(parsed, resumeText, { resetEeo = true } = {
     personResumePromptEl.value = GENERIC_SENIOR_PROMPT;
   }
   const cover = String(personCoverPromptEl.value || "");
-  if (resetEeo || !cover.trim() || !cover.includes("{JD}") || /zivuruf\s+ledomag|matthew\s+dale/i.test(cover)) {
+  if (resetEeo || !cover.trim() || !cover.includes("{JD}") || /zivuruf\s+ledomag|matthew\s+dale|d.?mario\s+dirat/i.test(cover)) {
     personCoverPromptEl.value = GENERIC_COVER_LETTER_PROMPT;
   }
 }
