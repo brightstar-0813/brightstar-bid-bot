@@ -1,4 +1,5 @@
 import { PROMPT as dmarioLewisPrompt } from "./prompts/zuzeger.js";
+import { PROMPT as edrwinRevolorioPrompt } from "./prompts/edrwin-revolorio.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
@@ -37,6 +38,35 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "edrwin-revolorio",
+    label: "Edrwin Revolorio (Salesforce)",
+    promptTemplate: edrwinRevolorioPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Revolorio_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Edrwin Revolorio",
+    email: "",
+    phone: "",
+    linkedin: "",
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Engineer | Technical Lead",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
