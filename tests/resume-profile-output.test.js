@@ -33,13 +33,17 @@ test("normalizeResumeFilePrefix upgrades bare Resume from person name", () => {
   assert.equal(normalizeResumeFilePrefix("", "Maria Garcia"), "Garcia_Resume");
 });
 
-test("outputDirFromPerson matches built-in and custom naming", () => {
+test("outputDirFromPerson prefers sheet tab, then Applications-{Token}", () => {
   assert.equal(outputDirFromPerson({ resumeFilePrefix: "Dirat_Resume" }), "Applications-Dirat");
   assert.equal(
     outputDirFromPerson({ resumeFilePrefix: "Resume", name: "Zivuruf Kumar" }),
     "Applications-Kumar"
   );
   assert.equal(outputDirFromPerson({ name: "Ada Lovelace" }), "Applications-Lovelace");
+  assert.equal(
+    outputDirFromPerson({ sheetTabName: "Dirat-SF", resumeFilePrefix: "Dirat_Resume" }),
+    "Dirat-SF"
+  );
 });
 
 test("personOutputNameToken prefers configured prefix over JSON-ish fallbacks", () => {
@@ -68,28 +72,32 @@ test("normalizeDownloadsRelativeDir rejects absolute paths", () => {
   assert.equal(normalizeDownloadsRelativeDir("Applications"), "Applications");
 });
 
-test("join and resolve support shared root + person folder", () => {
+test("resolveOutputDirForPerson uses sheet tab as the single save folder", () => {
   assert.equal(joinDownloadsRelativeDirs("BrightstarBids", "Applications-Dirat"), "BrightstarBids/Applications-Dirat");
   assert.equal(
-    joinDownloadsRelativeDirs("BrightstarBids", "BrightstarBids/Dirat"),
-    "BrightstarBids/Dirat"
-  );
-  assert.equal(
     resolveOutputDirForPerson(
-      { resumeFilePrefix: "Dirat_Resume", outputDir: "" },
+      { resumeFilePrefix: "Dirat_Resume", outputDir: "", sheetTabName: "Dirat-SF" },
       { saveRoot: "BrightstarBids" }
     ),
-    "BrightstarBids/Applications-Dirat"
+    "Dirat-SF"
   );
   assert.equal(
     resolveOutputDirForPerson({ outputDir: "TeamA/Dirat" }, { saveRoot: "BrightstarBids" }),
-    "BrightstarBids/TeamA/Dirat"
+    "TeamA/Dirat"
+  );
+  assert.equal(
+    resolveOutputDirForPerson({ resumeFilePrefix: "Dirat_Resume", outputDir: "" }),
+    "Applications-Dirat"
   );
 });
 
-test("outputDirFromPerson prefers custom outputDir", () => {
+test("outputDirFromPerson prefers custom outputDir over sheet tab", () => {
   assert.equal(
-    outputDirFromPerson({ outputDir: "TeamA/Dirat", resumeFilePrefix: "Dirat_Resume" }),
+    outputDirFromPerson({
+      outputDir: "TeamA/Dirat",
+      sheetTabName: "Dirat-SF",
+      resumeFilePrefix: "Dirat_Resume"
+    }),
     "TeamA/Dirat"
   );
 });
