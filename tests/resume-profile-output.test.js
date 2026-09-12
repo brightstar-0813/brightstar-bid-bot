@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import {
   isGenericApplicationsDir,
   isGenericResumeFilePrefix,
+  joinDownloadsRelativeDirs,
   normalizeDownloadsRelativeDir,
   normalizeResumeFilePrefix,
   outputDirFromPerson,
   personOutputNameToken,
+  resolveOutputDirForPerson,
   resumeFilePrefixFromName
 } from "../resume-profile.js";
 
@@ -54,16 +56,47 @@ test("normalizeDownloadsRelativeDir rejects absolute paths", () => {
     "Applications-Pat"
   );
   assert.equal(
+    normalizeDownloadsRelativeDir("C:/Users/me/Downloads/BrightstarBids/Dirat"),
+    "BrightstarBids/Dirat"
+  );
+  assert.equal(
     normalizeDownloadsRelativeDir("D:\\Work\\JobHunting\\Applications-Custom\\x"),
-    "Applications-Custom"
+    "Applications-Custom/x"
   );
   assert.equal(normalizeDownloadsRelativeDir("/tmp/foo", "Applications"), "Applications");
-  assert.equal(normalizeDownloadsRelativeDir("Applications-Pat/extra"), "Applications-Pat");
+  assert.equal(normalizeDownloadsRelativeDir("Applications-Pat/extra"), "Applications-Pat/extra");
   assert.equal(normalizeDownloadsRelativeDir("Applications"), "Applications");
+});
+
+test("join and resolve support shared root + person folder", () => {
+  assert.equal(joinDownloadsRelativeDirs("BrightstarBids", "Applications-Dirat"), "BrightstarBids/Applications-Dirat");
+  assert.equal(
+    joinDownloadsRelativeDirs("BrightstarBids", "BrightstarBids/Dirat"),
+    "BrightstarBids/Dirat"
+  );
+  assert.equal(
+    resolveOutputDirForPerson(
+      { resumeFilePrefix: "Dirat_Resume", outputDir: "" },
+      { saveRoot: "BrightstarBids" }
+    ),
+    "BrightstarBids/Applications-Dirat"
+  );
+  assert.equal(
+    resolveOutputDirForPerson({ outputDir: "TeamA/Dirat" }, { saveRoot: "BrightstarBids" }),
+    "BrightstarBids/TeamA/Dirat"
+  );
+});
+
+test("outputDirFromPerson prefers custom outputDir", () => {
+  assert.equal(
+    outputDirFromPerson({ outputDir: "TeamA/Dirat", resumeFilePrefix: "Dirat_Resume" }),
+    "TeamA/Dirat"
+  );
 });
 
 test("isGenericApplicationsDir detects bare Applications only", () => {
   assert.equal(isGenericApplicationsDir("Applications"), true);
   assert.equal(isGenericApplicationsDir("Applications-Dirat"), false);
+  assert.equal(isGenericApplicationsDir("BrightstarBids/Dirat"), false);
   assert.equal(isGenericApplicationsDir(""), true);
 });
