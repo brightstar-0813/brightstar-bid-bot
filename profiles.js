@@ -1,5 +1,9 @@
 import { PROMPT as dmarioLewisPrompt } from "./prompts/zuzeger.js";
 import { PROMPT as edrwinRevolorioPrompt } from "./prompts/edrwin-revolorio.js";
+import { PROMPT as michaelIbeaPrompt } from "./prompts/nuliluz-gonu.js";
+import { PROMPT as carlosCapulongPrompt } from "./prompts/peverer.js";
+import { PROMPT as davidOliveiraPrompt } from "./prompts/kugol-lilobin.js";
+import { PROMPT as victorHolandaPrompt } from "./prompts/lezura-kuboduf.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
@@ -117,6 +121,134 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer | Technical Lead",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "nuliluz-gonu",
+    label: "Nuliluz Gonu (Salesforce)",
+    roleTrack: "sf",
+    promptTemplate: michaelIbeaPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Gonu_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Nuliluz Rumesi Vepuko Gonu",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Application Systems Analyst / Salesforce Developer",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "peverer",
+    label: "Penigo Kigukir (Salesforce)",
+    roleTrack: "sf",
+    promptTemplate: carlosCapulongPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Kigukir_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Penigo Mazilad Kigukir",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Engineer",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "kugol-lilobin",
+    label: "Kugol Lilobin (Salesforce)",
+    roleTrack: "sf",
+    promptTemplate: davidOliveiraPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Lilobin_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Kugol Givedir de Lilobin",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Engineer",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "lezura-kuboduf",
+    label: "Lezura Kuboduf (Salesforce)",
+    roleTrack: "sf",
+    promptTemplate: victorHolandaPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Kuboduf_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Lezura Nikigo de Kuboduf",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Engineer",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
@@ -554,9 +686,17 @@ export async function getCoverLetterProfile() {
   );
 }
 
+const BUILTIN_SF_PROFILE_IDS = new Set([
+  "zuzeger",
+  "edrwin-revolorio",
+  "nuliluz-gonu",
+  "peverer",
+  "kugol-lilobin",
+  "lezura-kuboduf"
+]);
+
 function isBuiltinSfProfile(person) {
-  const id = String(person?.id || "");
-  return id === "zuzeger" || id === "edrwin-revolorio";
+  return BUILTIN_SF_PROFILE_IDS.has(String(person?.id || ""));
 }
 
 /** Resume prompt for the active engineering track (session or saved default). */
