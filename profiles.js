@@ -66,7 +66,7 @@ export const DEFAULT_ATS_PASSWORD = "REMOVED_ATS_PASSWORD";
 export const BUILTIN_PROFILES = [
   {
     id: "zuzeger",
-    label: "Gusorup Dirat (Salesforce)",
+    label: "Gusorup Dirat",
     roleTrack: "sf",
     promptTemplate: dmarioLewisPrompt,
     templateId: "ats-modern",
@@ -98,7 +98,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "edrwin-revolorio",
-    label: "Edrwin Revolorio (Salesforce)",
+    label: "Edrwin Revolorio",
     roleTrack: "sf",
     promptTemplate: edrwinRevolorioPrompt,
     templateId: "ats-modern",
@@ -130,7 +130,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "nuliluz-gonu",
-    label: "Nuliluz Gonu (Salesforce)",
+    label: "Nuliluz Rumesi Vepuko Gonu",
     roleTrack: "sf",
     promptTemplate: michaelIbeaPrompt,
     templateId: "ats-modern",
@@ -162,7 +162,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "peverer",
-    label: "Penigo Kigukir (Salesforce)",
+    label: "Penigo Mazilad Kigukir",
     roleTrack: "sf",
     promptTemplate: carlosCapulongPrompt,
     templateId: "ats-modern",
@@ -194,7 +194,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "kugol-lilobin",
-    label: "Kugol Lilobin (Salesforce)",
+    label: "Kugol Givedir de Lilobin (Salesforce)",
     roleTrack: "sf",
     promptTemplate: davidOliveiraPrompt,
     templateId: "ats-modern",
@@ -226,7 +226,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "posudes",
-    label: "Kugol Lilobin (Data Engineering)",
+    label: "Kugol Givedir de Lilobin (Data Engineering)",
     roleTrack: "de",
     promptTemplate: davidOliveiraDePrompt,
     templateId: "ats-modern",
@@ -258,7 +258,7 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "lezura-kuboduf",
-    label: "Lezura Kuboduf (Salesforce)",
+    label: "Lezura Nikigo de Kuboduf",
     roleTrack: "sf",
     promptTemplate: victorHolandaPrompt,
     templateId: "ats-modern",
