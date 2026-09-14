@@ -1,5 +1,6 @@
 import { PROMPT as dmarioLewisPrompt } from "./prompts/dmario-lewis.js";
 import { PROMPT as edrwinRevolorioPrompt } from "./prompts/edrwin-revolorio.js";
+import { PROMPT as sandeepMahankaliPrompt } from "./prompts/sandeep-mahankali.js";
 import { PROMPT as michaelIbeaPrompt } from "./prompts/michael-ibea.js";
 import { PROMPT as carlosCapulongPrompt } from "./prompts/carlos-capulong.js";
 import { PROMPT as davidOliveiraPrompt } from "./prompts/david-oliveira.js";
@@ -98,14 +99,14 @@ export const BUILTIN_PROFILES = [
   },
   {
     id: "edrwin-revolorio",
-    label: "Edrwin Revolorio",
+    label: "Edrwin Steven Revolorio Zavala",
     roleTrack: "sf",
     promptTemplate: edrwinRevolorioPrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Revolorio_Resume",
     builtin: true,
     kind: "resume",
-    name: "Edrwin Revolorio",
+    name: "Edrwin Steven Revolorio Zavala",
     email: "",
     phone: "",
     linkedin: "",
@@ -123,6 +124,38 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer | Technical Lead",
+    masterResume: "",
+    coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "sandeep-mahankali",
+    label: "Sandeep Mahankali",
+    roleTrack: "sf",
+    promptTemplate: sandeepMahankaliPrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Mahankali_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "Sandeep Mahankali",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Salesforce Technical Architect | Senior Salesforce Engineer",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
@@ -723,6 +756,7 @@ export async function getCoverLetterProfile() {
 const BUILTIN_SF_PROFILE_IDS = new Set([
   "dmario-lewis",
   "edrwin-revolorio",
+  "sandeep-mahankali",
   "michael-ibea",
   "carlos-capulong",
   "david-oliveira",
