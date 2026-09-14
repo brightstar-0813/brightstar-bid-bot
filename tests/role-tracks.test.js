@@ -46,6 +46,7 @@ test("resolveEffectiveRoleTrack prefers session override", () => {
 
 test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () => {
   assert.equal(resolveRoleTrackForPerson({ id: "zuzeger" }), "sf");
+  assert.equal(resolveRoleTrackForPerson({ id: "zivuruf-ledomag" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ roleTrack: "de" }), "de");
 });
 
