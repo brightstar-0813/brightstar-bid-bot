@@ -3,8 +3,10 @@ import { PROMPT as edrwinRevolorioPrompt } from "./prompts/edrwin-revolorio.js";
 import { PROMPT as michaelIbeaPrompt } from "./prompts/michael-ibea.js";
 import { PROMPT as carlosCapulongPrompt } from "./prompts/carlos-capulong.js";
 import { PROMPT as davidOliveiraPrompt } from "./prompts/david-oliveira.js";
+import { PROMPT as davidOliveiraDePrompt } from "./prompts/david-oliveira-de.js";
 import { PROMPT as victorHolandaPrompt } from "./prompts/victor-holanda.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
+import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getTrackAtsAppendix,
@@ -219,6 +221,38 @@ export const BUILTIN_PROFILES = [
     signatureTitle: "Senior Salesforce Engineer",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "david-oliveira-de",
+    label: "David Oliveira (Data Engineering)",
+    roleTrack: "de",
+    promptTemplate: davidOliveiraDePrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Oliveira_Resume",
+    builtin: true,
+    kind: "resume",
+    name: "David Leandro de Oliveira",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
+    masterResume: ``,
+    coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
   },
@@ -695,8 +729,14 @@ const BUILTIN_SF_PROFILE_IDS = new Set([
   "victor-holanda"
 ]);
 
+const BUILTIN_DE_PROFILE_IDS = new Set(["david-oliveira-de"]);
+
 function isBuiltinSfProfile(person) {
   return BUILTIN_SF_PROFILE_IDS.has(String(person?.id || ""));
+}
+
+function isBuiltinDeProfile(person) {
+  return BUILTIN_DE_PROFILE_IDS.has(String(person?.id || ""));
 }
 
 /** Resume prompt for the active engineering track (session or saved default). */
@@ -709,8 +749,19 @@ export function resolvePromptTemplateForTrack(person, roleTrack) {
     (promptHasFixedCompanyHistory(prompt) || !isTrackDefaultPrompt(prompt));
 
   // Built-ins and Save-as-mine copies with FIXED COMPANY HISTORY / custom rich prompts
-  // keep their template when the session track matches SF / their saved track.
-  if (track === "sf" && (isBuiltinSfProfile(person) || promptHasFixedCompanyHistory(prompt))) {
+  // keep their template when the session track matches that person's engineering track.
+  if (
+    track === "sf" &&
+    (isBuiltinSfProfile(person) ||
+      (promptHasFixedCompanyHistory(prompt) && resolveRoleTrackForPerson(person) === "sf"))
+  ) {
+    return prompt ? rawPrompt : getTrackPromptTemplate(track);
+  }
+  if (
+    track === "de" &&
+    (isBuiltinDeProfile(person) ||
+      (promptHasFixedCompanyHistory(prompt) && resolveRoleTrackForPerson(person) === "de"))
+  ) {
     return prompt ? rawPrompt : getTrackPromptTemplate(track);
   }
 
