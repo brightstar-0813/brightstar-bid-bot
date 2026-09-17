@@ -94,7 +94,7 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Engineer / Salesforce Architect",
+    signatureTitle: "Senior Salesforce Engineer | Technical Architect",
     masterResume: "",
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
