@@ -40,7 +40,6 @@ import {
   getSfPromptVersion,
   normalizeSfPromptVersion
 } from "./prompts/sf-test.js";
-import { PROMPT as aiV2Prompt } from "./prompts/ai-v2.js";
 import { PROMPT as resumeV3Prompt } from "./prompts/resume-v3.js";
 import { buildMustProveBlock, selectProjectBankExcerpts } from "./ats-score.js";
 import {
@@ -868,15 +867,13 @@ export function resolvePromptTemplateForTrack(person, roleTrack) {
 }
 
 /**
- * Resume prompt after the v1 / test / v2 / v3 switch.
+ * Resume prompt after the v1 / test / v3 switch.
  * Test replaces the person's stored prompt on the SF track only.
- * v2 is the shared AI prompt. v3 is the shared ATS resume prompt.
- * Both apply for any person and any track.
+ * v3 is the shared ATS resume prompt and applies for any person and any track.
  * Employer checks still read person.promptTemplate, not this result.
  */
 export function resolveResumePromptForVersion(person, roleTrack, sfPromptVersion = "v1") {
   const version = normalizeSfPromptVersion(sfPromptVersion);
-  if (version === "v2") return aiV2Prompt;
   if (version === "v3") return resumeV3Prompt;
   const track = normalizeRoleTrackId(roleTrack);
   if (track === "sf" && version === "test") return sfTestPrompt;
@@ -925,10 +922,7 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
     extras.sfPromptVersion != null ? extras.sfPromptVersion : await getSfPromptVersion()
   );
   const resolvedTemplate = resolveResumePromptForVersion(person, roleTrack, sfPromptVersion);
-  const promptTemplate =
-    sfPromptVersion === "v2"
-      ? resolvedTemplate
-      : ensureSfProjectBankInTemplate(resolvedTemplate, roleTrack);
+  const promptTemplate = ensureSfProjectBankInTemplate(resolvedTemplate, roleTrack);
   if (!promptTemplate) {
     throw new Error("Selected profile has no prompt content.");
   }
@@ -954,11 +948,10 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
       sfProjectBank: sfProjectBank || SF_ENTERPRISE_PROJECT_BANK
     }
   );
-  const instructionTrack = sfPromptVersion === "v2" ? "ai" : roleTrack;
-  const mustProve = buildMustProveBlock(jdText, instructionTrack, {
+  const mustProve = buildMustProveBlock(jdText, roleTrack, {
     companyName: extras.companyName || ""
   });
-  const atsAppendix = getTrackAtsAppendix(instructionTrack);
+  const atsAppendix = getTrackAtsAppendix(roleTrack);
   let prompt = mustProve ? `${body}\n\n${mustProve}\n\n${atsAppendix}` : `${body}\n\n${atsAppendix}`;
 
   const humanizeMode = normalizeStrongHumanizeMode(
@@ -977,7 +970,7 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
       site: extras.site || ""
     });
   if (applyHumanize) {
-    prompt = `${prompt}\n\n${buildStrongHumanizeAppendix(instructionTrack)}`;
+    prompt = `${prompt}\n\n${buildStrongHumanizeAppendix(roleTrack)}`;
   }
   const additional = String(extras.additionalPrompt || "").trim();
   if (additional) {
