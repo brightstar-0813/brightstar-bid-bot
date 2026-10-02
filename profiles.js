@@ -1,24 +1,24 @@
-import { PROMPT as dmarioLewisPrompt } from "./prompts/zuzeger.js";
-import { PROMPT as sandeepUnnikrishnanPrompt } from "./prompts/zivuruf-unnikrishnan.js";
-import { PROMPT as sandeepMahankaliPrompt } from "./prompts/zivuruf-ledomag.js";
-import { PROMPT as michaelIbeaPrompt } from "./prompts/nuliluz-gonu.js";
-import { PROMPT as carlosCapulongPrompt } from "./prompts/peverer.js";
-import { PROMPT as davidOliveiraPrompt } from "./prompts/kugol-lilobin.js";
-import { PROMPT as davidOliveiraDePrompt } from "./prompts/posudes.js";
-import { PROMPT as victorHolandaPrompt } from "./prompts/lezura-kuboduf.js";
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
+import {
+  PENIGO_KIGUKIR_MASTER,
+  KUGOL_LILOBIN_SF_MASTER,
+  DISAVU_DIRAT_MASTER,
+  NULILUZ_GONU_MASTER,
+  ZIVURUF_LEDOMAG_MASTER,
+  ZIVURUF_UNNIKRISHNAN_MASTER,
+  LEZURA_KUBODUF_MASTER
+} from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
-  ATS_RECRUITER_PASS,
   getTrackAtsAppendix,
   getTrackCoverLetterTemplate,
   getTrackPromptTemplate,
   isTrackDefaultCoverLetter,
-  isTrackDefaultPrompt,
   normalizeRoleTrackId,
   resolveEffectiveRoleTrack,
   resolveRoleTrackForPerson,
+  ATS_RECRUITER_PASS,
   ROLE_TRACK_LIST
 } from "./role-tracks.js";
 import {
@@ -34,13 +34,14 @@ import {
   shouldApplyStrongHumanize
 } from "./prompts/humanize-resume.js";
 import { SF_ENTERPRISE_PROJECT_BANK } from "./prompts/sf-enterprise-projects.js";
-import {
-  PROMPT as sfTestPrompt,
-  SF_TEST_HEADLINE_OVERRIDE,
-  getSfPromptVersion,
-  normalizeSfPromptVersion
-} from "./prompts/sf-test.js";
+import { PROMPT as sfTestPrompt, SF_TEST_HEADLINE_OVERRIDE } from "./prompts/sf-test.js";
 import { PROMPT as resumeV3Prompt } from "./prompts/resume-v3.js";
+import {
+  RESUME_PROMPT_IDS,
+  effectiveResumePromptId,
+  getResumePromptId,
+  normalizeResumePromptId
+} from "./prompts/resume-catalog.js";
 import { buildMustProveBlock, selectProjectBankExcerpts } from "./ats-score.js";
 import {
   normalizeResumeFilePrefix,
@@ -78,7 +79,7 @@ export const BUILTIN_PROFILES = [
     id: "zuzeger",
     label: "Gusorup Dirat",
     roleTrack: "sf",
-    promptTemplate: dmarioLewisPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Dirat_Resume",
     sheetTabName: "Dirat-SF",
@@ -103,7 +104,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer | Technical Architect",
-    masterResume: "",
+    masterResume: DISAVU_DIRAT_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -112,7 +113,7 @@ export const BUILTIN_PROFILES = [
     id: "zivuruf-unnikrishnan",
     label: "Zivuruf Unnikrishnan",
     roleTrack: "sf",
-    promptTemplate: sandeepUnnikrishnanPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Unnikrishnan_Resume",
     sheetTabName: "Unnikrishnan-SF",
@@ -137,7 +138,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Architect | Senior Salesforce Engineer",
-    masterResume: "",
+    masterResume: ZIVURUF_UNNIKRISHNAN_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -146,7 +147,7 @@ export const BUILTIN_PROFILES = [
     id: "zivuruf-ledomag",
     label: "Zivuruf Ledomag",
     roleTrack: "sf",
-    promptTemplate: sandeepMahankaliPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Ledomag_Resume",
     sheetTabName: "Zivuruf-SF",
@@ -171,7 +172,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Technical Architect | Senior Salesforce Engineer",
-    masterResume: "",
+    masterResume: ZIVURUF_LEDOMAG_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -180,7 +181,7 @@ export const BUILTIN_PROFILES = [
     id: "nuliluz-gonu",
     label: "Nuliluz Rumesi Vepuko Gonu",
     roleTrack: "sf",
-    promptTemplate: michaelIbeaPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Gonu_Resume",
     sheetTabName: "Nuliluz-SF",
@@ -205,7 +206,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Application Systems Analyst / Salesforce Developer",
-    masterResume: "",
+    masterResume: NULILUZ_GONU_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -214,7 +215,7 @@ export const BUILTIN_PROFILES = [
     id: "peverer",
     label: "Penigo Mazilad Kigukir",
     roleTrack: "sf",
-    promptTemplate: carlosCapulongPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Kigukir_Resume",
     sheetTabName: "Penigo-SF",
@@ -239,7 +240,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer",
-    masterResume: "",
+    masterResume: PENIGO_KIGUKIR_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -248,7 +249,7 @@ export const BUILTIN_PROFILES = [
     id: "kugol-lilobin",
     label: "Kugol Givedir de Lilobin (Salesforce)",
     roleTrack: "sf",
-    promptTemplate: davidOliveiraPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Lilobin_Resume",
     sheetTabName: "Kugol-SF",
@@ -273,7 +274,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer",
-    masterResume: "",
+    masterResume: KUGOL_LILOBIN_SF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -282,7 +283,7 @@ export const BUILTIN_PROFILES = [
     id: "posudes",
     label: "Kugol Givedir de Lilobin (Data Engineering)",
     roleTrack: "de",
-    promptTemplate: davidOliveiraDePrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Lilobin_Resume",
     sheetTabName: "Kugol-DE",
@@ -316,7 +317,7 @@ export const BUILTIN_PROFILES = [
     id: "lezura-kuboduf",
     label: "Lezura Nikigo de Kuboduf",
     roleTrack: "sf",
-    promptTemplate: victorHolandaPrompt,
+    promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Kuboduf_Resume",
     sheetTabName: "Lezura-SF",
@@ -341,7 +342,7 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer",
-    masterResume: "",
+    masterResume: LEZURA_KUBODUF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -808,76 +809,36 @@ export async function getCoverLetterProfile() {
   );
 }
 
-const BUILTIN_SF_PROFILE_IDS = new Set([
-  "zuzeger",
-  "zivuruf-unnikrishnan",
-  "zivuruf-ledomag",
-  "nuliluz-gonu",
-  "peverer",
-  "kugol-lilobin",
-  "lezura-kuboduf"
-]);
-
-const BUILTIN_DE_PROFILE_IDS = new Set(["posudes"]);
-
-function isBuiltinSfProfile(person) {
-  return BUILTIN_SF_PROFILE_IDS.has(String(person?.id || ""));
+/** Saved Bid-setup text is used only when the Prompt menu is Custom. */
+export function isUsableCustomResumePrompt(promptText) {
+  const prompt = String(promptText || "").trim();
+  return Boolean(prompt) && prompt.includes("{JD}");
 }
 
-function isBuiltinDeProfile(person) {
-  return BUILTIN_DE_PROFILE_IDS.has(String(person?.id || ""));
-}
-
-/** Resume prompt for the active engineering track (session or saved default). */
-export function resolvePromptTemplateForTrack(person, roleTrack) {
-  const track = normalizeRoleTrackId(roleTrack);
-  const rawPrompt = String(person?.promptTemplate || "");
-  const prompt = rawPrompt.trim();
-  const hasRichPrompt =
-    Boolean(prompt) &&
-    (promptHasFixedCompanyHistory(prompt) || !isTrackDefaultPrompt(prompt));
-
-  // Built-ins and Save-as-mine copies with FIXED COMPANY HISTORY / custom rich prompts
-  // keep their template when the session track matches that person's engineering track.
-  if (
-    track === "sf" &&
-    (isBuiltinSfProfile(person) ||
-      (promptHasFixedCompanyHistory(prompt) && resolveRoleTrackForPerson(person) === "sf"))
-  ) {
-    return prompt ? rawPrompt : getTrackPromptTemplate(track);
-  }
-  if (
-    track === "de" &&
-    (isBuiltinDeProfile(person) ||
-      (promptHasFixedCompanyHistory(prompt) && resolveRoleTrackForPerson(person) === "de"))
-  ) {
-    return prompt ? rawPrompt : getTrackPromptTemplate(track);
-  }
-
-  const personTrack = resolveRoleTrackForPerson(person);
-  if (track !== personTrack) {
-    // Session override: only keep a rich non-default prompt when it already targets this track.
-    if (hasRichPrompt && !isTrackDefaultPrompt(prompt) && personTrack === track) {
-      return rawPrompt;
-    }
-    return getTrackPromptTemplate(track);
-  }
-  if (hasRichPrompt) return rawPrompt;
-  return getTrackPromptTemplate(track);
+/** Senior prompt for the engineering track. Person text is not included. */
+export function resolvePromptTemplateForTrack(_person, roleTrack) {
+  return getTrackPromptTemplate(roleTrack);
 }
 
 /**
- * Resume prompt after the v1 / test / v3 switch.
- * Test replaces the person's stored prompt on the SF track only.
- * v3 is the shared ATS resume prompt and applies for any person and any track.
- * Employer checks still read person.promptTemplate, not this result.
+ * Shared catalog prompt for any person and any track.
+ * Custom uses person.promptTemplate. Employer checks still read that field, not this result.
+ * @param {object} person
+ * @param {string} roleTrack
+ * @param {string} [promptId]
  */
+export function resolveResumePrompt(person, roleTrack, promptId = RESUME_PROMPT_IDS.TRACK) {
+  const customReady = isUsableCustomResumePrompt(person?.promptTemplate);
+  const id = effectiveResumePromptId(promptId, roleTrack, { customReady });
+  if (id === RESUME_PROMPT_IDS.CUSTOM) return String(person.promptTemplate);
+  if (id === RESUME_PROMPT_IDS.V3) return resumeV3Prompt;
+  if (id === RESUME_PROMPT_IDS.VECTOR) return sfTestPrompt;
+  return getTrackPromptTemplate(roleTrack);
+}
+
+/** @deprecated Use resolveResumePrompt. Maps the old v1 / test / v3 ids. */
 export function resolveResumePromptForVersion(person, roleTrack, sfPromptVersion = "v1") {
-  const version = normalizeSfPromptVersion(sfPromptVersion);
-  if (version === "v3") return resumeV3Prompt;
-  const track = normalizeRoleTrackId(roleTrack);
-  if (track === "sf" && version === "test") return sfTestPrompt;
-  return resolvePromptTemplateForTrack(person, roleTrack);
+  return resolveResumePrompt(person, roleTrack, normalizeResumePromptId(sfPromptVersion));
 }
 
 /** Cover letter prompt for the active engineering track. */
@@ -918,16 +879,24 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
     extras.roleTrack ||
       resolveEffectiveRoleTrack(person, extras.sessionRoleTrack || "")
   );
-  const sfPromptVersion = normalizeSfPromptVersion(
-    extras.sfPromptVersion != null ? extras.sfPromptVersion : await getSfPromptVersion()
+  const resumePromptId = normalizeResumePromptId(
+    extras.resumePromptId != null ? extras.resumePromptId : await getResumePromptId()
   );
-  const resolvedTemplate = resolveResumePromptForVersion(person, roleTrack, sfPromptVersion);
+  const resolvedTemplate = resolveResumePrompt(person, roleTrack, resumePromptId);
   const promptTemplate = ensureSfProjectBankInTemplate(resolvedTemplate, roleTrack);
   if (!promptTemplate) {
     throw new Error("Selected profile has no prompt content.");
   }
   if (!promptTemplate.includes("{JD}")) {
     throw new Error("Prompt must include the {JD} placeholder.");
+  }
+  const masterResumeText = String(
+    personPlaceholderExtras(person, { masterResume: extras.masterResume }).masterResume || ""
+  ).trim();
+  if (promptTemplate.includes("{MASTER_RESUME}") && !masterResumeText) {
+    throw new Error(
+      "Upload a master resume for this profile before generating. The shared prompt has no career history of its own."
+    );
   }
   const sfProjectBank =
     roleTrack === "sf"
@@ -976,7 +945,10 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
   if (additional) {
     prompt = `${prompt}\n\n---\nAdditional instructions for this job only (follow in addition to the rules above):\n${additional}`;
   }
-  if (roleTrack === "sf" && sfPromptVersion === "test") {
+  const appliedPromptId = effectiveResumePromptId(resumePromptId, roleTrack, {
+    customReady: isUsableCustomResumePrompt(person?.promptTemplate)
+  });
+  if (appliedPromptId === RESUME_PROMPT_IDS.VECTOR) {
     prompt = `${prompt}\n\n${SF_TEST_HEADLINE_OVERRIDE}`;
   }
   prompt = `${prompt}\n\n${ATS_RECRUITER_PASS}`;
@@ -1043,8 +1015,7 @@ export async function addCustomProfile({
   const prompt = String(promptTemplate || "").trim();
 
   if (!displayName) throw new Error("Profile name is required.");
-  if (!prompt) throw new Error("Prompt content is required.");
-  if (!prompt.includes("{JD}")) {
+  if (prompt && !prompt.includes("{JD}")) {
     throw new Error("Prompt content must include {JD} where the job description goes.");
   }
 
@@ -1153,8 +1124,7 @@ export async function savePersonProfile(person) {
   const displayName = String(person?.label || person?.name || "").trim();
   const prompt = String(person?.promptTemplate || "").trim();
   if (!displayName) throw new Error("Display name is required.");
-  if (!prompt) throw new Error("Resume tailor prompt is required — paste ChatGPT instructions (not the job description).");
-  if (!prompt.includes("{JD}")) {
+  if (prompt && !prompt.includes("{JD}")) {
     throw new Error("Add {JD} in the tailor prompt — each CSV job’s description is inserted there automatically.");
   }
 
