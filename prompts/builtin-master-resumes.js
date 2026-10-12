@@ -7,3 +7,7 @@ export const FOFARE_LILOBIN_SF_MASTER = "";
 export const FOFARE_LILOBIN_DE_MASTER = "";
 export const KUTITI_KAMODO_SF_MASTER = "";
 export const KUTITI_KAMODO_DE_MASTER = "";
+export const KUGOL_LILOBIN_SF_MASTER = "";
+export const KUGOL_LILOBIN_DE_MASTER = "";
+export const LEZURA_KUBODUF_SF_MASTER = "";
+export const LEZURA_KUBODUF_DE_MASTER = "";
