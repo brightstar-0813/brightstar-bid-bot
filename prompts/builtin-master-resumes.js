@@ -7,3 +7,7 @@ export const RAQUEL_OLIVEIRA_SF_MASTER = "";
 export const RAQUEL_OLIVEIRA_DE_MASTER = "";
 export const JESSEL_TAMPUS_SF_MASTER = "";
 export const JESSEL_TAMPUS_DE_MASTER = "";
+export const DAVID_OLIVEIRA_SF_MASTER = "";
+export const DAVID_OLIVEIRA_DE_MASTER = "";
+export const VICTOR_HOLANDA_SF_MASTER = "";
+export const VICTOR_HOLANDA_DE_MASTER = "";
