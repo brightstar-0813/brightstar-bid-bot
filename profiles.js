@@ -1,12 +1,13 @@
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import {
   CARLOS_CAPULONG_MASTER,
-  DAVID_OLIVEIRA_SF_MASTER,
   DMARIO_LEWIS_MASTER,
+  JESSEL_TAMPUS_DE_MASTER,
+  JESSEL_TAMPUS_SF_MASTER,
   MICHAEL_IBEA_MASTER,
-  SANDEEP_MAHANKALI_MASTER,
-  SANDEEP_UNNIKRISHNAN_MASTER,
-  VICTOR_HOLANDA_MASTER
+  RAQUEL_OLIVEIRA_DE_MASTER,
+  RAQUEL_OLIVEIRA_SF_MASTER,
+  SANDEEP_MAHANKALI_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
@@ -105,40 +106,6 @@ export const BUILTIN_PROFILES = [
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer | Technical Architect",
     masterResume: DMARIO_LEWIS_MASTER,
-    coverLetterPrompt: coverLetterPrompt,
-    autofillExtras: {},
-    requiredExperience: []
-  },
-  {
-    id: "sandeep-unnikrishnan",
-    label: "Sandeep Unnikrishnan",
-    roleTrack: "sf",
-    promptTemplate: "",
-    templateId: "ats-modern",
-    resumeFilePrefix: "Unnikrishnan_Resume",
-    sheetTabName: "Unnikrishnan-SF",
-    outputDir: "Unnikrishnan-SF",
-    builtin: true,
-    kind: "resume",
-    name: "Sandeep Unnikrishnan",
-    email: "",
-    phone: "",
-    linkedin: "",
-    portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
-    location: "",
-    address: "",
-    zip: "",
-    gender: "",
-    ethnicity: "",
-    disability: "",
-    veteran: "",
-    citizenship: "",
-    workAuthorized: "",
-    sponsorship: "",
-    hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Architect | Senior Salesforce Engineer",
-    masterResume: SANDEEP_UNNIKRISHNAN_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -246,17 +213,17 @@ export const BUILTIN_PROFILES = [
     requiredExperience: []
   },
   {
-    id: "david-oliveira",
-    label: "David Leandro de Oliveira (Salesforce)",
+    id: "raquel-oliveira",
+    label: "Raquel Silva (Salesforce)",
     roleTrack: "sf",
     promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Oliveira_Resume",
-    sheetTabName: "David-SF",
-    outputDir: "David-SF",
+    sheetTabName: "Raquel-SF",
+    outputDir: "Raquel-SF",
     builtin: true,
     kind: "resume",
-    name: "David Leandro de Oliveira",
+    name: "Raquel Silva De Oliveira",
     email: "",
     phone: "",
     linkedin: "",
@@ -273,24 +240,24 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Engineer",
-    masterResume: DAVID_OLIVEIRA_SF_MASTER,
+    signatureTitle: "Senior Salesforce Engineer / Salesforce Architect",
+    masterResume: RAQUEL_OLIVEIRA_SF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
   },
   {
-    id: "david-oliveira-de",
-    label: "David Leandro de Oliveira (Data Engineering)",
+    id: "raquel-oliveira-de",
+    label: "Raquel Silva De Oliveira (Data Engineering)",
     roleTrack: "de",
     promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Oliveira_Resume",
-    sheetTabName: "David-DE",
-    outputDir: "David-DE",
+    sheetTabName: "Raquel-DE",
+    outputDir: "Raquel-DE",
     builtin: true,
     kind: "resume",
-    name: "David Leandro de Oliveira",
+    name: "Raquel Silva De Oliveira",
     email: "",
     phone: "",
     linkedin: "",
@@ -308,23 +275,23 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
-    masterResume: ``,
+    masterResume: RAQUEL_OLIVEIRA_DE_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
   },
   {
-    id: "victor-holanda",
-    label: "Victor Barros de Holanda",
+    id: "jessel-tampus",
+    label: "Jessel Megalbio Tampus (Salesforce)",
     roleTrack: "sf",
     promptTemplate: "",
     templateId: "ats-modern",
-    resumeFilePrefix: "Holanda_Resume",
-    sheetTabName: "Victor-SF",
-    outputDir: "Victor-SF",
+    resumeFilePrefix: "Tampus_Resume",
+    sheetTabName: "Jessel-SF",
+    outputDir: "Jessel-SF",
     builtin: true,
     kind: "resume",
-    name: "Victor Barros de Holanda",
+    name: "Jessel Megalbio Tampus",
     email: "",
     phone: "",
     linkedin: "",
@@ -341,9 +308,43 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Engineer",
-    masterResume: VICTOR_HOLANDA_MASTER,
+    signatureTitle: "Senior Salesforce Engineer / CRM Platform Engineer",
+    masterResume: JESSEL_TAMPUS_SF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "jessel-tampus-de",
+    label: "Jessel Tampus (Data Engineering)",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Tampus_Resume",
+    sheetTabName: "Jessel-DE",
+    outputDir: "Jessel-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Jessel Tampus",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
+    masterResume: JESSEL_TAMPUS_DE_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
   },
@@ -529,15 +530,29 @@ export function trimPromptToBudget(prompt, { maxChars = MAX_RESUME_PROMPT_CHARS 
   return `${text.slice(0, Math.floor(maxChars * 0.35)).trimEnd()}\n\n[…prompt truncated…]\n\n${text.slice(-(Math.floor(maxChars * 0.6))).trimStart()}`;
 }
 
-const REMOVED_PERSON_IDS = new Set(["matthew-dale-hoffman", "edrwin-revolorio"]);
-const REMOVED_PERSON_NAME = /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio/i;
+const REMOVED_PERSON_IDS = new Set([
+  "matthew-dale-hoffman",
+  "edrwin-revolorio",
+  "sandeep-unnikrishnan",
+  "david-oliveira",
+  "david-oliveira-de",
+  "victor-holanda"
+]);
+const REMOVED_PERSON_ID_PREFIXES = [
+  "matthew-dale-hoffman",
+  "sandeep-unnikrishnan",
+  "david-oliveira",
+  "victor-holanda"
+];
+const REMOVED_PERSON_NAME =
+  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|sandeep\s+unnikrishnan|david\s+leandro\s+de\s+oliveira|victor\s+barros\s+de\s+holanda/i;
 
 function isRemovedPersonId(id) {
   const raw = String(id || "");
   const lower = raw.toLowerCase();
   return (
     REMOVED_PERSON_IDS.has(raw) ||
-    lower.startsWith("matthew-dale-hoffman") ||
+    REMOVED_PERSON_ID_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
     lower.includes("edrwin") ||
     lower.includes("revolorio")
   );
