@@ -322,15 +322,16 @@ export function jdRequiredSkills(jdText, roleTrack = "sf") {
 export function resolveRoleTrackForPerson(person) {
   if (person?.roleTrack) return normalizeRoleTrackId(person.roleTrack);
   const id = String(person?.id || "");
-  if (id === "posudes") return "de";
+  if (id === "fofare-lilobin-de" || id === "kutiti-kamodo-de") {
+    return "de";
+  }
   if (
     id === "zuzeger" ||
-    id === "zivuruf-unnikrishnan" ||
     id === "zivuruf-ledomag" ||
     id === "nuliluz-gonu" ||
     id === "peverer" ||
-    id === "kugol-lilobin" ||
-    id === "lezura-kuboduf"
+    id === "fofare-lilobin" ||
+    id === "kutiti-kamodo"
   ) {
     return "sf";
   }

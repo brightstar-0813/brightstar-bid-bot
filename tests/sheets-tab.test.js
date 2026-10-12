@@ -32,8 +32,8 @@ test("defaultSheetTabNameForPerson uses Firstname-TRACK", () => {
     "Zivuruf-SF"
   );
   assert.equal(
-    defaultSheetTabNameForPerson({ name: "Kugol Givedir de Lilobin", roleTrack: "de" }),
-    "Kugol-DE"
+    defaultSheetTabNameForPerson({ name: "Kutiti Kamodo", roleTrack: "de" }),
+    "Kutiti-DE"
   );
   assert.equal(defaultSheetTabNameForPerson({ name: "Edrwin" }), "Edrwin-SF");
   assert.equal(defaultSheetTabNameForPerson({}), "Profile-SF");

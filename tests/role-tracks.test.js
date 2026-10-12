@@ -51,7 +51,7 @@ test("resolveEffectiveRoleTrack prefers session override", () => {
 
 test("resolveEffectiveRoleTrack ignores session override for built-in profiles", () => {
   const sfBuiltin = { id: "zuzeger", roleTrack: "sf", builtin: true };
-  const deBuiltin = { id: "posudes", roleTrack: "de", builtin: true };
+  const deBuiltin = { id: "fofare-lilobin-de", roleTrack: "de", builtin: true };
   assert.equal(resolveEffectiveRoleTrack(sfBuiltin, "de"), "sf");
   assert.equal(resolveEffectiveRoleTrack(sfBuiltin, "fs"), "sf");
   assert.equal(resolveEffectiveRoleTrack(deBuiltin, "sf"), "de");
@@ -74,12 +74,13 @@ test("isRoleTrackLockedForPerson locks built-ins and saved customs", () => {
 test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () => {
   assert.equal(resolveRoleTrackForPerson({ id: "zuzeger" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ id: "zivuruf-ledomag" }), "sf");
-  assert.equal(resolveRoleTrackForPerson({ id: "zivuruf-unnikrishnan" }), "sf");
+  assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ roleTrack: "de" }), "de");
 });
 
-test("resolveRoleTrackForPerson infers de for built-in Kugol DE profile", () => {
-  assert.equal(resolveRoleTrackForPerson({ id: "posudes" }), "de");
+test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles", () => {
+  assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin-de" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "kutiti-kamodo-de" }), "de");
 });
 
 test("enforceJdSkills adds DE tools to skills rows", () => {
@@ -141,7 +142,7 @@ test("resolveResumePrompt defaults to the track senior prompt", () => {
 });
 
 test("resolveResumePrompt uses v3 on every track and vector only on SF", () => {
-  const person = { id: "posudes", promptTemplate: "", roleTrack: "de" };
+  const person = { id: "fofare-lilobin-de", promptTemplate: "", roleTrack: "de" };
   assert.equal(resolveResumePrompt(person, "de", "v3"), resumeV3Prompt);
   assert.equal(resolveResumePrompt(person, "ai", "v3"), resumeV3Prompt);
   assert.equal(resolveResumePrompt(person, "sf", "vector"), sfTestPrompt);
@@ -185,7 +186,7 @@ test("ATS recruiter pass requires exact JD spellings in recent-role bullets", ()
 });
 
 test("resolveResumePrompt ignores Vector on a non-SF track", () => {
-  const person = { id: "posudes", promptTemplate: "", roleTrack: "de" };
+  const person = { id: "fofare-lilobin-de", promptTemplate: "", roleTrack: "de" };
   assert.equal(resolveResumePrompt(person, "de", "test"), getRoleTrack("de").prompt);
   assert.equal(resolveResumePrompt(person, "de", "v1"), getRoleTrack("de").prompt);
 });

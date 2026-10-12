@@ -1,12 +1,13 @@
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import {
   PENIGO_KIGUKIR_MASTER,
-  KUGOL_LILOBIN_SF_MASTER,
   DISAVU_DIRAT_MASTER,
+  KUTITI_KAMODO_DE_MASTER,
+  KUTITI_KAMODO_SF_MASTER,
   NULILUZ_GONU_MASTER,
-  ZIVURUF_LEDOMAG_MASTER,
-  ZIVURUF_UNNIKRISHNAN_MASTER,
-  LEZURA_KUBODUF_MASTER
+  FOFARE_LILOBIN_DE_MASTER,
+  FOFARE_LILOBIN_SF_MASTER,
+  ZIVURUF_LEDOMAG_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
@@ -105,40 +106,6 @@ export const BUILTIN_PROFILES = [
     hispanicLatino: "",
     signatureTitle: "Senior Salesforce Engineer | Technical Architect",
     masterResume: DISAVU_DIRAT_MASTER,
-    coverLetterPrompt: coverLetterPrompt,
-    autofillExtras: {},
-    requiredExperience: []
-  },
-  {
-    id: "zivuruf-unnikrishnan",
-    label: "Zivuruf Unnikrishnan",
-    roleTrack: "sf",
-    promptTemplate: "",
-    templateId: "ats-modern",
-    resumeFilePrefix: "Unnikrishnan_Resume",
-    sheetTabName: "Unnikrishnan-SF",
-    outputDir: "Unnikrishnan-SF",
-    builtin: true,
-    kind: "resume",
-    name: "Zivuruf Unnikrishnan",
-    email: "",
-    phone: "",
-    linkedin: "",
-    portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
-    location: "",
-    address: "",
-    zip: "",
-    gender: "",
-    ethnicity: "",
-    disability: "",
-    veteran: "",
-    citizenship: "",
-    workAuthorized: "",
-    sponsorship: "",
-    hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Architect | Senior Salesforce Engineer",
-    masterResume: ZIVURUF_UNNIKRISHNAN_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
@@ -246,17 +213,17 @@ export const BUILTIN_PROFILES = [
     requiredExperience: []
   },
   {
-    id: "kugol-lilobin",
-    label: "Kugol Givedir de Lilobin (Salesforce)",
+    id: "fofare-lilobin",
+    label: "Fofare Ganif (Salesforce)",
     roleTrack: "sf",
     promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Lilobin_Resume",
-    sheetTabName: "Kugol-SF",
-    outputDir: "Kugol-SF",
+    sheetTabName: "Fofare-SF",
+    outputDir: "Fofare-SF",
     builtin: true,
     kind: "resume",
-    name: "Kugol Givedir de Lilobin",
+    name: "Fofare Ganif De Lilobin",
     email: "",
     phone: "",
     linkedin: "",
@@ -273,24 +240,24 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Engineer",
-    masterResume: KUGOL_LILOBIN_SF_MASTER,
+    signatureTitle: "Senior Salesforce Engineer / Salesforce Architect",
+    masterResume: FOFARE_LILOBIN_SF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
     autofillExtras: {},
     requiredExperience: []
   },
   {
-    id: "posudes",
-    label: "Kugol Givedir de Lilobin (Data Engineering)",
+    id: "fofare-lilobin-de",
+    label: "Fofare Ganif De Lilobin (Data Engineering)",
     roleTrack: "de",
     promptTemplate: "",
     templateId: "ats-modern",
     resumeFilePrefix: "Lilobin_Resume",
-    sheetTabName: "Kugol-DE",
-    outputDir: "Kugol-DE",
+    sheetTabName: "Fofare-DE",
+    outputDir: "Fofare-DE",
     builtin: true,
     kind: "resume",
-    name: "Kugol Givedir de Lilobin",
+    name: "Fofare Ganif De Lilobin",
     email: "",
     phone: "",
     linkedin: "",
@@ -308,23 +275,23 @@ export const BUILTIN_PROFILES = [
     sponsorship: "",
     hispanicLatino: "",
     signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
-    masterResume: ``,
+    masterResume: FOFARE_LILOBIN_DE_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
   },
   {
-    id: "lezura-kuboduf",
-    label: "Lezura Nikigo de Kuboduf",
+    id: "kutiti-kamodo",
+    label: "Kutiti Bilogep Kamodo (Salesforce)",
     roleTrack: "sf",
     promptTemplate: "",
     templateId: "ats-modern",
-    resumeFilePrefix: "Kuboduf_Resume",
-    sheetTabName: "Lezura-SF",
-    outputDir: "Lezura-SF",
+    resumeFilePrefix: "Kamodo_Resume",
+    sheetTabName: "Kutiti-SF",
+    outputDir: "Kutiti-SF",
     builtin: true,
     kind: "resume",
-    name: "Lezura Nikigo de Kuboduf",
+    name: "Kutiti Bilogep Kamodo",
     email: "",
     phone: "",
     linkedin: "",
@@ -341,9 +308,43 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Salesforce Engineer",
-    masterResume: LEZURA_KUBODUF_MASTER,
+    signatureTitle: "Senior Salesforce Engineer / CRM Platform Engineer",
+    masterResume: KUTITI_KAMODO_SF_MASTER,
     coverLetterPrompt: coverLetterPrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "kutiti-kamodo-de",
+    label: "Kutiti Kamodo (Data Engineering)",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Kamodo_Resume",
+    sheetTabName: "Kutiti-DE",
+    outputDir: "Kutiti-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Kutiti Kamodo",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
+    masterResume: KUTITI_KAMODO_DE_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
   },
@@ -529,15 +530,29 @@ export function trimPromptToBudget(prompt, { maxChars = MAX_RESUME_PROMPT_CHARS 
   return `${text.slice(0, Math.floor(maxChars * 0.35)).trimEnd()}\n\n[…prompt truncated…]\n\n${text.slice(-(Math.floor(maxChars * 0.6))).trimStart()}`;
 }
 
-const REMOVED_PERSON_IDS = new Set(["matthew-dale-hoffman", "edrwin-revolorio"]);
-const REMOVED_PERSON_NAME = /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio/i;
+const REMOVED_PERSON_IDS = new Set([
+  "matthew-dale-hoffman",
+  "edrwin-revolorio",
+  "zivuruf-unnikrishnan",
+  "kugol-lilobin",
+  "posudes",
+  "lezura-kuboduf"
+]);
+const REMOVED_PERSON_ID_PREFIXES = [
+  "matthew-dale-hoffman",
+  "zivuruf-unnikrishnan",
+  "kugol-lilobin",
+  "lezura-kuboduf"
+];
+const REMOVED_PERSON_NAME =
+  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan|kugol\s+givedir\s+de\s+lilobin|lezura\s+nikigo\s+de\s+kuboduf/i;
 
 function isRemovedPersonId(id) {
   const raw = String(id || "");
   const lower = raw.toLowerCase();
   return (
     REMOVED_PERSON_IDS.has(raw) ||
-    lower.startsWith("matthew-dale-hoffman") ||
+    REMOVED_PERSON_ID_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
     lower.includes("edrwin") ||
     lower.includes("revolorio")
   );
