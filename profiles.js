@@ -761,18 +761,15 @@ const REMOVED_PERSON_IDS = new Set([
   "matthew-dale-hoffman",
   "edrwin-revolorio",
   "zivuruf-unnikrishnan",
-  "kugol-lilobin",
-  "posudes",
   "lezura-kuboduf"
 ]);
 const REMOVED_PERSON_ID_PREFIXES = [
   "matthew-dale-hoffman",
   "zivuruf-unnikrishnan",
-  "kugol-lilobin",
   "lezura-kuboduf"
 ];
 const REMOVED_PERSON_NAME =
-  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan|kugol\s+givedir\s+de\s+lilobin|lezura\s+nikigo\s+de\s+kuboduf/i;
+  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan|lezura\s+nikigo\s+de\s+kuboduf/i;
 
 function isRemovedPersonId(id) {
   const raw = String(id || "");
@@ -819,7 +816,7 @@ export async function getCustomProfiles() {
 export async function getAllProfiles() {
   const custom = await getCustomProfiles();
   return [
-    ...BUILTIN_PROFILES,
+    ...BUILTIN_PROFILES.filter((p) => !isRemovedPerson(p)),
     ...custom.map((p) => ({ ...p, builtin: false, kind: p.kind || "resume" }))
   ];
 }
