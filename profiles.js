@@ -810,16 +810,14 @@ export function trimPromptToBudget(prompt, { maxChars = MAX_RESUME_PROMPT_CHARS 
 const REMOVED_PERSON_IDS = new Set([
   "matthew-dale-hoffman",
   "edrwin-revolorio",
-  "zivuruf-unnikrishnan",
-  "lezura-kuboduf"
+  "zivuruf-unnikrishnan"
 ]);
 const REMOVED_PERSON_ID_PREFIXES = [
   "matthew-dale-hoffman",
-  "zivuruf-unnikrishnan",
-  "lezura-kuboduf"
+  "zivuruf-unnikrishnan"
 ];
 const REMOVED_PERSON_NAME =
-  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan|lezura\s+nikigo\s+de\s+kuboduf/i;
+  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan/i;
 
 function isRemovedPersonId(id) {
   const raw = String(id || "");
