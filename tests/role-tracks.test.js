@@ -80,6 +80,7 @@ test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () 
 test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles", () => {
   assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin-de" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "kutiti-kamodo-de" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "nedut-disu" }), "de");
 });
 
 test("enforceJdSkills adds DE tools to skills rows", () => {
@@ -120,6 +121,7 @@ test("profile menu label puts the track acronym beside the name", () => {
   assert.equal(profileMenuLabel(byId("fofare-lilobin")), "Fofare Ganif (SF)");
   assert.equal(profileMenuLabel(byId("fofare-lilobin-de")), "Fofare Ganif De Lilobin (DE)");
   assert.equal(profileMenuLabel(byId("kutiti-kamodo-de")), "Kutiti Kamodo (DE)");
+  assert.equal(profileMenuLabel(byId("nedut-disu")), "Nedut Disu (DE)");
   assert.equal(
     profileMenuLabel({ label: "Jane Doe (custom)", name: "Jane Doe", roleTrack: "fs", builtin: false }),
     "Jane Doe (FS)"

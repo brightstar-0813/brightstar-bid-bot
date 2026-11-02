@@ -13,3 +13,4 @@ export const LEZURA_KUBODUF_SF_MASTER = "";
 export const LEZURA_KUBODUF_DE_MASTER = "";
 export const SIGAFUV_BUDIT_SF_MASTER = "";
 export const SIGAFUV_BUDIT_DE_MASTER = "";
+export const NEDUT_DISU_MASTER = "";
