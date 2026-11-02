@@ -3,6 +3,7 @@ export const DMARIO_LEWIS_MASTER = "";
 export const SANDEEP_MAHANKALI_MASTER = "";
 export const MICHAEL_IBEA_MASTER = "";
 export const CARLOS_CAPULONG_MASTER = "";
+export const AVASH_CHAPAGAIN_MASTER = "";
 export const RAQUEL_OLIVEIRA_SF_MASTER = "";
 export const RAQUEL_OLIVEIRA_DE_MASTER = "";
 export const JESSEL_TAMPUS_SF_MASTER = "";
