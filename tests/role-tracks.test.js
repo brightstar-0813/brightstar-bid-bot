@@ -73,6 +73,7 @@ test("isRoleTrackLockedForPerson locks built-ins and saved customs", () => {
 test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () => {
   assert.equal(resolveRoleTrackForPerson({ id: "zuzeger" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ id: "zivuruf-ledomag" }), "sf");
+  assert.equal(resolveRoleTrackForPerson({ id: "dazevas" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ roleTrack: "de" }), "de");
 });
@@ -118,6 +119,7 @@ test("profile menu label puts the track acronym beside the name", () => {
   const byId = (id) => BUILTIN_PROFILES.find((p) => p.id === id);
   assert.equal(profileMenuLabel(byId("zuzeger")), "Gusorup Dirat (SF)");
   assert.equal(profileMenuLabel(byId("zivuruf-ledomag")), "Zivuruf Ledomag (SF)");
+  assert.equal(profileMenuLabel(byId("dazevas")), "Zuzog Labapek (SF)");
   assert.equal(profileMenuLabel(byId("fofare-lilobin")), "Fofare Ganif (SF)");
   assert.equal(profileMenuLabel(byId("fofare-lilobin-de")), "Fofare Ganif De Lilobin (DE)");
   assert.equal(profileMenuLabel(byId("kutiti-kamodo-de")), "Kutiti Kamodo (DE)");

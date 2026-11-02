@@ -360,6 +360,7 @@ export function resolveRoleTrackForPerson(person) {
     id === "zivuruf-ledomag" ||
     id === "nuliluz-gonu" ||
     id === "peverer" ||
+    id === "dazevas" ||
     id === "fofare-lilobin" ||
     id === "kutiti-kamodo"
   ) {
