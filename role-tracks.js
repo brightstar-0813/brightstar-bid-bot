@@ -351,7 +351,8 @@ export function resolveRoleTrackForPerson(person) {
   if (
     id === "fofare-lilobin-de" ||
     id === "kutiti-kamodo-de" ||
-    id === "nedut-disu"
+    id === "nedut-disu" ||
+    id === "duzukaz-mogus"
   ) {
     return "de";
   }
