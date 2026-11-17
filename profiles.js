@@ -448,7 +448,7 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
-    signatureTitle: "Senior Analytics Engineer / Senior Data Engineer",
+    signatureTitle: "Senior Data Engineer",
     masterResume: KUGOL_LILOBIN_DE_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
