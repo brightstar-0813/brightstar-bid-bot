@@ -16,3 +16,5 @@ export const EVERTON_JULIO_SF_MASTER = "";
 export const EVERTON_JULIO_DE_MASTER = "";
 export const SHIRA_LEFF_MASTER = "";
 export const THAYANNE_LOPES_DE_MASTER = "";
+export const EWERTON_LUIS_DE_MASTER = "";
+export const PATRICK_CLERVEAUX_MASTER = "";
