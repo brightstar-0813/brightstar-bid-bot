@@ -83,6 +83,8 @@ test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles
   assert.equal(resolveRoleTrackForPerson({ id: "duzukaz-mogus" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "kutiti-kamodo-de" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "nedut-disu" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "pisozif-talo" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "tirekit-gozofim" }), "de");
 });
 
 test("enforceJdSkills adds DE tools to skills rows", () => {
@@ -129,6 +131,11 @@ test("profile menu label puts the track acronym beside the name", () => {
     profileMenuLabel(byId("duzukaz-mogus")),
     "Duzukaz Gedim Mogus da Ganif (DE)"
   );
+  assert.equal(
+    profileMenuLabel(byId("pisozif-talo")),
+    "Pisozif Talo Nivava da Ganif (DE)"
+  );
+  assert.equal(profileMenuLabel(byId("tirekit-gozofim")), "Tirekit Gozofim (DE)");
   assert.equal(
     profileMenuLabel({ label: "Jane Doe (custom)", name: "Jane Doe", roleTrack: "fs", builtin: false }),
     "Jane Doe (FS)"

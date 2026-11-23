@@ -16,3 +16,5 @@ export const SIGAFUV_BUDIT_SF_MASTER = "";
 export const SIGAFUV_BUDIT_DE_MASTER = "";
 export const NEDUT_DISU_MASTER = "";
 export const DUZUKAZ_MOGUS_DE_MASTER = "";
+export const PISOZIF_TALO_DE_MASTER = "";
+export const TIREKIT_GOZOFIM_MASTER = "";

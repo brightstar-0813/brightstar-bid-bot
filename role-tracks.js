@@ -352,7 +352,12 @@ export function resolveRoleTrackForPerson(person) {
     id === "fofare-lilobin-de" ||
     id === "kutiti-kamodo-de" ||
     id === "nedut-disu" ||
-    id === "duzukaz-mogus"
+    id === "duzukaz-mogus" ||
+    id === "pisozif-talo" ||
+    id === "tirekit-gozofim" ||
+    id === "posudes" ||
+    id === "lezura-kuboduf-de" ||
+    id === "vepalug"
   ) {
     return "de";
   }
