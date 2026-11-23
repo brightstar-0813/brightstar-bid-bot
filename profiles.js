@@ -18,7 +18,8 @@ import {
   NEDUT_DISU_MASTER,
   DUZUKAZ_MOGUS_DE_MASTER,
   LEZURA_KUBODUF_DE_MASTER,
-  LEZURA_KUBODUF_SF_MASTER
+  LEZURA_KUBODUF_SF_MASTER,
+  SABE_FOZU_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
@@ -725,6 +726,40 @@ export const BUILTIN_PROFILES = [
     signatureTitle:
       "Senior Data Engineer | AWS | Solutions Architect | Distributed Systems | AI/LLM Integration",
     masterResume: TIREKIT_GOZOFIM_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "sabe-fozu",
+    label: "Sabe Fozu",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Fozu_Resume",
+    sheetTabName: "Sabe-DE",
+    outputDir: "Sabe-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Sabe Fozu",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | Big Data Engineering | Data Analytics & Machine Learning",
+    masterResume: SABE_FOZU_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []

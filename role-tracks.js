@@ -355,6 +355,7 @@ export function resolveRoleTrackForPerson(person) {
     id === "duzukaz-mogus" ||
     id === "pisozif-talo" ||
     id === "tirekit-gozofim" ||
+    id === "sabe-fozu" ||
     id === "posudes" ||
     id === "lezura-kuboduf-de" ||
     id === "vepalug"

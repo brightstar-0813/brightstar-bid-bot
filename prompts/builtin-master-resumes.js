@@ -18,3 +18,4 @@ export const NEDUT_DISU_MASTER = "";
 export const DUZUKAZ_MOGUS_DE_MASTER = "";
 export const PISOZIF_TALO_DE_MASTER = "";
 export const TIREKIT_GOZOFIM_MASTER = "";
+export const SABE_FOZU_MASTER = "";
