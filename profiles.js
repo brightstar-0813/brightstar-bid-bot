@@ -18,7 +18,8 @@ import {
   SHIRA_LEFF_MASTER,
   THAYANNE_LOPES_DE_MASTER,
   VICTOR_HOLANDA_DE_MASTER,
-  VICTOR_HOLANDA_SF_MASTER
+  VICTOR_HOLANDA_SF_MASTER,
+  XUAN_ZHAO_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
@@ -725,6 +726,40 @@ export const BUILTIN_PROFILES = [
     signatureTitle:
       "Senior Data Engineer | AWS | Solutions Architect | Distributed Systems | AI/LLM Integration",
     masterResume: PATRICK_CLERVEAUX_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "xuan-zhao",
+    label: "Xuan Zhao",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Zhao_Resume",
+    sheetTabName: "Xuan-DE",
+    outputDir: "Xuan-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Xuan Zhao",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | Big Data Engineering | Data Analytics & Machine Learning",
+    masterResume: XUAN_ZHAO_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
