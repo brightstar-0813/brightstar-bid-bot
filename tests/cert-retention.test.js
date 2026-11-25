@@ -1,7 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { certificationsFromSourceText, mergeMissingCertifications } from "../resume-text.js";
+import {
+  certificationsFromSourceText,
+  extractMasterCertifications,
+  mergeMissingCertifications
+} from "../resume-text.js";
+import { enforceMasterCertifications } from "../ai-answers.js";
+import {
+  NEDUT_DISU_MASTER,
+  LEZURA_KUBODUF_SF_MASTER,
+  LEZURA_KUBODUF_DE_MASTER
+} from "../prompts/builtin-master-resumes.js";
 
 const SOURCE = `Nuliluz Rumesi Vepuko Gonu
 Senior Salesforce Developer
@@ -74,4 +84,60 @@ test("object-shaped certifications from the model are matched by name", () => {
 test("a draft without a certifications field receives the source list", () => {
   const merged = mergeMissingCertifications({ name: "X" }, ["SnowPro Core Certification — Snowflake"]);
   assert.deepEqual(merged.data.certifications, ["SnowPro Core Certification — Snowflake"]);
+});
+
+test("None. masters never yield a literal None certification", () => {
+  const extracted = extractMasterCertifications("Name\nCERTIFICATIONS\nNone.\n");
+  assert.equal(extracted.hasSection, true);
+  assert.equal(extracted.explicitEmpty, true);
+  assert.deepEqual(extracted.certifications, []);
+  assert.deepEqual(certificationsFromSourceText("Name\nCERTIFICATIONS\nNone.\n"), []);
+});
+
+test("Disavu-style disclaimer is not glued onto the SCA bullet", () => {
+  const master = `Disavu
+CERTIFICATIONS
+- Salesforce Certified Administrator (SCA)
+No developer-track, architect-track, or consultant-track Salesforce certification.
+`;
+  const certs = certificationsFromSourceText(master);
+  assert.deepEqual(certs, ["Salesforce Certified Administrator (SCA)"]);
+});
+
+test("Platform Developer I does not suppress Platform Developer II", () => {
+  const merged = mergeMissingCertifications(
+    { certifications: ["Salesforce Certified Platform Developer I"] },
+    [
+      "Salesforce Certified Platform Developer I",
+      "Salesforce Certified Platform Developer II"
+    ]
+  );
+  assert.equal(merged.added.length, 1);
+  assert.match(merged.added[0], /Developer II/);
+});
+
+test("built-in Lezura SF master locks six Salesforce credentials", () => {
+  const out = enforceMasterCertifications(
+    { name: "Lezura", certifications: ["Made Up"] },
+    LEZURA_KUBODUF_SF_MASTER
+  );
+  assert.equal(out.certifications.length, 6);
+  assert.ok(out.certifications.every((c) => /Salesforce Certified/i.test(c)));
+});
+
+test("built-in Lezura DE master clears invented certs (explicit None)", () => {
+  const out = enforceMasterCertifications(
+    { name: "Lezura", certifications: ["AWS Solutions Architect"] },
+    LEZURA_KUBODUF_DE_MASTER
+  );
+  assert.deepEqual(out.certifications, []);
+});
+
+test("built-in Nedut master keeps every DE credential including Teaching Certificate", () => {
+  const certs = certificationsFromSourceText(NEDUT_DISU_MASTER);
+  assert.ok(certs.length >= 7);
+  assert.ok(certs.some((c) => /SnowPro/i.test(c)));
+  assert.ok(certs.some((c) => /Teaching Certificate/i.test(c)));
+  const locked = enforceMasterCertifications({ certifications: ["Domo Certified Consultant"] }, NEDUT_DISU_MASTER);
+  assert.equal(locked.certifications.length, certs.length);
 });
