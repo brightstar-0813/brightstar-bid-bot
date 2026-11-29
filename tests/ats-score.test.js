@@ -474,3 +474,17 @@ Tableau CRM dashboards, Shield encryption, sharing rules, governor limits, unit 
   assert.match(block, /TWO most recent roles names ≥3/);
   assert.match(block, /Target-title words/);
 });
+
+test("ATS project-bank retry runs only for first scores below ATS_RETRY_BELOW (60)", async () => {
+  const { shouldRetryAtsScore, ATS_RETRY_BELOW } = await import("../ats-score.js");
+  assert.equal(ATS_RETRY_BELOW, 60);
+  assert.equal(shouldRetryAtsScore(17), true);
+  assert.equal(shouldRetryAtsScore(55), true);
+  assert.equal(shouldRetryAtsScore(59.9), true);
+  assert.equal(shouldRetryAtsScore(60), false);
+  assert.equal(shouldRetryAtsScore(81), false);
+  assert.equal(shouldRetryAtsScore("42"), true);
+  assert.equal(shouldRetryAtsScore(undefined), false);
+  assert.equal(shouldRetryAtsScore(null), false);
+  assert.equal(shouldRetryAtsScore(NaN), false);
+});
