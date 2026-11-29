@@ -53,6 +53,12 @@ test("a finished letter passes, with or without a sign-off block and chips", () 
   const joined = fullLetter.replace(/consideration\.$/, "consideration. Sincerely, Avash Chapagain");
   assert.equal(coverLetterEndsMidSentence(joined), false);
   assert.equal(isCompleteCoverLetter(`${fullLetter}\n:::`), true);
+  const titled = `${fullLetter}\n\nBest regards,\nAvash Chapagain\nSenior Salesforce Engineer | Administrator | Certified Data Architect`;
+  assert.equal(isCompleteCoverLetter(titled), true);
+  assert.equal(looksLikeCoverLetterBody(titled), true);
+  // A body line that merely starts with "Best" is prose, not a sign-off.
+  const bestPractices = `${fullLetter}\n\nBest practices in Salesforce DevOps, release management and code review shaped how I`;
+  assert.equal(coverLetterEndsMidSentence(bestPractices), true);
 });
 
 test("a short complete letter fails the minimum length", () => {
