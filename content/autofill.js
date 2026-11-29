@@ -5589,6 +5589,146 @@
     return work.length > 0 || edu.length > 0;
   }
 
+  // @pure-begin ukg-fixups (tests/autofill-ukg-fixups.test.js runs this block alone)
+  /**
+   * UKG / UltiPro quirks (Guild Mortgage #43, 2026-11-29):
+   * - the "Almost there!" register page got the full name in both First and Last;
+   * - work-experience Location is capped at 20 chars and the Application Summary at 500
+   *   (no maxlength; the error only shows after Submit).
+   */
+  function isUkgHost(hostname) {
+    return /(^|\.)(ultipro|ukg)\.com$/i.test(String(hostname || ""));
+  }
+
+  /** First / last from the exact profile fields; split the full name only when one is missing. */
+  function ukgNameParts(info = {}) {
+    let first = String(info.firstName || "").trim();
+    let last = String(info.lastName || "").trim();
+    if (!first || !last) {
+      const words = String(info.fullName || info.name || info.signatureName || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (!first && !last) {
+        first = words[0] || "";
+        last = words.slice(1).join(" ");
+      }
+    }
+    return { first, last };
+  }
+
+  /** "first" | "last" | "" from a field's own id / name / autocomplete / placeholder / label. */
+  function nameFieldKind(blob) {
+    const b = String(blob || "")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .replace(/[^a-z]+/g, " ");
+    const first = /\b(first|given|fname)\b/.test(b);
+    const last = /\b(last|family|surname|lname)\b/.test(b);
+    if (!/\b(name|fname|lname|surname)\b/.test(b)) return "";
+    if (/\b(middle|preferred|nick|company|employer|user)\b/.test(b)) return "";
+    if (first && !last) return "first";
+    if (last && !first) return "last";
+    return "";
+  }
+
+  /** New value for a First / Last field, or null to leave it (only empty or full-name values change). */
+  function ukgNameFixValue(kind, current, parts) {
+    const want = kind === "first" ? parts.first : kind === "last" ? parts.last : "";
+    if (!want) return null;
+    const cur = String(current || "").trim();
+    if (cur === want) return null;
+    if (!cur) return want;
+    const norm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+    const full = [parts.first, parts.last].filter(Boolean).join(" ");
+    return norm(cur) === norm(full) ? want : null;
+  }
+
+  /** Cut to max chars at a sentence end (when it keeps ≥ half), else at a word boundary. */
+  function truncateAtBoundary(text, max) {
+    const t = String(text || "").trim();
+    if (!(max > 0) || t.length <= max) return t;
+    const cut = t.slice(0, max);
+    let sentenceEnd = -1;
+    const re = /[.!?](?=\s|$)/g;
+    let m;
+    while ((m = re.exec(cut))) sentenceEnd = m.index + 1;
+    if (sentenceEnd >= max * 0.5) return cut.slice(0, sentenceEnd).trim();
+    let out = cut;
+    if (!/\s/.test(t[max])) {
+      const ws = cut.search(/\s\S*$/);
+      if (ws > 0) out = cut.slice(0, ws);
+    }
+    return out.replace(/[\s,;:\-–—]+$/, "");
+  }
+
+  /** Char limit for a UltiPro field, or 0. `sectionText` is read lazily (work-experience check). */
+  function ukgFieldLimit(label, sectionText = () => "") {
+    const l = String(label || "")
+      .toLowerCase()
+      .replace(/[^a-z]+/g, " ")
+      .trim();
+    if (/\bapplication summary\b/.test(l)) return 500;
+    if (/^(job |work |employer |company )?location$/.test(l)) {
+      const ctx = String(sectionText() || "").toLowerCase();
+      if (/\b(work experience|experience|employer|company|job title|position title)\b/.test(ctx)) return 20;
+    }
+    return 0;
+  }
+  // @pure-end ukg-fixups
+
+  /** Nearby section text for a control (work-experience card detection). */
+  function ukgSectionText(el) {
+    let node = el?.parentElement;
+    for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+      const text = String(node.textContent || "");
+      if (text.length > 4000) break;
+      if (/experience|employer|company|job title/i.test(text)) return text.slice(0, 4000);
+    }
+    return "";
+  }
+
+  /** UKG / UltiPro: split First / Last name, cap Location (20) and Application Summary (500). */
+  function applyUkgFieldFixups(applicantInfo = {}) {
+    if (!isUkgHost(location.hostname)) return [];
+    const out = [];
+    const parts = ukgNameParts(applicantInfo);
+    for (const el of document.querySelectorAll("input, textarea")) {
+      if (el.disabled || el.readOnly) continue;
+      const isTextarea = el.tagName === "TEXTAREA";
+      const type = String(el.type || "text").toLowerCase();
+      if (!isTextarea && !["text", "search", ""].includes(type)) continue;
+      const label = labelTextForControl(el) || "";
+      if (!isTextarea && isElVisible(el)) {
+        const kind = nameFieldKind(
+          [
+            el.id,
+            el.name,
+            el.getAttribute("autocomplete"),
+            el.getAttribute("placeholder"),
+            el.getAttribute("aria-label"),
+            label
+          ].join(" ")
+        );
+        if (kind) {
+          const v = ukgNameFixValue(kind, el.value, parts);
+          if (v != null && setReactFriendlyValue(el, v)) {
+            out.push({ key: kind === "first" ? "firstName" : "lastName", label });
+          }
+          continue;
+        }
+      }
+      const value = String(el.value || "");
+      if (!value) continue;
+      const max = ukgFieldLimit(label, () => ukgSectionText(el));
+      if (max && value.length > max) {
+        const v = truncateAtBoundary(value, max);
+        if (v && setReactFriendlyValue(el, v)) out.push({ key: `maxLength${max}`, label });
+      }
+    }
+    return out;
+  }
+
   async function autofillApplication(
     applicantInfo = {},
     uploadFiles = {},
@@ -5624,6 +5764,8 @@
 
     const choicePass = await fillRemainingChoiceControls(applicantInfo);
     for (const row of choicePass.filled || []) filled.push(row);
+
+    for (const row of applyUkgFieldFixups(applicantInfo)) filled.push(row);
 
     // Fill saved login/sign-up credentials when this page has a Create Login section.
     const creds = {
