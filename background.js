@@ -229,6 +229,7 @@ import {
   isCodexUrl,
   isDeleteAiChatHistoryEnabled,
   normalizeAiProvider,
+  storedAiProvider,
   usesAiComposer
 } from "./ai-provider.js";
 import {
@@ -1003,7 +1004,7 @@ async function resumeBatchIfInterrupted(wasRunning) {
 
 async function getStoredAiProvider() {
   const data = await chrome.storage.local.get([AI_PROVIDER_KEY]);
-  return normalizeAiProvider(data[AI_PROVIDER_KEY]);
+  return storedAiProvider(data[AI_PROVIDER_KEY]);
 }
 
 async function getOpenAiTab(provider) {

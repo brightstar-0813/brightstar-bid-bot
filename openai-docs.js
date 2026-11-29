@@ -4,7 +4,7 @@
  */
 import { chatCompletion, DEFAULT_OPENAI_MODEL } from "./openai.js";
 import { getEnv } from "./env.js";
-import { AI_PROVIDER_KEY, AI_PROVIDERS, normalizeAiProvider } from "./ai-provider.js";
+import { AI_PROVIDER_KEY, AI_PROVIDERS, normalizeAiProvider, storedAiProvider } from "./ai-provider.js";
 
 /** True when `.env` has OPENAI_DOCS=1. The AI engine button is the other switch. */
 export function isOpenAiDocsFlag(value) {
@@ -15,7 +15,7 @@ export async function isOpenAiDocsEnabled() {
   if (isOpenAiDocsFlag(await getEnv("OPENAI_DOCS", ""))) return true;
   try {
     const data = await chrome.storage.local.get(AI_PROVIDER_KEY);
-    return normalizeAiProvider(data[AI_PROVIDER_KEY]) === AI_PROVIDERS.OPENAI;
+    return storedAiProvider(data[AI_PROVIDER_KEY]) === AI_PROVIDERS.OPENAI;
   } catch {
     return false;
   }

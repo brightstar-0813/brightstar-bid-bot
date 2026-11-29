@@ -55,7 +55,8 @@ import {
   AI_PROVIDER_KEY,
   AI_PROVIDERS,
   aiProviderLabel,
-  normalizeAiProvider
+  normalizeAiProvider,
+  storedAiProvider
 } from "./ai-provider.js";
 import { normalizeJobLink } from "./sheets.js";
 import { NATIVE_HOST_NAME } from "./csv-source.js";
@@ -2400,7 +2401,7 @@ async function getOpenAiSettings() {
 async function getStoredAiProviderForAutofill() {
   try {
     const data = await chrome.storage.local.get(AI_PROVIDER_KEY);
-    return normalizeAiProvider(data[AI_PROVIDER_KEY]);
+    return storedAiProvider(data[AI_PROVIDER_KEY]);
   } catch {
     return AI_PROVIDERS.CHATGPT;
   }

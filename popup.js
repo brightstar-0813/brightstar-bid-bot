@@ -85,7 +85,8 @@ import {
   DELETE_AI_CHAT_HISTORY_KEY,
   aiProviderLabel,
   isApiAiProvider,
-  normalizeAiProvider
+  normalizeAiProvider,
+  storedAiProvider
 } from "./ai-provider.js";
 import {
   STRONG_HUMANIZE_MODE_KEY,
@@ -1290,7 +1291,7 @@ async function loadSettings() {
       clampPacingNumber(pacing.hardPauseAfterHits, 2, 10, DEFAULT_CHATGPT_HARD_PAUSE)
     );
   }
-  renderAiProvider(data[AI_PROVIDER_KEY]);
+  renderAiProvider(storedAiProvider(data[AI_PROVIDER_KEY]));
   renderHumanizeMode(data[STRONG_HUMANIZE_MODE_KEY]);
   const allowBatch = resolveAllowBatch(data);
   renderAllowBatch(allowBatch, { expandManual: false });
