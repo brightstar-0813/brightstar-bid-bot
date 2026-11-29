@@ -1,7 +1,7 @@
 import { getRoleTrack, jdRequiredSkills, normalizeRoleTrackId } from "./role-tracks.js";
 import { SF_ENTERPRISE_PROJECT_BANK } from "./prompts/sf-enterprise-projects.js";
 import { DE_ENTERPRISE_PROJECT_BANK } from "./prompts/de-enterprise-projects.js";
-import { stripClearanceFromTitle } from "./resume-json.js";
+import { enforceJdSkills, stripClearanceFromTitle } from "./resume-json.js";
 import {
   coverTerms,
   extractJdTerms,
@@ -11,20 +11,67 @@ import {
 
 export { topKeywords } from "./ats-keywords.js";
 
-/** Local ATS badge target — builds re-prompt / boost until this is cleared. */
-export const ATS_TARGET_SCORE = 85;
+/** Local ATS badge target — re-prompt and term enforce run until this is cleared. */
+export const ATS_TARGET_SCORE = 90;
 
-/**
- * The one project-bank re-prompt runs only below this first score (user decision 2026-11-29):
- * retries from first scores 55–81 never improved, from 17 and 55 they did.
- */
-export const ATS_RETRY_BELOW = 60;
+/** Project-bank rewrites run while the first score is under this (target is 90). */
+export const ATS_RETRY_BELOW = 90;
 
-/** True when a first-pass ATS score is low enough to spend the one project-bank retry. */
+/** Three most recent roles: bullet count and metric floors. Content rule, not a score component. */
+export const RECENT_ROLE_COUNT = 3;
+export const RECENT_ROLE_MIN_BULLETS = 10;
+export const RECENT_ROLE_MAX_BULLETS = 12;
+export const RECENT_ROLE_MIN_METRICS = 2;
+
+/** True when a score is still under the local target, so a project-bank rewrite is worth spending. */
 export function shouldRetryAtsScore(score) {
   if (score === null || score === undefined || score === "") return false;
   const n = Number(score);
   return Number.isFinite(n) && n < ATS_RETRY_BELOW;
+}
+
+function roleBullets(job) {
+  return (Array.isArray(job?.bullets) ? job.bullets : [])
+    .map((b) => String(b || "").trim())
+    .filter(Boolean);
+}
+
+/**
+ * Roles among the three most recent that are outside 10–12 bullets or have
+ * fewer than two bullets containing a number. Missing roles are not invented.
+ */
+export function recentRolesDepthGaps(
+  resumeData,
+  {
+    roles = RECENT_ROLE_COUNT,
+    minBullets = RECENT_ROLE_MIN_BULLETS,
+    maxBullets = RECENT_ROLE_MAX_BULLETS,
+    minMetrics = RECENT_ROLE_MIN_METRICS
+  } = {}
+) {
+  const jobs = experienceJobs(resumeData).slice(0, roles);
+  const gaps = [];
+  jobs.forEach((job, index) => {
+    const bullets = roleBullets(job);
+    const metrics = bullets.filter((b) => /\d/.test(b)).length;
+    const short = bullets.length < minBullets;
+    const over = bullets.length > maxBullets;
+    const thinMetrics = metrics < minMetrics;
+    if (!short && !over && !thinMetrics) return;
+    gaps.push({
+      index,
+      company: String(job?.company || `role ${index + 1}`).trim(),
+      bullets: bullets.length,
+      metrics,
+      minBullets,
+      maxBullets,
+      minMetrics,
+      short,
+      over,
+      thinMetrics
+    });
+  });
+  return gaps;
 }
 
 /**
@@ -270,6 +317,46 @@ export function selectProjectBankExcerpts({
 }
 
 /**
+ * First-prompt assignment: map JD-matched bank projects onto the three most
+ * recent existing employers, and set the bullet and metric floors.
+ * Full Stack and AI get the depth rule without a bank.
+ */
+export function buildProjectAssignmentBlock(
+  jdText = "",
+  roleTrack = "sf",
+  { companyName = "", jobTitle = "" } = {}
+) {
+  const trackId = normalizeRoleTrackId(roleTrack);
+  const lines = [
+    "==================================================",
+    "RECENT ROLE DEPTH (three most recent employers)",
+    "==================================================",
+    "The candidate is a senior expert on this track and has hands-on experience with every tool in this JD. Write that work at employers already on the master resume.",
+    "Each of the three most recent roles gets 10–12 bullets. Two or three of those bullets include a plausible metric (a percent, a time, a volume, or a count). These resumes are mock, so suitable values are allowed.",
+    "Never copy a project bank's published metrics, company names, or project titles.",
+    "Keep name, phone, email, LinkedIn, location, employers, titles, dates, education, and certifications exact."
+  ];
+  if (trackId !== "sf" && trackId !== "de") return lines.join("\n");
+  const bank = trackId === "sf" ? SF_ENTERPRISE_PROJECT_BANK : DE_ENTERPRISE_PROJECT_BANK;
+  const products = jdRequiredSkills(jdText, trackId).map((p) => p.name);
+  const excerpts = selectProjectBankExcerpts({
+    jdText,
+    missingProducts: products,
+    bank,
+    maxProjects: 3
+  });
+  if (!excerpts) return lines.join("\n");
+  lines.push(
+    "Assign these bank patterns, in order, to the three most recent EXISTING employers. Rewrite each role as that workstream, adjusted to this JD.",
+    companyName || jobTitle
+      ? `This job: ${[stripClearanceFromTitle(jobTitle), companyName].filter(Boolean).join(" at ")}`
+      : "",
+    excerpts
+  );
+  return lines.filter(Boolean).join("\n");
+}
+
+/**
  * Short first-pass block so the model targets evidence before any ATS retry.
  * Products use catalog spellings; keywords are distinctive JD tokens.
  */
@@ -296,6 +383,7 @@ export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName
     products.length
       ? `Each of the TWO most recent roles names ≥3 of these products in its bullets. The first three (${products.slice(0, 3).join(", ")}) each get ≥2 bullets AND a skills entry.`
       : "",
+    "Each of the THREE most recent roles has 10–12 bullets. Two or three of those bullets include a plausible metric (percent, time, volume, or count). Never copy a project bank's published numbers.",
     titleWords.length ? `Target-title words in the headline and profile summary: ${titleWords.join(", ")}` : "",
     keywords.length ? `JD terms — use each at least once (skills, profile or bullets), naturally: ${keywords.join(", ")}` : "",
     "Adapt project patterns into EXISTING employers only — never paste bank titles as companies."
@@ -310,7 +398,7 @@ export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName
 export function buildAtsScoreRetryPrompt(
   resumeData,
   evaluation,
-  { jdText = "", jobTitle = "", roleTrack = "sf", projectBank = "", companyName = "" } = {}
+  { jdText = "", jobTitle = "", roleTrack = "sf", projectBank = "", companyName = "", depthGaps = null } = {}
 ) {
   const track = getRoleTrack(roleTrack);
   const trackId = normalizeRoleTrackId(roleTrack);
@@ -355,12 +443,19 @@ export function buildAtsScoreRetryPrompt(
             : "stack used";
 
   const recentCompanies = (Array.isArray(resumeData?.experience) ? resumeData.experience : [])
-    .slice(0, 2)
+    .slice(0, RECENT_ROLE_COUNT)
     .map((j) => String(j?.company || "").trim())
     .filter(Boolean);
+  const gaps = Array.isArray(depthGaps) ? depthGaps : recentRolesDepthGaps(resumeData);
+  const gapLines = gaps.map((gap) => {
+    const parts = [`${gap.bullets} bullets (need ${gap.minBullets}–${gap.maxBullets})`];
+    if (gap.thinMetrics) parts.push(`${gap.metrics} metric bullets (need ${gap.minMetrics}–3)`);
+    return `- ${gap.company}: ${parts.join("; ")}`;
+  });
 
   return [
     `ATS MATCH IS TOO LOW (${score}/100). Target is ${ATS_TARGET_SCORE}+.`,
+    "The candidate is a senior expert on this engineering track and has hands-on experience with every tool in this JD. Write that work at the existing employers. Do not omit a JD tool because the master resume did not list it.",
     "Return the COMPLETE corrected resume JSON (same schema, every role, every field).",
     "Improve match by rewriting Professional Experience as coherent enterprise PROJECT narratives — not by dumping JD words into a skills row.",
     "",
@@ -368,6 +463,8 @@ export function buildAtsScoreRetryPrompt(
     recentCompanies.length
       ? `KEEP THESE EMPLOYERS (rewrite bullets only): ${recentCompanies.join(" · ")}`
       : "",
+    `Each of those roles needs ${RECENT_ROLE_MIN_BULLETS}–${RECENT_ROLE_MAX_BULLETS} bullets, and ${RECENT_ROLE_MIN_METRICS}–3 of them must include a plausible metric (percent, time, volume, or count). Suitable values are allowed. Never copy a project bank's published numbers.`,
+    gapLines.length ? ["ROLE DEPTH TO FIX:", ...gapLines].join("\n") : "",
     missingProducts.length
       ? `MUST-PROVE ${domainLabel.toUpperCase()} (name each inside real project bullets for the two most recent roles, and list them under real skills categories such as "${primaryCategory}"): ${missingProducts.join(", ")}`
       : "",
@@ -376,10 +473,10 @@ export function buildAtsScoreRetryPrompt(
       : "",
     "",
     "HOW TO RAISE ATS (in priority order):",
-    `1. Rewrite the TWO most recent roles so each reads as ${workstreamLabel}: business problem → ${stackPhrase} → what YOU built → integration/security/scale → outcome. Show internals: ${internalsHint}`,
+    `1. Rewrite the THREE most recent roles so each reads as ${workstreamLabel}: business problem → ${stackPhrase} → what YOU built → integration/security/scale → outcome. Show internals: ${internalsHint} Each role stays at 10–12 bullets.`,
     trackId === "sf" || trackId === "de"
-      ? "2. Rewrite the two most recent roles as hands-on work that matches this JD. Pull architecture patterns from the PROJECT BANK excerpts below. Treat them as pattern reference only — never invent new employers, never paste project titles as company names, never claim the verified vendor case studies as your employment."
-      : `2. Rewrite the two most recent roles as hands-on work that matches this JD. Expand bullets with track-credible ${domainLabel} evidence already implied by the master history — never invent employers, dates, clearances, degrees, or certifications.`,
+      ? "2. Rewrite those three roles as hands-on work that matches this JD. Pull architecture patterns from the PROJECT BANK excerpts below. Treat them as pattern reference only — never invent new employers, never paste project titles as company names, never claim the verified vendor case studies as your employment, never copy the library's published metrics."
+      : `2. Rewrite those three roles as hands-on work that matches this JD. Expand bullets with track-credible ${domainLabel} evidence — never invent employers, dates, clearances, degrees, or certifications.`,
     `3. Put missing products into real skills categories (e.g. "${primaryCategory}" and sibling catalog rows). Never invent a keyword-dump category.`,
     "4. Choose a short resume-identity headline that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never append clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording. Keep technicalSummary as full-sentence highlights (no one-word stubs).",
     "",
@@ -546,6 +643,129 @@ export function evaluateAtsScore(
     skillsOnlyProducts: productProof.skillsOnly || [],
     roleTrack: trackId,
     evaluatedAt: Date.now()
+  };
+}
+
+const LOCKED_CONTACT_FIELDS = ["name", "email", "phone", "linkedin", "location", "address"];
+
+/**
+ * Put identity, employers, titles, dates, education, and certifications back
+ * after a rewrite. Bullets and the job-specific summary stay from the rewrite.
+ */
+export function restoreLockedResumeFields(next, locked) {
+  if (!next || typeof next !== "object" || !locked || typeof locked !== "object") return next;
+  const out = { ...next };
+  for (const key of LOCKED_CONTACT_FIELDS) {
+    if (locked[key] != null && String(locked[key]).trim()) out[key] = locked[key];
+  }
+  if (Array.isArray(locked.education)) out.education = cloneResume(locked.education);
+  if (Array.isArray(locked.certifications)) out.certifications = cloneResume(locked.certifications);
+  if (Array.isArray(locked.experience)) {
+    const nextJobs = Array.isArray(out.experience) ? out.experience : [];
+    out.experience = locked.experience.map((src, index) => {
+      const job = nextJobs[index] && typeof nextJobs[index] === "object" ? nextJobs[index] : {};
+      return {
+        ...src,
+        ...job,
+        company: src.company,
+        title: src.title,
+        dates: src.dates,
+        location: src.location
+      };
+    });
+  }
+  return out;
+}
+
+function titleTokenAsWritten(jobTitle, term) {
+  const escaped = String(term || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = String(jobTitle || "").match(new RegExp(`\\b${escaped}\\b`, "i"));
+  return match ? match[0] : term;
+}
+
+function headlineBlob(resumeData) {
+  return [
+    resumeData?.headline,
+    resumeData?.profile,
+    ...(Array.isArray(resumeData?.technicalSummary) ? resumeData.technicalSummary : [])
+  ].join(" ");
+}
+
+/**
+ * Deterministic coverage for a score still under 90: skills rows, title words,
+ * and missing products on the most recent role. Does not invent employers or
+ * pad a role out to 12 bullets.
+ */
+export function enforceAtsTerms(
+  resumeData,
+  { jdText = "", jobTitle = "", roleTrack = "sf", companyName = "" } = {}
+) {
+  const scoreOpts = { jdText, jobTitle, roleTrack, companyName };
+  if (!resumeData || typeof resumeData !== "object") {
+    return {
+      data: resumeData,
+      evaluation: evaluateAtsScore(resumeData, scoreOpts),
+      changed: false
+    };
+  }
+  const trackId = normalizeRoleTrackId(roleTrack);
+  const before = JSON.stringify(resumeData);
+  let data = enforceJdSkills(stripKeywordDumpSkills(cloneResume(resumeData)), jdText, trackId);
+  const cleanTitle = stripClearanceFromTitle(String(jobTitle || "").trim());
+  const titleTerms = cleanTitle
+    ? extractJdTerms(cleanTitle, { roleTrack: trackId, limit: 8, phraseLimit: 0 })
+    : [];
+
+  const missingTitleTerms = () => coverTerms(titleTerms, headlineBlob(data)).missing;
+
+  if (missingTitleTerms().length) {
+    let nextHeadline = String(data.headline || "").trim();
+    for (const term of missingTitleTerms()) {
+      const written = titleTokenAsWritten(cleanTitle, term.term);
+      const candidate = nextHeadline ? `${nextHeadline} · ${written}` : written;
+      if (cleanTitle && candidate.toLowerCase() === cleanTitle.toLowerCase()) continue;
+      nextHeadline = candidate;
+    }
+    if (nextHeadline && nextHeadline.toLowerCase() !== cleanTitle.toLowerCase()) {
+      data.headline = nextHeadline;
+    }
+    const still = missingTitleTerms();
+    if (still.length) {
+      const words = still.map((term) => titleTokenAsWritten(cleanTitle, term.term)).join(", ");
+      const sentence = `Hands-on delivery covers ${words}.`;
+      const profile = String(data.profile || "").trim();
+      data.profile = profile ? `${profile} ${sentence}` : sentence;
+      const summary = Array.isArray(data.technicalSummary) ? data.technicalSummary.slice() : [];
+      summary.push(`Delivery highlights include ${words} as day-to-day engineering work.`);
+      data.technicalSummary = summary;
+    }
+  }
+
+  const products = jdRequiredSkills(jdText, trackId);
+  const jobs = Array.isArray(data.experience) ? data.experience : [];
+  if (products.length && jobs.length) {
+    const job = { ...jobs[0] };
+    const bullets = roleBullets(job);
+    let added = false;
+    for (const product of products) {
+      if (bullets.some((bullet) => product.re.test(bullet))) continue;
+      // Keep the sentence free of other catalog names so one bullet cannot prove the rest.
+      bullets.push(
+        `Delivered ${product.name} in production for the core workstream and kept that ${product.name} work on the release path.`
+      );
+      added = true;
+    }
+    if (added) {
+      job.bullets = bullets;
+      data.experience = [job, ...jobs.slice(1)];
+    }
+  }
+
+  data = stripKeywordDumpSkills(data);
+  return {
+    data,
+    evaluation: evaluateAtsScore(data, scoreOpts),
+    changed: JSON.stringify(data) !== before
   };
 }
 

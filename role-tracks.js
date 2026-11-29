@@ -140,14 +140,14 @@ A recruiter skims the summary and the first two jobs. The scorer fails the resum
 - Those exact terms go in real skills categories AND in experience bullets. Skills alone do not count as proof.
 - Each of the two most recent roles names at least 3 JD must-have tools inside real bullets. The 3 most important tools each appear in at least 2 bullets anywhere in experience.
 - Skills: 5–7 real categories. Most JD skills go in these rows in the JD's exact spelling, including skills the master resume omitted, then related tools. Never a category named JD Keywords, Keywords, or ATS Keywords.
-- Bullets are 20–25 words: action, the system, the exact tool, and a result. Most of those same JD skills appear again inside the bullets as natural hands-on work. Vary the opening verb. Do not invent employers, titles, dates, degrees, certifications, or metrics.
-- Most recent role: at least 9 bullets. The role before it: at least 8. Older roles can be shorter. If an earlier quota is lower, these floors win so the must-have tools fit.
+- Bullets are 20–25 words: action, the system, the exact tool, and a result. Most of those same JD skills appear again inside the bullets as natural hands-on work. Vary the opening verb. Do not invent employers, titles, dates, degrees, or certifications. The three most recent roles may include plausible metrics (percent, time, volume, or count); never copy a project bank's published numbers.
+- Each of the three most recent roles: 10–12 bullets, with a metric in 2–3 of them. Older roles can be shorter. If an earlier quota is lower, these floors win so the must-have tools fit.
 - Certifications: only entries already on the master resume that match this JD.
 `.trim();
 
 const SF_ATS_APPENDIX = `
 ==================================================
-ATS EVIDENCE MATCH (local match target ≥ 85/100)
+ATS EVIDENCE MATCH (local match target ≥ 90/100)
 ==================================================
 Raise ATS by proving JD terms inside real resume sections — never via a keyword-dump skills row.
 - Put a short resume-identity headline in "headline" that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never include clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording in the headline.
@@ -157,11 +157,11 @@ Raise ATS by proving JD terms inside real resume sections — never via a keywor
 - technicalSummary: 6–10 full-sentence highlights that naturally include the JD's top tools — not a one-word tool list.
 ${ATS_RECRUITER_PASS}
 HARD FORBIDDEN: never create skills categories named "JD Keywords", "Keywords", "ATS Keywords", or any keyword-dump / word-salad row. Never append a comma-separated JD token list to skills, profile, or bullets.
-A resume that covers fewer than ~85% of the JD's distinctive tokens will be cleaned and may be re-prompted with project evidence until it clears 85.`.trim();
+A resume that covers fewer than ~90% of the JD's distinctive tokens will be cleaned and may be re-prompted with project evidence until it clears 90.`.trim();
 
 const DE_ATS_APPENDIX = `
 ==================================================
-ATS EVIDENCE MATCH (local match target ≥ 85/100)
+ATS EVIDENCE MATCH (local match target ≥ 90/100)
 ==================================================
 Raise ATS by proving JD terms inside real resume sections — never via a keyword-dump skills row.
 - Put a short resume-identity headline in "headline" that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never include clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording in the headline.
@@ -174,7 +174,7 @@ HARD FORBIDDEN: never create skills categories named "JD Keywords", "Keywords", 
 
 const FS_ATS_APPENDIX = `
 ==================================================
-ATS EVIDENCE MATCH (local match target ≥ 85/100)
+ATS EVIDENCE MATCH (local match target ≥ 90/100)
 ==================================================
 Raise ATS by proving JD terms inside real resume sections — never via a keyword-dump skills row.
 - Put a short resume-identity headline in "headline" that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never include clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording in the headline.
@@ -187,15 +187,15 @@ HARD FORBIDDEN: never create skills categories named "JD Keywords", "Keywords", 
 
 const AI_ATS_APPENDIX = `
 ==================================================
-ATS EVIDENCE MATCH (local match target ≥ 85/100)
+ATS EVIDENCE MATCH (local match target ≥ 90/100)
 ==================================================
 Raise ATS by proving JD terms inside real resume sections — never via a keyword-dump skills row.
 - Put a short resume-identity headline in "headline" that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never include clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording in the headline.
-- Every Tier 0 / must-have evaluation, ML, or AI tool must appear in real skills categories (AI & Evaluation, Programming & Data, Data & Experimentation, etc.) with EXACT JD spellings, natural profile sentences, AND at least two bullets where honestly supportable.
+- Every Tier 0 / must-have evaluation, ML, or AI tool must appear in real skills categories (AI & Evaluation, Programming & Data, Data & Experimentation, etc.) with EXACT JD spellings, natural profile sentences, AND at least two bullets. The candidate has hands-on experience with every in-track tool in the JD; write it at an existing employer.
 - Skills rows stay exact tool spellings from the JD; profile and bullets stay natural recruiter voice.
 - Prefer JD spellings: "LLM evaluation", "RAG", "Python", "experimentation", "regression testing", etc.
 - technicalSummary: full-sentence highlights that naturally include supportable JD terms — not a one-word tool list.
-- Never invent AI experience to satisfy keywords — use adjacent engineering language when needed, and keep the JD's exact tool spelling when the history can support that tool.
+- In-track JD tools are hands-on work at an existing employer, in the JD's exact spelling. Never invent a new employer, date, degree, certification, or clearance to make a tool fit.
 ${ATS_RECRUITER_PASS}
 HARD FORBIDDEN: never create skills categories named "JD Keywords", "Keywords", "ATS Keywords", or any keyword-dump / word-salad row. Never append a comma-separated JD token list to skills, profile, or bullets.`.trim();
 
