@@ -5633,13 +5633,7 @@
     };
     const credResult = fillLoginCredentials(creds);
     if ((isWorkdayPage() || isEmployerAtsAuthPage()) && credResult.filledCount > 0) {
-      const authSubmit = queryAllDeep("button, a, [role='button'], input[type='submit']").find((el) => {
-        if (!isElVisible(el) || !isElEnabled(el)) return false;
-        const t = elActionText(el);
-        if (isSocialSignInLabel(t) || isSocialSignInLabel(el.textContent || "")) return false;
-        if (el.closest?.('form[data-provider], [data-provider], [class*="social" i]')) return false;
-        return /^(create account|create an account|sign in|log in|register|continue)$/i.test(t.trim());
-      });
+      const authSubmit = pickAuthSubmitControl();
       if (authSubmit) {
         scrollElIntoView(authSubmit);
         safeClick(authSubmit);
@@ -5795,6 +5789,42 @@
    * Employer ATS sign-in / sign-up page (not Workday, which has its own path) with a
    * visible password field. Host list lives in content/ats-auth-hosts.js (Q35).
    */
+  const AUTH_SUBMIT_RE = /^(create account|create an account|sign in|log in|register|continue)$/i;
+
+  /** Texts a control may be known by (Auth0's submit is `<button value="default">Continue</button>`,
+   *  so elActionText alone returns "default"). */
+  function authControlTexts(el) {
+    return [elActionText(el), cleanLabelText(el.innerText || ""), cleanLabelText(el.value || "")]
+      .map((t) => String(t || "").trim())
+      .filter(Boolean);
+  }
+
+  function isAuthSubmitCandidate(el) {
+    if (!isElVisible(el) || !isElEnabled(el)) return false;
+    const texts = authControlTexts(el);
+    if (texts.some((t) => isSocialSignInLabel(t)) || isSocialSignInLabel(el.textContent || "")) return false;
+    if (el.closest?.('form[data-provider], [data-provider], [class*="social" i]')) return false;
+    return texts.some((t) => AUTH_SUBMIT_RE.test(t));
+  }
+
+  /**
+   * Submit control for a login / sign-up form. Prefers the submit inside the form that holds
+   * the password field, so a sign-up page's "Already have an account? Log in" link is never
+   * clicked instead of "Continue" (UKG / Auth0, Guild Mortgage 2026-11-29). Then buttons, then links.
+   */
+  function pickAuthSubmitControl() {
+    const pw = queryAllDeep('input[type="password"]').find((el) => isElVisible(el));
+    const form = pw?.closest?.("form");
+    if (form) {
+      const inForm = Array.from(
+        form.querySelectorAll("button, [role='button'], input[type='submit']")
+      ).find(isAuthSubmitCandidate);
+      if (inForm) return inForm;
+    }
+    const all = queryAllDeep("button, a, [role='button'], input[type='submit']").filter(isAuthSubmitCandidate);
+    return all.find((el) => el.tagName !== "A") || all[0] || null;
+  }
+
   function isEmployerAtsAuthPage(url = location.href) {
     try {
       const host = new URL(String(url || location.href)).hostname;
