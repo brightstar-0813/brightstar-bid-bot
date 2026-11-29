@@ -1988,6 +1988,21 @@ export async function probeJobLinkInactive(url) {
   };
 }
 
+/**
+ * The Submit click can navigate before the content script answers (Lever duplicate →
+ * /already-received), so the retry finds no button. Re-probe once: an "already applied"
+ * page takes the same path as the step-start alreadyApplied check.
+ */
+async function markIfAlreadyAppliedAfterSubmit(tabId, summary) {
+  const probe = await getApplyActionFromTab(tabId).catch(() => null);
+  if (!probe?.alreadyApplied) return false;
+  summary.status = "submitted";
+  summary.detail = probe.applySuccessText || "You've already applied";
+  summary.tabId = tabId;
+  summary.alreadyApplied = true;
+  return true;
+}
+
 async function waitForApplySuccess(tabId, site, timeoutMs = 20000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -3868,6 +3883,7 @@ export async function startMultiStepApplyOnTab(
           summary.tabId = currentTabId;
           return summary;
         }
+        if (await markIfAlreadyAppliedAfterSubmit(currentTabId, summary)) return summary;
         summary.status = "needs_review";
         summary.detail =
           clickRes?.error ||
@@ -3994,6 +4010,7 @@ export async function startMultiStepApplyOnTab(
             `Submit was clicked but the ${siteLabel} success screen was not detected. Confirm in the tab, then click Start.`;
           return summary;
         }
+        if (await markIfAlreadyAppliedAfterSubmit(currentTabId, summary)) return summary;
         summary.status = "needs_review";
         summary.detail =
           submitRes?.error ||
