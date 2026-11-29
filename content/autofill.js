@@ -5589,6 +5589,57 @@
     return work.length > 0 || edu.length > 0;
   }
 
+  // @pure-begin greenhouse-phone-country (tests/autofill-greenhouse-phone-country.test.js runs this block alone)
+  /**
+   * Greenhouse phone "Country" react-select (instance "country": input#country,
+   * react-select-country-listbox / -option-N, next to the intl-tel-input number) was left
+   * empty (2026-11-29). US profiles get "United States +1".
+   */
+  function isUsDialProfile(info = {}) {
+    const country = String(info.country || "").trim();
+    if (country) {
+      return /^(us|usa|u\.?s\.?a?\.?|united states( of america)?|america)$/i.test(country);
+    }
+    return /^\s*\+1(\D|$)/.test(String(info.phone || ""));
+  }
+
+  /** id / aria-controls / aria-owns of the Greenhouse phone-country react-select. */
+  function isPhoneCountrySelectId(text) {
+    return String(text || "")
+      .split(/\s+/)
+      .some((t) => /^(country|phone[-_]?country([-_]?code)?|react-select-country(-[a-z0-9-]+)?)$/i.test(t));
+  }
+  // @pure-end greenhouse-phone-country
+
+  /** Greenhouse: pick "United States +1" in an empty phone-country react-select (US profiles). */
+  async function fillGreenhousePhoneCountry(applicantInfo = {}) {
+    if (!isGreenhousePage() || !isUsDialProfile(applicantInfo)) return [];
+    const out = [];
+    const inputs = queryAllDeep("input").filter((el) => {
+      if (!isReactSelectInput(el) || el.disabled) return false;
+      const ids = [el.id, el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].join(" ");
+      const inPhoneWidget = Boolean(
+        el.closest?.(".phone-input, .iti, .intl-tel-input, [class*='phone-input'], [class*='PhoneInput']")
+      );
+      if (inPhoneWidget) return true;
+      if (!isPhoneCountrySelectId(ids)) return false;
+      // Bare "country" id: only when a phone number input sits next to it.
+      let node = el.parentElement;
+      for (let depth = 0; node && depth < 7; depth += 1, node = node.parentElement) {
+        if (node.querySelector?.("input[type='tel'], input#phone, input[name='phone'], .iti")) return true;
+      }
+      return false;
+    });
+    for (const el of inputs) {
+      if (readControlCurrentValue(el)) continue;
+      const ok =
+        (await fillCustomDropdown(el, "United States +1", null)) ||
+        (await fillCustomDropdown(el, "United States", null));
+      if (ok) out.push({ key: "phoneCountryCode", label: labelTextForControl(el) || "Country" });
+    }
+    return out;
+  }
+
   // @pure-begin ukg-fixups (tests/autofill-ukg-fixups.test.js runs this block alone)
   /**
    * UKG / UltiPro quirks (Guild Mortgage #43, 2026-11-29):
@@ -5766,6 +5817,7 @@
     for (const row of choicePass.filled || []) filled.push(row);
 
     for (const row of applyUkgFieldFixups(applicantInfo)) filled.push(row);
+    for (const row of await fillGreenhousePhoneCountry(applicantInfo)) filled.push(row);
 
     // Fill saved login/sign-up credentials when this page has a Create Login section.
     const creds = {
