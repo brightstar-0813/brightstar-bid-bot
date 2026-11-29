@@ -14,6 +14,8 @@
  * builtin.com (signed-out "applyRequired" sign-up bar) instead of filling it.
  */
 
+import { applySiteFromUrl, applySiteLabel, isEmployerAtsSite } from "./ats/adapters.js";
+
 const BOARDS = [
   { id: "skipthedrive", label: "SkipTheDrive", host: /(^|\.)skipthedrive\.com$/i },
   { id: "simplyhired", label: "SimplyHired", host: /(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/i },
@@ -222,4 +224,24 @@ export function simplyHiredHopState(url) {
   }
   if (/(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/.test(host)) return "simplyhired";
   return "other";
+}
+
+/**
+ * After a board hop (SkipTheDrive / SimplyHired / Built In → employer link), which adapter
+ * takes over the landed page (row #89, 2026-11-29: Built In → Workday job posting paused
+ * "No application form found on this page", no panel). An employer-ATS adapter host
+ * (Workday, Greenhouse, Lever, Ashby) → `{site, label}`: the runner restarts its normal
+ * multi-step flow on that tab, exactly as if the row's link were that URL (panel, settle,
+ * the site's own Apply entry — Workday posting → Apply → Start Your Application — and the
+ * unchanged submit policy `resolveEffectiveAutoSubmit`). Anything else (no adapter, Jobgether,
+ * LinkedIn, the board itself) → null: generic fill / existing rules as before.
+ * @param {string} landedUrl
+ * @returns {{site: string, label: string} | null}
+ */
+export function boardHopHandoff(landedUrl) {
+  const u = parseHttpUrl(landedUrl);
+  if (!u || isLinkedInUrl(u.toString()) || jobBoardFromUrl(u.toString())) return null;
+  const site = applySiteFromUrl(u.toString());
+  if (!site || site === "generic" || !isEmployerAtsSite(site)) return null;
+  return { site, label: applySiteLabel(site) };
 }
