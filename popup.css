@@ -1659,6 +1659,13 @@ html:not([data-theme="daylight-slate"]) .ai-provider-btn.is-active {
   box-shadow: 0 1px 0 color-mix(in srgb, #431407 25%, transparent);
 }
 
+.engine-chip[data-state="codex"] {
+  background: #1e3a8a;
+  color: #eff6ff;
+  border-color: #2563eb;
+  box-shadow: 0 1px 0 color-mix(in srgb, #172554 25%, transparent);
+}
+
 .status-bar {
   flex: 0 0 auto;
   position: sticky;

@@ -225,7 +225,8 @@ import {
   isChatGptUrl,
   isCodexUrl,
   isDeleteAiChatHistoryEnabled,
-  normalizeAiProvider
+  normalizeAiProvider,
+  usesAiComposer
 } from "./ai-provider.js";
 import {
   prepareEmailBidDraft,
@@ -1049,6 +1050,17 @@ async function ensureAiTab(provider) {
 }
 
 const CODEX_ACCOUNT_MODEL = "gpt-5.3-codex";
+const CODEX_QA_TIMEOUT_MS = 90 * 1000;
+const CODEX_RESUME_TIMEOUT_MS = 4 * 60 * 1000;
+const CODEX_COVER_TIMEOUT_MS = 2 * 60 * 1000;
+
+function withCodexResumeInstruction(prompt) {
+  return `Return only the resume JSON object requested below. No markdown fences, no commentary.\n\n${String(prompt || "")}`;
+}
+
+function withCodexCoverInstruction(prompt) {
+  return `Write only the cover letter plain text requested below. No JSON, no markdown fences, no commentary.\n\n${String(prompt || "")}`;
+}
 
 /** Any logged-in chatgpt.com tab can lend its session. Do not open the Codex app page. */
 async function ensureChatGptSessionTab() {
@@ -1080,9 +1092,13 @@ async function ensureChatGptSessionTab() {
  * Ask Codex on the logged-in ChatGPT account. One backend request, no composer.
  * @returns {Promise<{ answer: string, conversationId: string, parentMessageId: string }>}
  */
-async function askCodexWithChatGptSession(prompt, { conversationId = "", parentMessageId = "" } = {}) {
+async function askCodexWithChatGptSession(
+  prompt,
+  { conversationId = "", parentMessageId = "", timeoutMs = CODEX_QA_TIMEOUT_MS } = {}
+) {
   const text = String(prompt || "").trim();
   if (!text) throw new Error("Enter or paste a question first.");
+  const requestTimeoutMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : CODEX_QA_TIMEOUT_MS;
   const tab = await ensureChatGptSessionTab();
   if (typeof tab?.id !== "number") {
     throw new Error("Sign in to ChatGPT in this browser, then try Codex again.");
@@ -1096,8 +1112,14 @@ async function askCodexWithChatGptSession(prompt, { conversationId = "", parentM
     });
     results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      args: [text, String(conversationId || ""), String(parentMessageId || ""), CODEX_ACCOUNT_MODEL],
-      func: async (fullPrompt, priorConversationId, priorParentId, model) => {
+      args: [
+        text,
+        String(conversationId || ""),
+        String(parentMessageId || ""),
+        CODEX_ACCOUNT_MODEL,
+        requestTimeoutMs
+      ],
+      func: async (fullPrompt, priorConversationId, priorParentId, model, requestTimeout) => {
         const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const origin = location.origin.includes("openai.com") ? "https://chat.openai.com" : "https://chatgpt.com";
         const readCookie = (name) => {
@@ -1238,12 +1260,16 @@ async function askCodexWithChatGptSession(prompt, { conversationId = "", parentM
 
         let response;
         try {
-          response = await fetchWithTimeout(`${origin}/backend-api/conversation`, {
-            method: "POST",
-            credentials: "include",
-            headers,
-            body: JSON.stringify(body)
-          });
+          response = await fetchWithTimeout(
+            `${origin}/backend-api/conversation`,
+            {
+              method: "POST",
+              credentials: "include",
+              headers,
+              body: JSON.stringify(body)
+            },
+            Number(requestTimeout) > 0 ? Number(requestTimeout) : 90000
+          );
         } catch (err) {
           return { ok: false, error: `Codex request failed: ${String(err?.message || err)}` };
         }
@@ -1259,6 +1285,9 @@ async function askCodexWithChatGptSession(prompt, { conversationId = "", parentM
           }
           if (response.status === 403 && /unusual activity/i.test(message)) {
             message += " Open chatgpt.com while signed in, wait a minute, then try again.";
+          }
+          if (response.status === 429 && !/rate limit|too many requests/i.test(message)) {
+            message = `rate limit: ${message || "ChatGPT asked us to slow down."}`;
           }
           return { ok: false, error: `Codex error (HTTP ${response.status}): ${message}` };
         }
@@ -1335,8 +1364,55 @@ async function askCodexWithChatGptSession(prompt, { conversationId = "", parentM
   return {
     answer: String(row.answer || "").trim(),
     conversationId: String(row.conversationId || ""),
-    parentMessageId: String(row.parentMessageId || "")
+    parentMessageId: String(row.parentMessageId || ""),
+    tabId: tab.id
   };
+}
+
+/**
+ * One Codex thread for this job's resume, retries, and cover letter.
+ * Screening questions keep the 90s timeout; file calls pass a longer one.
+ */
+async function askCodexForFiles(prompt, thread, { timeoutMs, kind = "resume" } = {}) {
+  const state = thread && typeof thread === "object" ? thread : {};
+  const text =
+    kind === "cover" ? withCodexCoverInstruction(prompt) : withCodexResumeInstruction(prompt);
+  const asked = await askCodexWithChatGptSession(text, {
+    conversationId: state.conversationId || "",
+    parentMessageId: state.parentMessageId || "",
+    timeoutMs
+  });
+  if (asked.conversationId) state.conversationId = asked.conversationId;
+  if (asked.parentMessageId) state.parentMessageId = asked.parentMessageId;
+  if (typeof asked.tabId === "number") state.tabId = asked.tabId;
+  if (state.conversationId) {
+    await chrome.storage.local
+      .set({
+        last_ai_chat_id: state.conversationId,
+        last_ai_provider: AI_PROVIDERS.CODEX,
+        last_ai_chat_ids: [state.conversationId]
+      })
+      .catch(() => {});
+  }
+  return asked.answer;
+}
+
+/** Let later Codex screening questions continue the resume thread for this job. */
+async function rememberCodexFileThread(jobMeta, profileId, person, thread) {
+  const conversationId = String(thread?.conversationId || "").trim();
+  if (!conversationId) return;
+  const jobKey = buildCustomQaJobKey(profileId || person?.id || "", {
+    jdLink: jobMeta?.jdLink || "",
+    jobTitle: jobMeta?.jobTitle || jobMeta?.title || "",
+    companyName: jobMeta?.companyName || jobMeta?.company || ""
+  });
+  if (!jobKey) return;
+  await markCustomQaAgentSession(jobKey, {
+    seeded: true,
+    engine: "codex",
+    conversationId,
+    parentMessageId: String(thread?.parentMessageId || "")
+  }).catch(() => null);
 }
 
 function formatEngineQaQuestion(question, { choice = false } = {}) {
@@ -6614,7 +6690,7 @@ function attachAiContextToError(err, { aiTabId = null, aiChatId = "", aiProvider
  */
 async function collectBotResumeChatIdsFromSidebar(tabId, provider) {
   const p = normalizeAiProvider(provider || (await getStoredAiProvider()));
-  if (p !== AI_PROVIDERS.CHATGPT) return [];
+  if (p !== AI_PROVIDERS.CHATGPT && p !== AI_PROVIDERS.CODEX) return [];
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId },
@@ -6656,7 +6732,7 @@ async function collectBotChatIdsFromConversationsApi(
   { includeEmailBid = true, limit = 20 } = {}
 ) {
   const p = normalizeAiProvider(provider || (await getStoredAiProvider()));
-  if (p !== AI_PROVIDERS.CHATGPT) return [];
+  if (p !== AI_PROVIDERS.CHATGPT && p !== AI_PROVIDERS.CODEX) return [];
   try {
     const results = await chrome.scripting.executeScript({
       target: { tabId },
@@ -9265,7 +9341,8 @@ async function saveResumeAndCoverLetter(
     shouldRunCover && typeof fetchCoverLetter === "function" && typeof tabId !== "number";
   if (useOpenAiCover) {
     try {
-      await setStatus("OpenAI: writing cover letter…");
+      const coverLabel = aiProviderLabel(await getStoredAiProvider());
+      await setStatus(`${coverLabel}: writing cover letter…`);
       const person = await getActivePerson().catch(() => null);
       const sessionRoleTrack =
         jobMeta.sessionRoleTrack || (await getSessionRoleTrack().catch(() => "")) || "";
@@ -9916,6 +9993,19 @@ async function pickTemplateAccent(templateId, jobMeta = {}) {
  * Claude API wins when that engine is selected, even if OPENAI_DOCS=1 is set.
  */
 async function resolveApiDocsBackend() {
+  const selected = await getStoredAiProvider();
+  if (selected === AI_PROVIDERS.CODEX) {
+    return {
+      aiProvider: AI_PROVIDERS.CODEX,
+      label: "Codex",
+      session: true,
+      envKeyName: "",
+      apiKey: "",
+      model: CODEX_ACCOUNT_MODEL,
+      completeResumeJson: null,
+      completeCoverLetter: null
+    };
+  }
   if (await isClaudeApiDocsEnabled()) {
     const { apiKey, model } = await getClaudeDocsSettings();
     return {
@@ -9949,11 +10039,17 @@ async function isApiDocsEnabled() {
 
 /**
  * Same pipeline as runAutoJob, but resume JSON and the cover letter come from
- * the OpenAI or Anthropic API. No ChatGPT/Claude tab.
+ * Codex (logged-in ChatGPT account) or the OpenAI / Anthropic API. No composer tab.
  */
 async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
   const backend = await resolveApiDocsBackend();
-  if (!backend?.apiKey) {
+  const codexThread = { conversationId: "", parentMessageId: "", tabId: null };
+  if (backend?.session) {
+    backend.completeResumeJson = ({ prompt }) =>
+      askCodexForFiles(prompt, codexThread, { timeoutMs: CODEX_RESUME_TIMEOUT_MS, kind: "resume" });
+    backend.completeCoverLetter = ({ prompt }) =>
+      askCodexForFiles(prompt, codexThread, { timeoutMs: CODEX_COVER_TIMEOUT_MS, kind: "cover" });
+  } else if (!backend?.apiKey) {
     const keyName = backend?.envKeyName || "OPENAI_API_KEY or ANTHROPIC_API_KEY";
     const label = backend?.label || "API";
     throw new Error(
@@ -10236,13 +10332,16 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
   };
 
   if (draftOnly) {
+    await rememberCodexFileThread(jobMeta, profileId, person, codexThread);
+    const codexTabId = typeof codexThread.tabId === "number" ? codexThread.tabId : null;
+    const codexChatId = String(codexThread.conversationId || "");
     await persistOneOffDraft({
       resumeData,
       jobMeta: enrichedMeta,
       atsEvaluation,
       templateId: enrichedMeta.templateId,
-      aiTabId: null,
-      aiChatId: "",
+      aiTabId: codexTabId,
+      aiChatId: codexChatId,
       aiProvider
     });
     await persistOneOffResult({
@@ -10262,8 +10361,8 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
       resumeData,
       atsEvaluation,
       enrichedMeta,
-      aiTabId: null,
-      aiChatId: "",
+      aiTabId: codexTabId,
+      aiChatId: codexChatId,
       aiProvider,
       status: `Draft ready · ATS ${atsEvaluation.score}/100 (${atsEvaluation.grade})`
     };
@@ -10299,7 +10398,15 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
     // ignore
   }
 
-  return { ...result, atsEvaluation, aiTabId: null, aiChatId: "", aiProvider, profileId };
+  await rememberCodexFileThread(enrichedMeta, profileId, person, codexThread);
+  return {
+    ...result,
+    atsEvaluation,
+    aiTabId: typeof codexThread.tabId === "number" ? codexThread.tabId : null,
+    aiChatId: String(codexThread.conversationId || ""),
+    aiProvider,
+    profileId
+  };
 }
 
 /** @deprecated Prefer runAutoJobViaApi — kept as alias for clarity in older call sites. */
@@ -10320,7 +10427,24 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
     throw new Error(`__DUPLICATE_SKIP__:${preSkipReason}`);
   }
   if (await isApiDocsEnabled()) {
-    return runAutoJobViaApi(jobMeta, { draftOnly });
+    try {
+      return await runAutoJobViaApi(jobMeta, { draftOnly });
+    } catch (err) {
+      if (err?.aiChatId) throw err;
+      const stored = await chrome.storage.local
+        .get(["last_ai_chat_id", "last_ai_provider"])
+        .catch(() => ({}));
+      if (
+        normalizeAiProvider(stored?.last_ai_provider) === AI_PROVIDERS.CODEX &&
+        stored?.last_ai_chat_id
+      ) {
+        throw attachAiContextToError(err, {
+          aiChatId: String(stored.last_ai_chat_id),
+          aiProvider: AI_PROVIDERS.CODEX
+        });
+      }
+      throw err;
+    }
   }
 
   const jdLink = String(jobMeta.jdLink || "").trim();
@@ -11153,9 +11277,11 @@ async function runBatchLoop(outputDir) {
       // Cool down before opening a new chat if ChatGPT already rate-limited us.
       try {
         const provider = await getStoredAiProvider();
-        const tab = await ensureAiTab(provider);
-        if (tab?.id && provider === AI_PROVIDERS.CHATGPT) {
-          await waitOutChatGptRateLimit(tab.id);
+        if (usesAiComposer(provider)) {
+          const tab = await ensureAiTab(provider);
+          if (tab?.id && provider === AI_PROVIDERS.CHATGPT) {
+            await waitOutChatGptRateLimit(tab.id);
+          }
         }
       } catch (preErr) {
         const preMsg = String(preErr?.message || preErr);
@@ -14940,17 +15066,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             tabId = null;
           }
         }
-        if (tabId == null) {
+        if (tabId == null && usesAiComposer(provider)) {
           const tab = await ensureAiTab(provider);
           tabId = tab?.id;
         }
-        if (typeof tabId !== "number") {
+        if (typeof tabId !== "number" && usesAiComposer(provider)) {
           throw new Error(`Open ${aiProviderLabel(provider)} in a browser tab first.`);
         }
 
         await setStatus("Confirming draft — saving jd.txt + resume…");
         const result = await saveResumeAndCoverLetter(
-          tabId,
+          typeof tabId === "number" ? tabId : null,
           JSON.stringify(draft.resumeData, null, 2),
           draft.resumeData,
           meta,
