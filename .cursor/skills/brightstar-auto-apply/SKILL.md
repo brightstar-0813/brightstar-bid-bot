@@ -51,6 +51,7 @@ Prefer short control labels and live status text over long instructional hints i
 | Reuse saved files instead of rebuilding | `background.js` `canReuseSavedFiles`: pending row → `done` only when the folder name starts with this row's number AND `apply_history` says that folder was built for this row's job link (disk hydration also matches by company/title, which points reposts at another row's folder) |
 | Sheet batch ingest (capture tab → queue) | `sheet-jobs.js`, `sheets.js` (`fetchCaptureSheetJobs`), `apps-script/Code.gs` (`listCaptureJobs`); see [sheet-batch-source](../sheet-batch-source/SKILL.md) |
 | Apply orchestration, docs, multi-frame | `autofill-runner.js` |
+| Job-board → employer hop (SkipTheDrive, SimplyHired, Built In; 2026-11-29) | `job-board-apply.js` (`pickBoardApplyUrl`: first apply-labelled `<a href>` to another host; never LinkedIn / Indeed / the board itself, except Built In `?handler=ApplyRedirect`) + `tests/job-board-apply.test.js`. Runner opens it once per run before filling (like Jobgether); LinkedIn → `skipped`, landing back on the board (sign-in wall) → `needs_review`. Content message `list_apply_anchors` |
 | DOM fill / Apply / Submit clicks | `content/autofill.js` |
 | In-page apply panel | `content/autofill-panel.js` |
 | ATS host + submit policy | `ats/adapters.js` |

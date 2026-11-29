@@ -60,6 +60,7 @@ import {
 } from "./ai-provider.js";
 import { normalizeJobLink } from "./sheets.js";
 import { NATIVE_HOST_NAME } from "./csv-source.js";
+import { jobBoardFromUrl, pickBoardApplyUrl, isLinkedInUrl } from "./job-board-apply.js";
 import {
   generateHumanizedApplicationAnswers,
   generateConstrainedChoiceAnswers,
@@ -3328,6 +3329,7 @@ export async function startMultiStepApplyOnTab(
   let workdayStepHint = "";
   let greenhouseSubmitAt = 0;
   let triedKnownFormOpener = false;
+  let triedBoardFollow = false;
   let terminalReported = false;
 
   function finishProgress() {
@@ -3394,6 +3396,58 @@ export async function startMultiStepApplyOnTab(
       : siteLabel;
     await setApplyStatus(`Apply: ${stepLabel} (${step + 1}/${stepBudget}) — checking page...`);
     await ensureAutofillScript(currentTabId);
+
+    // Job boards (SkipTheDrive / SimplyHired / Built In): open the listing's employer apply
+    // link directly, like Jobgether — once per run, before anything is filled on the board.
+    // The employer ATS then gets its own adapter + the unchanged submit policy.
+    const boardUrl = currentTab?.url || "";
+    const board = !triedBoardFollow ? jobBoardFromUrl(boardUrl) : null;
+    if (board) {
+      triedBoardFollow = true;
+      // Listings render the apply link late (Built In / SimplyHired are client-rendered).
+      let pick = null;
+      for (let tries = 0; tries < 3 && !pick; tries += 1) {
+        if (tries) await sleep(1500);
+        const listed = await sendMessageToTab(
+          currentTabId,
+          { type: "list_apply_anchors" },
+          { attempts: 2, frameId: 0 }
+        ).catch(() => null);
+        pick = pickBoardApplyUrl(boardUrl, listed?.anchors || []);
+      }
+      if (pick?.blocked === "linkedin") {
+        summary.status = "skipped";
+        summary.detail = `${board.label} apply link goes to LinkedIn — LinkedIn jobs are never batch-applied.`;
+        summary.tabId = currentTabId;
+        return summary;
+      }
+      if (pick?.url) {
+        await setApplyStatus(`Apply: ${board.label} → ${hostnameFromUrl(pick.url) || "employer site"}…`);
+        await chrome.tabs.update(currentTabId, { url: pick.url });
+        await waitForTabComplete(currentTabId, 30000).catch(() => {});
+        await sleep(1500);
+        const landed = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || pick.url;
+        summary.tabUrl = landed;
+        if (isLinkedInUrl(landed)) {
+          summary.status = "skipped";
+          summary.detail = `${board.label} apply link redirected to LinkedIn — LinkedIn jobs are never batch-applied.`;
+          summary.tabId = currentTabId;
+          return summary;
+        }
+        if (jobBoardFromUrl(landed)?.id === board.id) {
+          // Built In ApplyRedirect while signed out → "applyRequired" sign-up bar. Never
+          // sign up / in on the job board: leave the tab for a hand-off.
+          summary.status = "needs_review";
+          summary.detail = `${board.label} asks to sign in / sign up before Apply — open the employer's application by hand.`;
+          summary.tabId = currentTabId;
+          return summary;
+        }
+        syncLiveSiteFromUrl(landed);
+        await rememberApplyTab(currentTabId);
+        step -= 1; // the hop to the employer page is not a form step
+        continue;
+      }
+    }
 
     let probe = await getApplyActionFromTab(currentTabId).catch(() => ({
       best: null,

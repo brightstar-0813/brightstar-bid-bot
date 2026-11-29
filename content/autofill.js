@@ -8216,6 +8216,21 @@
    * One fixed step that opens the application form on a known job page (knownFormOpener).
    * Never submits. @returns {{ok: boolean, opened: boolean, text?: string, navigateUrl?: string}}
    */
+  /**
+   * Apply-labelled anchors on a job-board listing (SkipTheDrive / SimplyHired / Built In) —
+   * the runner picks the employer URL from these (job-board-apply.js). Read-only, no clicks.
+   */
+  function listApplyAnchors() {
+    const out = [];
+    for (const el of queryAllDeep("a[href]")) {
+      const text = elActionText(el);
+      if (!/apply/i.test(text)) continue;
+      out.push({ text: text.slice(0, 80), href: String(el.href || ""), visible: isElVisible(el) });
+      if (out.length >= 60) break;
+    }
+    return out;
+  }
+
   async function openKnownApplicationForm() {
     const opener = knownFormOpener(location.href);
     if (!opener) return { ok: false, opened: false };
@@ -12754,6 +12769,14 @@
         .then((result) => sendResponse(result))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;
+    }
+    if (message?.type === "list_apply_anchors") {
+      try {
+        sendResponse({ ok: true, anchors: listApplyAnchors() });
+      } catch (err) {
+        sendResponse({ ok: false, anchors: [], error: String(err?.message || err) });
+      }
+      return false;
     }
     if (message?.type === "open_known_application_form") {
       openKnownApplicationForm()
