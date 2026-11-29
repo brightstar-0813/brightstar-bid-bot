@@ -8,7 +8,8 @@ import {
   isAiProviderUrl,
   isApiAiProvider,
   isCodexUrl,
-  normalizeAiProvider
+  normalizeAiProvider,
+  usesAiComposer
 } from "../ai-provider.js";
 import { toAnthropicPayload } from "../anthropic.js";
 
@@ -21,14 +22,23 @@ test("AI provider normalizes ChatGPT and Claude aliases", () => {
   assert.equal(normalizeAiProvider("anthropic-api"), AI_PROVIDERS.CLAUDE_API);
   assert.equal(normalizeAiProvider("openai"), AI_PROVIDERS.OPENAI);
   assert.equal(normalizeAiProvider("openai-api"), AI_PROVIDERS.OPENAI);
+  assert.equal(normalizeAiProvider("codex"), AI_PROVIDERS.CODEX);
+  assert.equal(normalizeAiProvider("Codex"), AI_PROVIDERS.CODEX);
   assert.equal(aiProviderLabel("claude"), "Claude");
   assert.equal(aiProviderLabel("claude-api"), "Claude API");
   assert.equal(aiProviderLabel("chatgpt"), "ChatGPT");
   assert.equal(aiProviderLabel("openai"), "OpenAI");
+  assert.equal(aiProviderLabel("codex"), "Codex");
   assert.equal(isApiAiProvider("openai"), true);
   assert.equal(isApiAiProvider("claude-api"), true);
   assert.equal(isApiAiProvider("claude"), false);
   assert.equal(isApiAiProvider("chatgpt"), false);
+  assert.equal(isApiAiProvider("codex"), false);
+  assert.equal(usesAiComposer("chatgpt"), true);
+  assert.equal(usesAiComposer("claude"), true);
+  assert.equal(usesAiComposer("codex"), false);
+  assert.equal(usesAiComposer("openai"), false);
+  assert.equal(usesAiComposer("claude-api"), false);
 });
 
 test("AI provider URLs and host checks", () => {
@@ -39,8 +49,12 @@ test("AI provider URLs and host checks", () => {
   assert.equal(isAiProviderUrl("https://claude.ai/new", "chatgpt"), false);
   assert.equal(aiProviderHomeUrl("openai"), "");
   assert.equal(aiProviderHomeUrl("claude-api"), "");
+  assert.match(aiProviderHomeUrl("codex"), /chatgpt\.com/);
   assert.equal(isAiProviderUrl("https://chatgpt.com/", "openai"), false);
   assert.equal(isAiProviderUrl("https://claude.ai/new", "claude-api"), false);
+  assert.equal(isAiProviderUrl("https://chatgpt.com/", "codex"), true);
+  assert.equal(isAiProviderUrl("https://chatgpt.com/c/abc", "codex"), true);
+  assert.equal(isAiProviderUrl("https://claude.ai/new", "codex"), false);
   assert.equal(isCodexUrl(CODEX_HOME_URL), true);
   assert.equal(isCodexUrl("https://chatgpt.com/codex/tasks"), true);
   assert.equal(isCodexUrl("https://chatgpt.com/c/abc"), false);

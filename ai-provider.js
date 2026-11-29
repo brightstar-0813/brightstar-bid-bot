@@ -10,10 +10,12 @@ export const AI_PROVIDERS = Object.freeze({
   CLAUDE: "claude",
   OPENAI: "openai",
   /** Anthropic Messages API — no claude.ai tab. */
-  CLAUDE_API: "claude-api"
+  CLAUDE_API: "claude-api",
+  /** Logged-in ChatGPT account request. No composer and no .env key. */
+  CODEX: "codex"
 });
 
-/** Logged-in ChatGPT Codex. Custom Q&A only — resume harvest stays on the selected engine. */
+/** Codex app shell. File generation and Custom Q&A use a normal chatgpt.com session tab. */
 export const CODEX_HOME_URL = "https://chatgpt.com/codex";
 
 export function normalizeAiProvider(value) {
@@ -25,13 +27,20 @@ export function normalizeAiProvider(value) {
   }
   if (v === "claude" || v === "anthropic") return AI_PROVIDERS.CLAUDE;
   if (v === "openai" || v === "openai-api") return AI_PROVIDERS.OPENAI;
+  if (v === "codex") return AI_PROVIDERS.CODEX;
   return AI_PROVIDERS.CHATGPT;
 }
 
-/** True for engines that call an HTTP API (no ChatGPT/Claude browser tab). */
+/** True for engines that call an HTTP API with a key in .env (no ChatGPT/Claude browser tab). */
 export function isApiAiProvider(provider) {
   const normalized = normalizeAiProvider(provider);
   return normalized === AI_PROVIDERS.OPENAI || normalized === AI_PROVIDERS.CLAUDE_API;
+}
+
+/** ChatGPT and Claude type into a browser composer. Codex and the API engines do not. */
+export function usesAiComposer(provider) {
+  const normalized = normalizeAiProvider(provider);
+  return normalized === AI_PROVIDERS.CHATGPT || normalized === AI_PROVIDERS.CLAUDE;
 }
 
 export function aiProviderLabel(provider) {
@@ -39,6 +48,7 @@ export function aiProviderLabel(provider) {
   if (normalized === AI_PROVIDERS.CLAUDE) return "Claude";
   if (normalized === AI_PROVIDERS.CLAUDE_API) return "Claude API";
   if (normalized === AI_PROVIDERS.OPENAI) return "OpenAI";
+  if (normalized === AI_PROVIDERS.CODEX) return "Codex";
   return "ChatGPT";
 }
 
