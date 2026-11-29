@@ -260,22 +260,31 @@ export function selectProjectBankExcerpts({
  * Short first-pass block so the model targets evidence before any ATS retry.
  * Products use catalog spellings; keywords are distinctive JD tokens.
  */
-export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName = "" } = {}) {
+export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName = "", jobTitle = "" } = {}) {
   const trackId = normalizeRoleTrackId(roleTrack);
   const track = getRoleTrack(trackId);
   const required = jdRequiredSkills(jdText, trackId);
   const products = required.map((p) => p.name).slice(0, 12);
-  const keywords = topKeywords(jdText, 10, { companyName, roleTrack: trackId });
+  // Same term list evaluateAtsScore counts (keywordMatch, up to 35), so the first pass aims
+  // at what is scored instead of a 10-term sample (2026-11-29: first tries scored ~60–75).
+  const keywords = extractJdTerms(jdText, { companyName, roleTrack: trackId, jobTitle });
+  const titleWords = jobTitle
+    ? extractJdTerms(stripClearanceFromTitle(jobTitle), { roleTrack: trackId, limit: 8, phraseLimit: 0 })
+    : [];
   if (!products.length && !keywords.length) return "";
   const lines = [
     "==================================================",
     "MUST PROVE (first-pass evidence — before writing JSON)",
     "==================================================",
-    "Prove these in real skills categories (exact JD spellings), profile sentences, AND ≥2 bullets across the TWO most recent roles. Never a keyword-dump skills row. Never invent employers.",
+    "Prove these in real skills categories (exact JD spellings), profile sentences, and experience bullets. Never a keyword-dump skills row. Never invent employers.",
     products.length
       ? `${track.domainProductLabel || "Must-have products"}: ${products.join(", ")}`
       : "",
-    keywords.length ? `Distinctive JD terms to weave naturally: ${keywords.join(", ")}` : "",
+    products.length
+      ? `Each of the TWO most recent roles names ≥3 of these products in its bullets. The first three (${products.slice(0, 3).join(", ")}) each get ≥2 bullets AND a skills entry.`
+      : "",
+    titleWords.length ? `Target-title words in the headline and profile summary: ${titleWords.join(", ")}` : "",
+    keywords.length ? `JD terms — use each at least once (skills, profile or bullets), naturally: ${keywords.join(", ")}` : "",
     "Adapt project patterns into EXISTING employers only — never paste bank titles as companies."
   ].filter(Boolean);
   return lines.join("\n");

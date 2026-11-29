@@ -1537,7 +1537,8 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
     }
   );
   const mustProve = buildMustProveBlock(jdText, roleTrack, {
-    companyName: extras.companyName || ""
+    companyName: extras.companyName || "",
+    jobTitle: extras.jobTitle || ""
   });
   const atsAppendix = getTrackAtsAppendix(roleTrack);
   const opening = `${body}\n\n${HANDS_ON_JD_MATCH_BLOCK}`;
