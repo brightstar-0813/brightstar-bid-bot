@@ -64,7 +64,8 @@ import {
   jobBoardFromUrl,
   pickBoardApplyUrl,
   isLinkedInUrl,
-  landedOnOtherJobListing
+  landedOnOtherJobListing,
+  simplyHiredHopState
 } from "./job-board-apply.js";
 import {
   generateHumanizedApplicationAnswers,
@@ -3361,6 +3362,109 @@ export async function startMultiStepApplyOnTab(
     reportTerminalAutofillProgress(currentTabId, onProgress, summary);
   }
 
+  /**
+   * SimplyHired listing (the row's own — the wrong-listing guard runs on every URL seen here):
+   * click Quick Apply, pass the "Sign In or Sign Up" modal once (silent Indeed-session sign-in;
+   * a real login form stops the row), click Quick Apply again. Never navigates to a stored /out
+   * URL. @returns {{handoff?: boolean, navigated?: boolean, status?: string, detail?: string,
+   *   pauseKind?: string, url?: string}}
+   */
+  async function runSimplyHiredQuickApply(tabIdToUse) {
+    let signInClicked = false;
+    let clicks = 0;
+    for (let round = 0; round < 6; round += 1) {
+      const url = (await chrome.tabs.get(tabIdToUse).catch(() => null))?.url || "";
+      if (landedOnOtherJobListing(expectedJobUrl, url)) {
+        return {
+          status: "needs_review",
+          pauseKind: "wrong_listing",
+          detail:
+            "Left the job page — landed on another listing. Nothing was filled there; open this row's job by hand.",
+          url
+        };
+      }
+      const where = simplyHiredHopState(url);
+      if (where === "smartapply") return { handoff: true, url };
+      if (where === "linkedin") {
+        return {
+          status: "skipped",
+          detail: "SimplyHired apply link redirected to LinkedIn — LinkedIn jobs are never batch-applied.",
+          url
+        };
+      }
+      if (where === "indeed_login") {
+        return {
+          status: "needs_review",
+          detail: "SimplyHired Quick Apply asks for an Indeed login — sign in by hand, then click Start.",
+          url
+        };
+      }
+      if (where === "indeed") {
+        return {
+          status: "needs_review",
+          detail: "SimplyHired Quick Apply opened an Indeed page that is not Indeed Apply — review the tab.",
+          url
+        };
+      }
+      if (where === "other") return { navigated: true, url };
+      if (where !== "simplyhired") return {};
+
+      await ensureAutofillScript(tabIdToUse);
+      const res = await sendMessageToTab(
+        tabIdToUse,
+        { type: "simplyhired_quick_apply", allowSignIn: !signInClicked },
+        { attempts: 2, frameId: 0 }
+      ).catch(() => null);
+      const action = res?.action || "none";
+      if (action === "login_form") {
+        return {
+          status: "needs_review",
+          detail: "SimplyHired shows a login form — sign in by hand (credentials are never typed), then click Start.",
+          url
+        };
+      }
+      if (action === "signin_again") {
+        return {
+          status: "needs_review",
+          detail: "SimplyHired still asks to sign in after \"Sign In or Sign Up\" — sign in by hand, then click Start.",
+          url
+        };
+      }
+      if (action === "signin") {
+        signInClicked = true;
+        await setApplyStatus("Apply: SimplyHired — Sign In or Sign Up (Indeed session)…");
+      } else if (action === "quick_apply") {
+        if (clicks >= 3) break;
+        clicks += 1;
+        await setApplyStatus(`Apply: SimplyHired — ${res?.text || "Quick Apply"}…`);
+      } else {
+        // Nothing to click (yet): the listing renders late — give it one more look.
+        if (round >= 1 && !clicks && !signInClicked) return {};
+        await sleep(1500);
+        continue;
+      }
+      // Wait for the hop (same tab) or the modal to appear.
+      const deadline = Date.now() + (action === "signin" ? 8000 : 12000);
+      while (Date.now() < deadline) {
+        await sleep(600);
+        const live = await chrome.tabs.get(tabIdToUse).catch(() => null);
+        const now = live?.pendingUrl || live?.url || "";
+        if (now && now !== url) {
+          await waitForTabComplete(tabIdToUse, 20000).catch(() => {});
+          await sleep(1200);
+          break;
+        }
+        // No navigation after ~4 s: look for the sign-in modal.
+        if (action === "quick_apply" && live?.status !== "loading" && Date.now() > deadline - 8000) break;
+      }
+    }
+    return {
+      status: "needs_review",
+      detail: "SimplyHired Quick Apply did not open Indeed Apply — review the tab.",
+      url: (await chrome.tabs.get(tabIdToUse).catch(() => null))?.url || ""
+    };
+  }
+
   function syncLiveSiteFromUrl(url) {
     const detected = applySiteFromUrl(url || "");
     if (!detected || detected === liveSite) return;
@@ -3443,6 +3547,39 @@ export async function startMultiStepApplyOnTab(
         summary.detail = `${board.label} apply link goes to LinkedIn — LinkedIn jobs are never batch-applied.`;
         summary.tabId = currentTabId;
         return summary;
+      }
+      if (!pick?.url && board.id === "simplyhired") {
+        // SimplyHired Quick Apply → hosted Indeed Apply: click the live link (its /out?r= token
+        // is per render), pass the sign-in modal once, then hand over to the Indeed flow.
+        const hop = await runSimplyHiredQuickApply(currentTabId);
+        if (hop.handoff) {
+          await setApplyStatus("Apply: SimplyHired → Indeed Apply…");
+          return await startMultiStepApplyOnTab(currentTabId, {
+            maxSteps,
+            applyHint,
+            autoSubmit,
+            assistMode,
+            onProgress,
+            shouldAbort
+          });
+        }
+        if (hop.status) {
+          summary.status = hop.status;
+          summary.detail = hop.detail;
+          if (hop.pauseKind) summary.pauseKind = hop.pauseKind;
+          summary.tabId = currentTabId;
+          summary.tabUrl = hop.url || summary.tabUrl;
+          return summary;
+        }
+        if (hop.navigated) {
+          // /out led to an employer page: fill it like any board hop.
+          summary.tabUrl = hop.url;
+          syncLiveSiteFromUrl(hop.url);
+          await rememberApplyTab(currentTabId);
+          step -= 1;
+          continue;
+        }
+        // No Quick Apply on the listing: fall through to the generic probe.
       }
       if (pick?.url) {
         await setApplyStatus(`Apply: ${board.label} → ${hostnameFromUrl(pick.url) || "employer site"}…`);
