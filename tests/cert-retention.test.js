@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  applyCertificationsForOutput,
   certificationsForOutput,
   certificationsFromSourceText,
+  countCertifications,
   extractMasterCertifications,
   mergeMissingCertifications
 } from "../resume-text.js";
@@ -182,4 +184,26 @@ test("preserveCertifications keeps pasted issuer lines instead of the master lis
   assert.match(html, /Amazon Web Services \(AWS\)/);
   assert.match(html, /Datorama, a Salesforce Company/);
   assert.doesNotMatch(html, /SnowPro Core Certification \(Snowflake\)/);
+});
+
+test("applyCertificationsForOutput notes a lock from a truncated model list", () => {
+  const result = applyCertificationsForOutput(
+    { name: "Shira Leff", certifications: TRUNCATED_CERTS },
+    { masterText: SHIRA_LEFF_MASTER }
+  );
+  assert.equal(countCertifications(result.data), 8);
+  assert.equal(result.before, 2);
+  assert.equal(result.after, 8);
+  assert.equal(result.masterCount, 8);
+  assert.match(result.note, /locked 8 certifications from master/);
+});
+
+test("applyCertificationsForOutput preserve note keeps the preview count", () => {
+  const result = applyCertificationsForOutput(
+    { name: "Shira Leff", certifications: PASTE_ISSUER_LINES },
+    { masterText: SHIRA_LEFF_MASTER, preserveCertifications: true }
+  );
+  assert.equal(result.after, 8);
+  assert.match(result.note, /kept from preview/);
+  assert.deepEqual(result.data.certifications, PASTE_ISSUER_LINES);
 });

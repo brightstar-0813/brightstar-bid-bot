@@ -30,6 +30,7 @@ import {
   getActivePerson,
   getAutofillContact,
   getPersonSheetConfig,
+  getProfileById,
   personToApplicantInfo,
   resolveExperienceRulesForPerson,
   resolveRoleTrackForPerson,
@@ -149,7 +150,7 @@ import {
   resolvePastedResume,
   isStyledExportResume,
   certificationsFromSourceText,
-  certificationsForOutput
+  applyCertificationsForOutput
 } from "./resume-text.js";
 import { buildJobFolderName, csvRowFromFolderName, jobDirMatchesCsvRow } from "./job-folder.js";
 import { buildResumeDocx } from "./resume-docx.js";
@@ -3986,14 +3987,13 @@ async function autoDownloadResumeFiles(rawText, resumeData, jobMeta = {}) {
   }
 
   // Last content change before the file is written. Generated resumes lock to the
-  // master list here so an earlier contact failure cannot leave the model's
-  // shortened list on the PDF. Paste export keeps the preview lines.
-  if (!jobMeta.preserveCertifications) {
-    const person = await getActivePerson().catch(() => null);
-    resumeData = certificationsForOutput(resumeData, { masterText: person?.masterResume || "" });
-  } else {
-    resumeData = certificationsForOutput(resumeData, { preserveCertifications: true });
-  }
+  // job person's master (profileId, else active). Paste export keeps preview lines.
+  const certPerson = await personForCertLock(jobMeta);
+  const certOut = applyCertificationsForOutput(resumeData, {
+    masterText: certPerson?.masterResume || "",
+    preserveCertifications: jobMeta.preserveCertifications === true
+  });
+  resumeData = certOut.data;
 
   // Persist JSON snapshot immediately so progress is visible even if PDF hangs.
   try {
@@ -4018,11 +4018,8 @@ async function autoDownloadResumeFiles(rawText, resumeData, jobMeta = {}) {
     throw new Error(`Resume HTML render failed: ${String(err?.message || err)}`);
   }
 
-  const certCount = Array.isArray(resumeData?.certifications)
-    ? resumeData.certifications.filter(Boolean).length
-    : 0;
   await setStatus(
-    `Saving ${resumePdfName} with ${certCount} certification${certCount === 1 ? "" : "s"}… (Allow debugger if Chrome prompts — do not ignore the dialog)`
+    `Saving ${resumePdfName} with ${certOut.note}… (Allow debugger if Chrome prompts — do not ignore the dialog)`
   );
   try {
     const pdfBase64 = await htmlToPdfBase64(html);
@@ -4141,7 +4138,13 @@ async function exportStyledResumePdf(jsonText, { templateId = "", jobMeta = {}, 
  */
 async function exportStyledResumeStandalone(
   jsonText,
-  { templateId = "", format = "", resumeData: providedResume = null } = {}
+  {
+    templateId = "",
+    format = "",
+    resumeData: providedResume = null,
+    lockCertifications = false,
+    profileId = ""
+  } = {}
 ) {
   let resumeData = null;
   if (providedResume && typeof providedResume === "object") {
@@ -4158,6 +4161,18 @@ async function exportStyledResumeStandalone(
     );
   }
 
+  // Draft Download PDF/Word locks to the person's master. Paste / verbatim keeps lines as shown.
+  const preserve =
+    resumeData?.verbatim === true || lockCertifications !== true;
+  const certPerson = preserve
+    ? null
+    : await personForCertLock({ profileId: profileId || "" });
+  const certOut = applyCertificationsForOutput(resumeData, {
+    masterText: certPerson?.masterResume || "",
+    preserveCertifications: preserve
+  });
+  resumeData = certOut.data;
+
   const stored = await chrome.storage.local.get("selected_template_id").catch(() => ({}));
   const tid =
     String(templateId || stored?.selected_template_id || "").trim() || DEFAULT_TEMPLATE_ID;
@@ -4165,7 +4180,7 @@ async function exportStyledResumeStandalone(
 
   for (const file of plan.files) {
     if (file.format === "pdf") {
-      await setStatus("Building resume HTML…");
+      await setStatus(`Building resume HTML (${certOut.note})…`);
       const accentId = await pickTemplateAccent(tid, {});
       const html = resumeJsonToHtml(resumeData, tid, { accentId });
       const pdfBase64 = await htmlToPdfBase64(html);
@@ -4179,10 +4194,11 @@ async function exportStyledResumeStandalone(
 
   return {
     ok: true,
-    status: standaloneStatusLine(plan),
+    status: `${standaloneStatusLine(plan)} · ${certOut.note}`,
     savedDir: plan.dir,
     files: plan.files.map((f) => f.fileName),
-    templateId: tid
+    templateId: tid,
+    certificationNote: certOut.note
   };
 }
 
@@ -4421,16 +4437,32 @@ async function readLatestAssistantAnswer(tabId) {
   }
 }
 
+/**
+ * Person whose master resume owns certifications for this job.
+ * Prefer jobMeta.profileId so Confirm/batch stay correct if the UI active
+ * person was switched after Generate.
+ */
+async function personForCertLock(jobMeta = {}) {
+  const profileId = String(jobMeta?.profileId || "").trim();
+  if (profileId) {
+    try {
+      const person = await getProfileById(profileId);
+      if (person?.id) return person;
+    } catch {
+      /* fall through */
+    }
+  }
+  return getActivePerson().catch(() => null);
+}
+
 /** Prefer person-profile contact over ChatGPT-mangled JSON fields. */
-async function finalizeResumeData(resumeData, { preserveCertifications = false } = {}) {
+async function finalizeResumeData(
+  resumeData,
+  { preserveCertifications = false, jobMeta = null } = {}
+) {
   let data = sanitizeResumeData(resumeData) || resumeData;
   if (!data || typeof data !== "object") return data;
-  let person = null;
-  try {
-    person = await getActivePerson();
-  } catch {
-    person = null;
-  }
+  const certPerson = await personForCertLock(jobMeta || {});
   try {
     const contact = await getAutofillContact();
     // Always prefer saved person contact when present — AI often invents stale phones.
@@ -4449,7 +4481,7 @@ async function finalizeResumeData(resumeData, { preserveCertifications = false }
   // lookup failure must not leave the model's shortened list on the PDF.
   // Paste export sets preserveCertifications so the preview lines stay.
   if (!preserveCertifications) {
-    data = enforceMasterCertifications(data, person?.masterResume || "");
+    data = enforceMasterCertifications(data, certPerson?.masterResume || "");
   }
   return sanitizeResumeData(data);
 }
@@ -9335,8 +9367,10 @@ async function saveResumeAndCoverLetter(
   jobMeta,
   { runCoverLetter = true, fetchCoverLetter = null, preserveCertifications = false } = {}
 ) {
+  const keepCerts = preserveCertifications || jobMeta?.preserveCertifications === true;
   resumeData = await finalizeResumeData(resumeData, {
-    preserveCertifications: preserveCertifications || jobMeta?.preserveCertifications === true
+    preserveCertifications: keepCerts,
+    jobMeta
   });
   const manualBid = isManualOneOffJob(jobMeta);
 
@@ -15100,6 +15134,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         meta = { ...(draft.jobMeta || {}), bidSource: "one-off" };
         if (message.jobMeta && typeof message.jobMeta === "object") {
           // Allow popup to refresh outputDir / template / additional fields without wiping JD.
+          // Keep the draft's profileId so certification lock uses the person who generated
+          // the draft even if the UI active person changed before Confirm.
+          const draftProfileId = String(meta.profileId || "").trim();
           meta = {
             ...meta,
             ...message.jobMeta,
@@ -15107,6 +15144,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             jdLink: meta.jdLink || message.jobMeta.jdLink || "",
             jobTitle: meta.jobTitle || message.jobMeta.jobTitle || "",
             companyName: meta.companyName || message.jobMeta.companyName || "",
+            profileId: draftProfileId || message.jobMeta.profileId || "",
             bidSource: "one-off"
           };
         }
@@ -15660,7 +15698,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const result = await exportStyledResumeStandalone(message.jsonText || "", {
           templateId: message.templateId || "",
           format: message.format || "",
-          resumeData: message.resumeData || null
+          resumeData: message.resumeData || null,
+          lockCertifications: message.lockCertifications === true,
+          profileId: message.profileId || ""
         });
         await setStatus(result.status);
         safeSendResponse(sendResponse, result);
