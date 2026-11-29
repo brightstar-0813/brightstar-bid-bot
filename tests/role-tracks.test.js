@@ -21,6 +21,7 @@ import {
 import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
 import { PROMPT as shiraDePrompt } from "../prompts/shira-de.js";
+import { PROMPT as xuanDePrompt } from "../prompts/xuan-de.js";
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -149,7 +150,7 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
   const resumes = BUILTIN_PROFILES.filter((p) => p.kind !== "coverLetter");
   assert.ok(resumes.length >= 8);
   for (const person of resumes) {
-    if (person.id !== "shira-leff") {
+    if (person.id !== "shira-leff" && person.id !== "xuan-zhao") {
       assert.equal(String(person.promptTemplate || "").trim(), "");
     }
     assert.match(person.masterResume, new RegExp(person.requiredExperience[0], "i"));
@@ -172,6 +173,21 @@ test("Shira uses her shipped resume prompt instead of the shared DE prompt", () 
   assert.match(shiraDePrompt, /healthcare/i);
   const otherDe = BUILTIN_PROFILES.find((p) => p.id === "thayanne-lopes");
   assert.equal(resolveResumePrompt(otherDe, "de"), deSeniorPrompt);
+});
+
+test("Xuan uses her shipped resume prompt instead of the shared DE prompt", () => {
+  const xuan = BUILTIN_PROFILES.find((p) => p.id === "xuan-zhao");
+  assert.equal(xuan.promptTemplate, xuanDePrompt);
+  assert.equal(resolveResumePrompt(xuan, "de"), xuanDePrompt);
+  assert.notEqual(resolveResumePrompt(xuan, "de"), deSeniorPrompt);
+  assert.match(xuanDePrompt, /\{JD\}/);
+  assert.match(xuanDePrompt, /\{MASTER_RESUME\}/);
+  assert.match(xuanDePrompt, /\{DE_PROJECT_BANK\}/);
+  assert.match(xuanDePrompt, /Return ONLY one complete, valid JSON object/);
+  assert.match(xuanDePrompt, /hands-on experience with every JD gap|every JD gap/i);
+  assert.match(xuanDePrompt, /10–12 enterprise-level bullets/);
+  assert.match(xuanDePrompt, /2–3 lines/);
+  assert.match(xuanDePrompt, /clear 95/);
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {
