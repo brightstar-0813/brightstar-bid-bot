@@ -634,6 +634,13 @@ export function certificationsFromSourceText(text) {
   return extractMasterCertifications(text).certifications;
 }
 
+/** Count non-empty certification entries on a resume object. */
+export function countCertifications(resumeData) {
+  return Array.isArray(resumeData?.certifications)
+    ? resumeData.certifications.filter(Boolean).length
+    : 0;
+}
+
 /**
  * Certifications that get printed.
  * Generated resumes lock to the master list (same result as enforceMasterCertifications
@@ -652,6 +659,31 @@ export function certificationsForOutput(
     return { ...resumeData, certifications: extracted.certifications };
   }
   return resumeData;
+}
+
+/**
+ * Lock (or preserve) certifications and return a short status note for the UI.
+ * @returns {{ data: object, note: string, before: number, after: number, masterCount: number }}
+ */
+export function applyCertificationsForOutput(
+  resumeData,
+  { masterText = "", preserveCertifications = false } = {}
+) {
+  const before = countCertifications(resumeData);
+  const masterCount = extractMasterCertifications(masterText).certifications.length;
+  const data = certificationsForOutput(resumeData, { masterText, preserveCertifications });
+  const after = countCertifications(data);
+  let note = `${after} certification${after === 1 ? "" : "s"}`;
+  if (preserveCertifications) {
+    note = `${after} certification${after === 1 ? "" : "s"} kept from preview`;
+  } else if (masterCount > 0 && after < masterCount) {
+    note = `warning: master has ${masterCount} certifications, output has ${after}`;
+  } else if (masterCount > 0 && before !== after) {
+    note = `locked ${after} certifications from master (was ${before})`;
+  } else if (masterCount > 0) {
+    note = `${after} certification${after === 1 ? "" : "s"} from master`;
+  }
+  return { data, note, before, after, masterCount };
 }
 
 /** Comparable name of a certification: the part before the issuer, lowercased, letters and digits only. */

@@ -3814,17 +3814,31 @@ async function confirmOneOffSave() {
     setStatus("No draft to confirm. Generate a draft first.");
     return;
   }
-  // Confirm reads the saved draft, so push any open preview edits into it first.
+  // Confirm reads one_off_draft only. A paste/sample preview open would flush the
+  // wrong store and leave the truncated draft on the PDF — refuse that mismatch.
   const flushed = await flushPreviewEditsIfOpen();
   if (flushed && flushed.ok === false) {
     setStatus(`Preview edits were not saved, so nothing was confirmed: ${flushed.error || "unknown error"}`);
+    return;
+  }
+  if (flushed && flushed.source && flushed.source !== "draft") {
+    setStatus(
+      `Confirm needs the Manual draft preview (open preview shows ${flushed.source}, not the draft). Open the draft preview, then Confirm again.`
+    );
     return;
   }
   const { outputDir, person } = await resolveUiOutputDir();
   await persistJobFields();
   setBusy(true);
   setManualPanelOpen(true);
-  setStatus("Confirming draft — saving resume…");
+  const draftCerts = Array.isArray(flushed?.resumeData?.certifications)
+    ? flushed.resumeData.certifications.filter(Boolean).length
+    : null;
+  setStatus(
+    draftCerts != null
+      ? `Confirming draft — saving resume (${draftCerts} certification${draftCerts === 1 ? "" : "s"} in preview)…`
+      : "Confirming draft — saving resume…"
+  );
 
   const res = await chrome.runtime.sendMessage({
     type: "confirm_one_off",
