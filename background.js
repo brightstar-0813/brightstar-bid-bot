@@ -148,7 +148,8 @@ import {
 import {
   resolvePastedResume,
   isStyledExportResume,
-  certificationsFromSourceText
+  certificationsFromSourceText,
+  certificationsForOutput
 } from "./resume-text.js";
 import { buildJobFolderName, csvRowFromFolderName, jobDirMatchesCsvRow } from "./job-folder.js";
 import { buildResumeDocx } from "./resume-docx.js";
@@ -3926,6 +3927,16 @@ async function autoDownloadResumeFiles(rawText, resumeData, jobMeta = {}) {
     throw new Error(`Failed to save jd.txt: ${String(err?.message || err)}`);
   }
 
+  // Last content change before the file is written. Generated resumes lock to the
+  // master list here so an earlier contact failure cannot leave the model's
+  // shortened list on the PDF. Paste export keeps the preview lines.
+  if (!jobMeta.preserveCertifications) {
+    const person = await getActivePerson().catch(() => null);
+    resumeData = certificationsForOutput(resumeData, { masterText: person?.masterResume || "" });
+  } else {
+    resumeData = certificationsForOutput(resumeData, { preserveCertifications: true });
+  }
+
   // Persist JSON snapshot immediately so progress is visible even if PDF hangs.
   try {
     await persistActiveResumeJson(resumeData, {
@@ -4021,6 +4032,7 @@ async function exportStyledResumePdf(jsonText, { templateId = "", jobMeta = {}, 
     personName: person?.name || person?.label || resumeData?.name || "",
     profileId: jobMeta.profileId || person?.id || "",
     bidSource: "one-off",
+    preserveCertifications: true,
     outputDir: await resolveOutputDir(
       jobMeta.outputDir || (person ? outputDirFromPerson(person) : "")
     )
@@ -4042,7 +4054,7 @@ async function exportStyledResumePdf(jsonText, { templateId = "", jobMeta = {}, 
     JSON.stringify(resumeData, null, 2),
     resumeData,
     meta,
-    { runCoverLetter: false }
+    { runCoverLetter: false, preserveCertifications: true }
   );
 
   await updateQueueJob(csvRow, {
@@ -4352,11 +4364,16 @@ async function readLatestAssistantAnswer(tabId) {
 }
 
 /** Prefer person-profile contact over ChatGPT-mangled JSON fields. */
-async function finalizeResumeData(resumeData) {
+async function finalizeResumeData(resumeData, { preserveCertifications = false } = {}) {
   let data = sanitizeResumeData(resumeData) || resumeData;
   if (!data || typeof data !== "object") return data;
+  let person = null;
   try {
-    const person = await getActivePerson().catch(() => null);
+    person = await getActivePerson();
+  } catch {
+    person = null;
+  }
+  try {
     const contact = await getAutofillContact();
     // Always prefer saved person contact when present — AI often invents stale phones.
     data = {
@@ -4367,10 +4384,14 @@ async function finalizeResumeData(resumeData) {
       linkedin: contact.linkedin || data.linkedin,
       location: contact.location || data.location
     };
-    // Master certification list is locked — AI often drops or subsets it.
-    data = enforceMasterCertifications(data, person?.masterResume || "");
   } catch {
-    // keep sanitized data
+    // keep sanitized contact fields
+  }
+  // Master certification list is locked outside the contact try — a contact
+  // lookup failure must not leave the model's shortened list on the PDF.
+  // Paste export sets preserveCertifications so the preview lines stay.
+  if (!preserveCertifications) {
+    data = enforceMasterCertifications(data, person?.masterResume || "");
   }
   return sanitizeResumeData(data);
 }
@@ -9254,9 +9275,11 @@ async function saveResumeAndCoverLetter(
   output,
   resumeData,
   jobMeta,
-  { runCoverLetter = true, fetchCoverLetter = null } = {}
+  { runCoverLetter = true, fetchCoverLetter = null, preserveCertifications = false } = {}
 ) {
-  resumeData = await finalizeResumeData(resumeData);
+  resumeData = await finalizeResumeData(resumeData, {
+    preserveCertifications: preserveCertifications || jobMeta?.preserveCertifications === true
+  });
   const manualBid = isManualOneOffJob(jobMeta);
 
   // Resolve sheet config early so Manual Bid can start Applied in parallel with PDF work
