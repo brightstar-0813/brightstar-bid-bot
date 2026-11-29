@@ -8505,6 +8505,108 @@
     return { ok: true, action: "quick_apply", clicked: true, text: cands[i].text || "Quick Apply" };
   }
 
+  // @pure-begin indeed-resume-swap (tests/indeed-resume-swap.test.js runs this block alone)
+  /**
+   * SmartApply resume swap (row #83, 2026-11-29): Review may show an OLD stored resume. Path:
+   * Review "Edit resume" → resume-selection "Resume options" → "Upload a different file" (file
+   * input) → Continue → Review. The runner decides (indeed-resume.js); these read the page.
+   */
+  const IR_EDIT_RESUME_RE = /^(edit\s+(your\s+)?(resume|cv|résumé)|(resume|cv)\s*[-–:]?\s*edit|change\s+(your\s+)?(resume|cv))$/i;
+  const IR_RESUME_OPTIONS_RE = /^(resume|cv)\s+options$/i;
+  const IR_UPLOAD_DIFFERENT_RE = /^(upload\s+(a\s+)?(different|new|another)\s+(file|resume|cv)|replace\s+(file|resume))$/i;
+  const IR_REVIEW_TEXT_RE = /please review your application|review your application/i;
+  const IR_SELECTION_TEXT_RE = /resume options|upload a different file|add a resume for the employer/i;
+
+  function irText(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  /** Resume-like file names in page text ("Avash Chapagain_Resume.pdf"). */
+  function fileNamesInText(text) {
+    const out = [];
+    const re = /([^\n\r\t"<>|\/:*?]{1,160}?\.(?:pdf|docx?|rtf|txt))(?![a-z0-9])/gi;
+    let m;
+    while ((m = re.exec(String(text || "")))) {
+      const name = irText(m[1]);
+      if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+  }
+
+  function isEditResumeLabel(text) {
+    return IR_EDIT_RESUME_RE.test(irText(text));
+  }
+
+  /** "review" | "selection" | "" from the frame's own URL path and text. */
+  function indeedResumeFrameKind(pathname, text) {
+    const p = String(pathname || "");
+    const t = irText(text);
+    if (/\/resume-selection-module\b/i.test(p) || IR_SELECTION_TEXT_RE.test(t)) return "selection";
+    if (/\/review-module\b/i.test(p) || IR_REVIEW_TEXT_RE.test(t)) return "review";
+    return "";
+  }
+  // @pure-end indeed-resume-swap
+
+  function irClickFirst(re) {
+    const el = queryAllDeep('button, a, [role="button"], [role="menuitem"], label').find(
+      (node) => isElVisible(node) && isElEnabled(node) && re.test(irText(elActionText(node)))
+    );
+    if (!el) return "";
+    scrollElIntoView(el);
+    safeClick(el);
+    return irText(elActionText(el)) || "clicked";
+  }
+
+  /**
+   * One SmartApply resume step in this frame (runner message indeed_resume_step).
+   * op "read" → {kind, names}; "open_edit" → click Edit resume on Review; "upload" → set the
+   * row's resume on the selection page's file input (opening Resume options / Upload a
+   * different file first when needed); "continue" → click Continue on the selection page.
+   */
+  async function indeedResumeStep(op, resumeDoc) {
+    if (!/(^|\.)indeed\.com$/i.test(location.hostname)) return { ok: false, kind: "" };
+    const text = String(document.body?.innerText || "");
+    const kind = indeedResumeFrameKind(location.pathname, text);
+    if (op === "read") return { ok: true, kind, names: fileNamesInText(text) };
+    if (op === "open_edit") {
+      if (kind !== "review") return { ok: true, kind };
+      const clicked = irClickFirst(IR_EDIT_RESUME_RE);
+      return { ok: true, kind, clicked: Boolean(clicked), text: clicked };
+    }
+    if (op === "continue") {
+      if (kind !== "selection") return { ok: true, kind };
+      const btn = queryAllDeep(ACTION_CONTROL_SEL).find(
+        (el) => isElVisible(el) && isElEnabled(el) && classifyActionButton(elActionText(el)) === "next"
+      );
+      if (!btn) return { ok: true, kind, clicked: false };
+      scrollElIntoView(btn);
+      safeClick(btn);
+      return { ok: true, kind, clicked: true, text: elActionText(btn) };
+    }
+    if (op === "upload") {
+      if (kind !== "selection") return { ok: true, kind };
+      const file =
+        resumeDoc?.base64 && base64ToFile(resumeDoc.base64, resumeDoc.fileName || "Resume.pdf", resumeDoc.mimeType);
+      if (!file) return { ok: false, kind, error: "no resume file" };
+      const input = queryAllDeep('input[type="file"]').find((el) => !el.disabled);
+      if (input) {
+        pendingUploadFile = file;
+        pendingUploadKind = "resume";
+        const set = setFileOnInput(input, file);
+        await sleep(2500);
+        const uploaded = Boolean(set) && input.files?.[0]?.name === file.name;
+        const shown = String(document.body?.innerText || "").toLowerCase().includes(file.name.toLowerCase());
+        return { ok: true, kind, uploaded, shown, fileName: file.name };
+      }
+      const different = irClickFirst(IR_UPLOAD_DIFFERENT_RE);
+      if (different) return { ok: true, kind, clicked: "upload_different" };
+      const options = irClickFirst(IR_RESUME_OPTIONS_RE);
+      if (options) return { ok: true, kind, clicked: "options" };
+      return { ok: true, kind, clicked: "" };
+    }
+    return { ok: false, kind };
+  }
+
   async function openKnownApplicationForm() {
     const opener = knownFormOpener(location.href);
     if (!opener) return { ok: false, opened: false };
@@ -13053,6 +13155,12 @@
       clickApplyAction(message.preferredType || "", { autoSubmit: Boolean(message.autoSubmit) })
         .then((result) => sendResponse(result))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (message?.type === "indeed_resume_step") {
+      indeedResumeStep(String(message.op || ""), message.resume || null)
+        .then((result) => sendResponse(result))
+        .catch((err) => sendResponse({ ok: false, kind: "", error: String(err?.message || err) }));
       return true;
     }
     if (message?.type === "simplyhired_quick_apply") {
