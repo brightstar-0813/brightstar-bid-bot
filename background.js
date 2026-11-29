@@ -4616,8 +4616,14 @@ async function autoDownloadCoverLetterPdf(
       "application/pdf",
       joinDownloadPath(jobDir, coverPdfName)
     );
+    // The letter text as printed, kept with THIS row's docs for cover-letter text boxes.
+    const letterText = cleanCoverLetterParagraphs(
+      coverLetterTextToParagraphs(rawText),
+      String(contact.name || "").trim() || "Applicant"
+    ).join("\n\n");
     await setLastGeneratedDocs({
       coverLetter: { fileName: coverPdfName, mimeType: "application/pdf", base64: pdfBase64 },
+      coverText: letterText,
       folderName: jobDir,
       jobDir,
       csvRow: jobMeta.csvRow,

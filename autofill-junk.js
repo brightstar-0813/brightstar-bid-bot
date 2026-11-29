@@ -1,3 +1,5 @@
+import { isCoverLetterTextQuestion } from "./cover-letter-source.js";
+
 /**
  * Heuristics for rejecting polluted Q&A bank entries and learn-mode captures.
  */
@@ -79,7 +81,12 @@ export function isSensitiveProfileQuestion(label) {
  * Applies to Dice, Greenhouse, panel, and any future auto-apply board.
  */
 export function shouldExcludeFromAiAndBank(label, options = []) {
-  return isSensitiveProfileQuestion(label) || hasEeoChoiceOptions(options);
+  return (
+    isSensitiveProfileQuestion(label) ||
+    hasEeoChoiceOptions(options) ||
+    // A cover letter is this row's own letter only (cover-letter-source.js), never bank / AI.
+    isCoverLetterTextQuestion({ label, options: Array.isArray(options) ? options : [] })
+  );
 }
 
 /** Option texts that only appear on EEO / self-ID questions (gender, race, veteran, disability). */
@@ -152,6 +159,8 @@ export function isBankableQa(question, answer) {
   const a = String(answer || "").trim();
   if (!q || !a) return false;
   if (isJunkQuestionLabel(q) || isSensitiveProfileQuestion(q) || isTrackingNoiseLabel(q)) return false;
+  // Job-specific: a banked letter names another employer (#92 Marlabs got Yoga Alliance's).
+  if (isCoverLetterTextQuestion(q)) return false;
   if (isJunkAutofillAnswer(a, { questionLabel: q })) return false;
   if (NOISE_QUESTION_RE.test(q) || CONSENT_WIDGET_QUESTION_RE.test(q)) return false;
   if (REPORT_JOB_OPTION_RE.test(q) || REPORT_JOB_OPTION_RE.test(a)) return false;

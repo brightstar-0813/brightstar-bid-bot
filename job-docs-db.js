@@ -80,6 +80,13 @@ export async function putJobDocs(partial = {}) {
         : docsHaveFile(partial, "coverLetter")
           ? partial.coverLetter
           : prev.coverLetter || null,
+    // Plain text of this row's letter (cover-letter text boxes; cover-letter-source.js).
+    coverText:
+      partial.coverText === null || partial.coverLetter === null
+        ? ""
+        : typeof partial.coverText === "string" && partial.coverText.trim()
+          ? partial.coverText.trim()
+          : String(prev.coverText || ""),
     savedAt: Date.now()
   };
 
