@@ -4,12 +4,12 @@
  */
 import { chatCompletion, DEFAULT_ANTHROPIC_MODEL } from "./anthropic.js";
 import { getEnv } from "./env.js";
-import { AI_PROVIDER_KEY, AI_PROVIDERS, normalizeAiProvider } from "./ai-provider.js";
+import { AI_PROVIDER_KEY, AI_PROVIDERS, normalizeAiProvider, storedAiProvider } from "./ai-provider.js";
 
 export async function isClaudeApiDocsEnabled() {
   try {
     const data = await chrome.storage.local.get(AI_PROVIDER_KEY);
-    return normalizeAiProvider(data[AI_PROVIDER_KEY]) === AI_PROVIDERS.CLAUDE_API;
+    return storedAiProvider(data[AI_PROVIDER_KEY]) === AI_PROVIDERS.CLAUDE_API;
   } catch {
     return false;
   }
