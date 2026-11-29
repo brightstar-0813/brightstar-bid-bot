@@ -23,6 +23,7 @@ import {
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
+import { PROMPT as xuanDePrompt } from "./prompts/xuan-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -846,7 +847,7 @@ export const BUILTIN_PROFILES = [
     id: "xuan-zhao",
     label: "Xuan Zhao",
     roleTrack: "de",
-    promptTemplate: "",
+    promptTemplate: xuanDePrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Zhao_Resume",
     sheetTabName: "Xuan-DE",
