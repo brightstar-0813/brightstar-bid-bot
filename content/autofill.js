@@ -2016,6 +2016,41 @@
     return decision === "ALLOW";
   }
 
+  // @pure-begin placeholder-identity (tests/autofill-placeholder-identity.test.js runs this block alone)
+  /**
+   * Unlabeled contact inputs named only by placeholder (Breezy 2026-11-29:
+   * `<input name="cName" placeholder="Full Name">`, no <label>). The nearest-label walk
+   * picked up a section heading instead, so "Full Name" never mapped. The name attribute
+   * ("cName") is noise and is ignored. Returns a profile key or null.
+   */
+  function placeholderIdentityKey(placeholder) {
+    const ph = String(placeholder || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    if (!ph) return null;
+    if (/^(your )?(full( legal)?|legal|complete) name$|^(your )?first (and|&)? ?last name$|^your name$/.test(ph)) {
+      return "fullName";
+    }
+    if (/^(your )?(legal )?(first|given) name$/.test(ph)) return "firstName";
+    if (/^(your )?(legal )?(last|family) name$|^surname$/.test(ph)) return "lastName";
+    if (/^(your )?e ?mail( address)?$/.test(ph)) return "email";
+    if (/^(your )?(phone|mobile|cell|telephone)( phone)?( number)?$/.test(ph)) return "phone";
+    return null;
+  }
+  // @pure-end placeholder-identity
+
+  /** True when the control has a label of its own (for= / wrapping label / aria). */
+  function hasOwnLabelElement(el) {
+    if (el.getAttribute?.("aria-label") || el.getAttribute?.("aria-labelledby")) return true;
+    if (el.closest?.("label")) return true;
+    try {
+      return Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+    } catch {
+      return false;
+    }
+  }
+
   function matchApplicantKeyFromControl(el) {
     const inputType = String(el.type || "").toLowerCase();
     if (inputType === "email") {
@@ -2046,6 +2081,12 @@
       if (!acLooksWrong) {
         return workdayPolicyAllowsKey(acKey) ? acKey : null;
       }
+    }
+
+    // Placeholder-only contact inputs: the placeholder is the field's label (Breezy "Full Name").
+    if (inputType !== "radio" && inputType !== "checkbox" && !hasOwnLabelElement(el)) {
+      const phKey = placeholderIdentityKey(el.getAttribute?.("placeholder"));
+      if (phKey) return workdayPolicyAllowsKey(phKey) ? phKey : null;
     }
 
     const question = questionLabelForControl(el);

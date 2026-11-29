@@ -1392,7 +1392,7 @@ async function annotateScanFieldsWithBank(fields = [], profileId = "") {
       out.push(field);
       continue;
     }
-    if (field.profileKey) {
+    if (field.profileKey || shouldExcludeFromAiAndBank(field.label, field.options)) {
       out.push(field);
       continue;
     }
@@ -1741,7 +1741,7 @@ async function resolveQuestionAnswers(
       continue;
     }
     // Name/phone/email/address/etc. — profile autofill only; never bank or AI fiction.
-    if (shouldExcludeFromAiAndBank(q.label)) continue;
+    if (shouldExcludeFromAiAndBank(q.label, q.options)) continue;
 
     const certAnswer =
       !choice && isCertificationQuestion(q.label)
@@ -2566,7 +2566,7 @@ function pushAiAnswerRow(answers, stillNeed, row, {
   row = { ...row, answer: stripAiMarkup(row.answer) };
   if (!row.answer) return false;
   const q = stillNeed.find((item) => item.id === row.id);
-  if (q?.label && shouldExcludeFromAiAndBank(q.label)) return false;
+  if (q?.label && shouldExcludeFromAiAndBank(q.label, q.options)) return false;
   if (q?.label && !bankAnswerFitsQuestion(q.label, row.answer)) return false;
   if (choice && !choiceAnswerMatchesOptions(row.answer, q?.options || [])) return false;
   answers.push({
@@ -2603,7 +2603,7 @@ async function enrichAnswersWithAi(questions, answers, {
   const answered = new Set(answers.map((a) => a.id));
   const stillNeed = questions.filter((q) => {
     if (!q?.id || answered.has(q.id)) return false;
-    if (shouldExcludeFromAiAndBank(q.label)) return false;
+    if (shouldExcludeFromAiAndBank(q.label, q.options)) return false;
     return choice ? Array.isArray(q.options) && q.options.length : true;
   });
   if (!stillNeed.length) return { aiHits: 0 };
@@ -2858,7 +2858,7 @@ async function fillInventoryPlannerPass(
       ...q,
       type: q.fieldType || "text"
     }))
-  ].filter((q) => !shouldExcludeFromAiAndBank(q.label));
+  ].filter((q) => !shouldExcludeFromAiAndBank(q.label, q.options));
   if (!leftoverFields.length) return first;
 
   if (!forceAi && !(await isOpenAiQaAssistEnabled())) return first;
