@@ -12,6 +12,7 @@ import { applyPathEdits, LIST_EDITS_KEY } from "./templates/shared.js";
 import { isPlainResumePath, sanitizeRichHtml } from "./resume-rich.js";
 import { buildResumeDocx, resumeDocxFileName } from "./resume-docx.js";
 import { getActivePerson } from "./profiles.js";
+import { applyCertificationsForOutput } from "./resume-text.js";
 import { isResumePreviewable, sampleResumeForPerson } from "./templates/preview-sample.js";
 import { loadAndApplyTheme, watchThemeChanges } from "./theme.js";
 import { showToast } from "./ui-toast.js";
@@ -607,44 +608,60 @@ document.getElementById("fmtCenter")?.addEventListener("click", () => {
   if (doc) applyAlign(doc, "center");
 });
 
+/** Draft downloads lock to the active person's master; paste keeps preview lines. */
+async function resumeDataForDownload() {
+  let data = workingResumeData;
+  if (editMode) {
+    data = applyPathEdits(workingResumeData, collectPathEdits(pageEl.contentDocument));
+    workingResumeData = data;
+  }
+  if (source !== "draft") return { data, lockCertifications: false, profileId: "" };
+  const person = await getActivePerson().catch(() => null);
+  const locked = applyCertificationsForOutput(data, {
+    masterText: person?.masterResume || "",
+    preserveCertifications: false
+  });
+  return {
+    data: locked.data,
+    lockCertifications: true,
+    profileId: person?.id || "",
+    note: locked.note
+  };
+}
+
 downloadDocxBtn?.addEventListener("click", () => {
   if (!workingResumeData) return;
-  if (editMode) {
-    workingResumeData = applyPathEdits(
-      workingResumeData,
-      collectPathEdits(pageEl.contentDocument)
-    );
-  }
-  const bytes = buildResumeDocx(workingResumeData);
-  const blob = new Blob([bytes], {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  });
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(blob);
-  link.href = url;
-  link.download = resumeDocxFileName(workingResumeData);
-  link.click();
-  URL.revokeObjectURL(url);
+  resumeDataForDownload()
+    .then(({ data }) => {
+      const bytes = buildResumeDocx(data);
+      const blob = new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      });
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = resumeDocxFileName(data);
+      link.click();
+      URL.revokeObjectURL(url);
+    })
+    .catch((err) => setStatus(String(err?.message || err), "err"));
 });
 
 /** PDF is rendered by the service worker (debugger print); no job folder, sheet, or profile. */
 downloadPdfBtn?.addEventListener("click", async () => {
   if (!workingResumeData || downloadPdfBtn.dataset.busy) return;
-  if (editMode) {
-    workingResumeData = applyPathEdits(
-      workingResumeData,
-      collectPathEdits(pageEl.contentDocument)
-    );
-  }
   downloadPdfBtn.dataset.busy = "1";
   downloadPdfBtn.disabled = true;
   setStatus("Saving PDF… (click Allow if Chrome asks about debugging)", "ok");
   try {
+    const { data, lockCertifications, profileId } = await resumeDataForDownload();
     const res = await chrome.runtime.sendMessage({
       type: "export_styled_resume_standalone",
-      resumeData: workingResumeData,
+      resumeData: data,
       templateId,
-      format: "pdf"
+      format: "pdf",
+      lockCertifications,
+      profileId
     });
     if (!res?.ok) throw new Error(res?.error || "PDF export failed.");
     setStatus(res.status, "ok");
