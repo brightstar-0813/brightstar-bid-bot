@@ -2,11 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  certificationsForOutput,
   certificationsFromSourceText,
   extractMasterCertifications,
   mergeMissingCertifications
 } from "../resume-text.js";
 import { enforceMasterCertifications } from "../ai-answers.js";
+import { resumeJsonToHtml } from "../templates/index.js";
 import {
   SHIRA_LEFF_MASTER,
   VICTOR_HOLANDA_SF_MASTER,
@@ -140,4 +142,44 @@ test("built-in Shira master keeps every DE credential including Teaching Certifi
   assert.ok(certs.some((c) => /Teaching Certificate/i.test(c)));
   const locked = enforceMasterCertifications({ certifications: ["Domo Certified Consultant"] }, SHIRA_LEFF_MASTER);
   assert.equal(locked.certifications.length, certs.length);
+});
+
+const TRUNCATED_CERTS = ["Datorama Certified Consultant", "Domo Certified Consultant"];
+
+const PASTE_ISSUER_LINES = [
+  "Amazon Web Services Data Analytics Specialty – Amazon Web Services (AWS)",
+  "SnowPro Core Certification – Snowflake",
+  "Amazon Web Services Big Data Specialty – Amazon Web Services (AWS)",
+  "Amazon Web Services Cloud Practitioner – Amazon Web Services (AWS)",
+  "Datorama Certified Consultant – Datorama, a Salesforce Company",
+  "Data Science Foundations: Fundamentals – Lynda.com",
+  "Domo Certified Consultant – Domo",
+  "Teaching Certificate – Beth Jacob of Jerusalem Teachers Seminary"
+];
+
+test("print lock restores every Shira certification the model dropped", () => {
+  const out = certificationsForOutput(
+    { name: "Shira Leff", certifications: TRUNCATED_CERTS },
+    { masterText: SHIRA_LEFF_MASTER }
+  );
+  assert.equal(out.certifications.length, 8);
+  assert.match(out.certifications[0], /Amazon Web Services Data Analytics Specialty/);
+  const html = resumeJsonToHtml(out, "ats-modern");
+  assert.match(html, /SnowPro/);
+  assert.match(html, /Teaching Certificate/);
+  assert.match(html, /Lynda\.com/);
+});
+
+test("preserveCertifications keeps pasted issuer lines instead of the master list", () => {
+  const pasted = { name: "Shira Leff", certifications: PASTE_ISSUER_LINES };
+  const out = certificationsForOutput(pasted, {
+    masterText: SHIRA_LEFF_MASTER,
+    preserveCertifications: true
+  });
+  assert.equal(out, pasted);
+  assert.deepEqual(out.certifications, PASTE_ISSUER_LINES);
+  const html = resumeJsonToHtml(out, "ats-modern");
+  assert.match(html, /Amazon Web Services \(AWS\)/);
+  assert.match(html, /Datorama, a Salesforce Company/);
+  assert.doesNotMatch(html, /SnowPro Core Certification \(Snowflake\)/);
 });

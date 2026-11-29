@@ -634,6 +634,26 @@ export function certificationsFromSourceText(text) {
   return extractMasterCertifications(text).certifications;
 }
 
+/**
+ * Certifications that get printed.
+ * Generated resumes lock to the master list (same result as enforceMasterCertifications
+ * for a master-resume string). A pasted style export sets `preserveCertifications`
+ * so the preview lines, including issuers, are not replaced.
+ */
+export function certificationsForOutput(
+  resumeData,
+  { masterText = "", preserveCertifications = false } = {}
+) {
+  if (!resumeData || typeof resumeData !== "object" || Array.isArray(resumeData)) return resumeData;
+  if (preserveCertifications) return resumeData;
+  const extracted = extractMasterCertifications(masterText);
+  if (extracted.explicitEmpty) return { ...resumeData, certifications: [] };
+  if (extracted.certifications.length) {
+    return { ...resumeData, certifications: extracted.certifications };
+  }
+  return resumeData;
+}
+
 /** Comparable name of a certification: the part before the issuer, lowercased, letters and digits only. */
 function certNameKey(value) {
   const label = typeof value === "string" || typeof value === "number"
