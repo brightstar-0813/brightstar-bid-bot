@@ -85,7 +85,8 @@ import {
   DELETE_AI_CHAT_HISTORY_KEY,
   aiProviderLabel,
   isApiAiProvider,
-  normalizeAiProvider
+  normalizeAiProvider,
+  storedAiProvider
 } from "./ai-provider.js";
 import {
   STRONG_HUMANIZE_MODE_KEY,
@@ -1290,7 +1291,7 @@ async function loadSettings() {
       clampPacingNumber(pacing.hardPauseAfterHits, 2, 10, DEFAULT_CHATGPT_HARD_PAUSE)
     );
   }
-  renderAiProvider(data[AI_PROVIDER_KEY]);
+  renderAiProvider(storedAiProvider(data[AI_PROVIDER_KEY]));
   renderHumanizeMode(data[STRONG_HUMANIZE_MODE_KEY]);
   const allowBatch = resolveAllowBatch(data);
   renderAllowBatch(allowBatch, { expandManual: false });
@@ -1481,6 +1482,9 @@ function mergeStatusFromQueue(jobs, previousQueue, profileId = "") {
       atsScore: prev.atsScore ?? j.atsScore ?? null,
       atsGrade: prev.atsGrade || j.atsGrade || "",
       atsEvaluation: prev.atsEvaluation || j.atsEvaluation || null,
+      aiProvider: prev.aiProvider || j.aiProvider || "",
+      codexFallback: Boolean(prev.codexFallback ?? j.codexFallback),
+      codexError: prev.codexError || j.codexError || "",
       applied: Boolean(prev.applied || j.applied),
       appliedDate: prev.appliedDate || j.appliedDate || "",
       applyAttempted: Boolean(prev.applyAttempted || j.applyAttempted),
@@ -2345,6 +2349,14 @@ function renderQueue() {
     badge.className = badgeClass(job.status);
     badge.textContent = job.status || "pending";
     badges.appendChild(badge);
+    if (job.codexFallback) {
+      // Codex failed on this row — the files were built in the ChatGPT tab.
+      const engineBadge = document.createElement("span");
+      engineBadge.className = "badge badge-engine";
+      engineBadge.textContent = "ChatGPT";
+      engineBadge.title = `Codex failed${job.codexError ? ` (${job.codexError})` : ""} — built with ChatGPT`;
+      badges.appendChild(engineBadge);
+    }
     let atsScoreEl = null;
     let atsGapsWrap = null;
     if (job.atsScore != null && Number.isFinite(Number(job.atsScore))) {

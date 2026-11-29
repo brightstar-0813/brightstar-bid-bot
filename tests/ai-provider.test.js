@@ -74,3 +74,13 @@ test("toAnthropicPayload lifts system messages", () => {
     { role: "assistant", content: "Hello" }
   ]);
 });
+
+test("storedAiProvider: unset engine defaults to Codex, explicit picks kept", async () => {
+  const { storedAiProvider, DEFAULT_AI_PROVIDER, AI_PROVIDERS: P } = await import("../ai-provider.js");
+  assert.equal(DEFAULT_AI_PROVIDER, P.CODEX);
+  assert.equal(storedAiProvider(undefined), P.CODEX);
+  assert.equal(storedAiProvider(""), P.CODEX);
+  assert.equal(storedAiProvider("chatgpt"), P.CHATGPT);
+  assert.equal(storedAiProvider("claude"), P.CLAUDE);
+  assert.equal(storedAiProvider("codex"), P.CODEX);
+});

@@ -2054,6 +2054,13 @@ input[type="file"]::file-selector-button {
   animation: queue-now-pulse 1.6s ease-in-out infinite;
 }
 
+/* Row built with ChatGPT after a Codex failure. */
+.badge-engine {
+  background: transparent;
+  border: 1px solid currentColor;
+  opacity: 0.85;
+}
+
 @keyframes queue-now-pulse {
   0%,
   100% {
