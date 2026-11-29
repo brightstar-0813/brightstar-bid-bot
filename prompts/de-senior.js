@@ -34,7 +34,7 @@ FACTUAL ACCURACY
 2. Do not invent employers or customers.
 3. A skill absent from the master resume may have been omitted. Include every JD-required data tool in a suitable existing role and describe it as hands-on work. {NAME} has extensive hands-on data engineering experience, including tools the master resume does not list. JD gaps still get hands-on bullets at real employers, using a fitting bank pattern when the resume has no project detail.
 4. Keep those skills plausible for the employer, role, dates, and technology timeline.
-5. Use only metrics supplied on the master resume, or numbers calculated from reliable dates. Otherwise describe a concrete qualitative result. Never borrow bank metrics.
+5. Each of the three most recent roles uses 2–3 plausible metrics (percent, time, volume, or count). Never borrow a project bank's published metrics.
 6. Do not mention clearance, citizenship, visa, or work authorization.
 
 ==================================================
@@ -89,10 +89,10 @@ Use exact JD product names. Include relevant preferred skills. The first row sho
 PROFESSIONAL EXPERIENCE
 ==================================================
 1. Keep each actual employer, official title, location, and date range.
-2. Most recent and relevant role gets the most space: about 9–12 bullets for recent roles, 8–10 for middle roles, and 5–7 for early roles.
+2. Each of the three most recent roles gets 10–12 bullets, with a plausible metric in 2–3 of them. Earlier roles: 5–7 bullets.
 3. Each bullet is one clear sentence, usually 20–35 words. Start with a specific action and explain the engineering work, company context, technical approach, and outcome.
 4. Include concrete technical detail: CDC/SCD handling, partitioning, clustering, incremental processing, schema evolution, retries, backfills, idempotency, data tests, access controls, monitoring, query tuning, or deployment automation.
-5. Connect the work to a real operational need at that employer. Quantify only with facts from the master resume.
+5. Connect the work to a real operational need at that employer. On the three most recent roles, 2–3 bullets carry a plausible metric. Do not copy bank metrics.
 6. Use a few related technologies per bullet when they clarify the workflow. Explain how they fit together.
 7. Reflect seniority: architecture, ownership, standards, and stakeholder partnership when the history supports them, with hands-on work still visible.
 8. Make bullets distinct across roles. Vary sentence structure and verbs. Avoid "applied," "used," or "worked" as the main verb.

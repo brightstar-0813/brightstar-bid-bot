@@ -20,6 +20,7 @@ import {
 } from "../profiles.js";
 import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
+import { PROMPT as shiraDePrompt } from "../prompts/shira-de.js";
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -148,11 +149,29 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
   const resumes = BUILTIN_PROFILES.filter((p) => p.kind !== "coverLetter");
   assert.ok(resumes.length >= 8);
   for (const person of resumes) {
-    assert.equal(String(person.promptTemplate || "").trim(), "");
+    if (person.id !== "shira-leff") {
+      assert.equal(String(person.promptTemplate || "").trim(), "");
+    }
     assert.match(person.masterResume, new RegExp(person.requiredExperience[0], "i"));
     assert.match(person.masterResume, /EDUCATION/i);
     assert.doesNotMatch(person.masterResume, /SEVEN GATES|FIXED COMPANY HISTORY/);
   }
+});
+
+test("Shira uses her shipped resume prompt instead of the shared DE prompt", () => {
+  const shira = BUILTIN_PROFILES.find((p) => p.id === "shira-leff");
+  assert.equal(shira.promptTemplate, shiraDePrompt);
+  assert.equal(resolveResumePrompt(shira, "de"), shiraDePrompt);
+  assert.notEqual(resolveResumePrompt(shira, "de"), deSeniorPrompt);
+  assert.match(shiraDePrompt, /\{JD\}/);
+  assert.match(shiraDePrompt, /\{MASTER_RESUME\}/);
+  assert.match(shiraDePrompt, /\{DE_PROJECT_BANK\}/);
+  assert.match(shiraDePrompt, /Return ONLY one complete, valid JSON object/);
+  assert.match(shiraDePrompt, /10–12 enterprise-level bullets/);
+  assert.match(shiraDePrompt, /one or two technologies/i);
+  assert.match(shiraDePrompt, /healthcare/i);
+  const otherDe = BUILTIN_PROFILES.find((p) => p.id === "thayanne-lopes");
+  assert.equal(resolveResumePrompt(otherDe, "de"), deSeniorPrompt);
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {
