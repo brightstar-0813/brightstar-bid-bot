@@ -6887,6 +6887,54 @@
   }
   // @pure-end job-gone-url
 
+  // @pure-begin indeed-smartapply (tests/autofill-indeed-smartapply.test.js runs this block alone)
+  /** Indeed job page (viewjob), not the hosted smartapply form itself. */
+  function isIndeedViewJobUrl(href) {
+    let u;
+    try {
+      u = new URL(String(href || ""));
+    } catch {
+      return false;
+    }
+    if (!/^https?:$/i.test(u.protocol)) return false;
+    if (!/(^|\.)indeed\.com$/i.test(u.hostname)) return false;
+    if (/^(smartapply|apply|m\.apply)\./i.test(u.hostname)) return false;
+    return /^\/(m\/)?viewjob\/?$/i.test(u.pathname);
+  }
+
+  /**
+   * The viewjob "Apply with Indeed" control is a React Native Web <a href="https://smartapply.
+   * indeed.com/…"> with no button role, so the action finder never sees it and hosted rows
+   * paused "No Next/Submit button detected" (2026-11-29). Returns the first hosted smartapply
+   * href, else "".
+   */
+  function pickIndeedSmartApplyHref(hrefs) {
+    for (const raw of hrefs || []) {
+      let u;
+      try {
+        u = new URL(String(raw || ""));
+      } catch {
+        continue;
+      }
+      if (u.protocol === "https:" && /^smartapply\.indeed\.com$/i.test(u.hostname)) {
+        return u.toString();
+      }
+    }
+    return "";
+  }
+  // @pure-end indeed-smartapply
+
+  /** Visible "Apply with Indeed" smartapply anchor on an Indeed viewjob page, else null. */
+  function findIndeedSmartApplyAnchor() {
+    if (!isIndeedViewJobUrl(location.href)) return null;
+    const anchors = queryAllDeep('a[href*="smartapply.indeed.com"]').filter((el) => isElVisible(el));
+    for (const el of anchors) {
+      const href = pickIndeedSmartApplyHref([el.href || el.getAttribute("href") || ""]);
+      if (href) return { el, href };
+    }
+    return null;
+  }
+
   /** @returns {string} a short reason when the job is gone, else "" */
   function detectJobUnavailable() {
     if (jobGoneFromUrl(location.href)) return "inactive job";
@@ -7915,6 +7963,14 @@
   }
 
   async function clickEasyApplyEntry() {
+    // Hosted "Apply with Indeed" on viewjob (React Native Web anchor, no button role): open its
+    // smartapply href in this same tab, before any generic apply-host matching.
+    const smartApply = findIndeedSmartApplyAnchor();
+    if (smartApply) {
+      const text = elActionText(smartApply.el) || "Apply with Indeed";
+      setTimeout(() => location.assign(smartApply.href), 150);
+      return { ok: true, clicked: true, text, navigateUrl: smartApply.href };
+    }
     if (isWorkdayPage()) {
       return clickWorkdayApplyEntry();
     }
@@ -8036,6 +8092,18 @@
       probe.isApplicationForm = false;
       probe.fillableCount = 0;
       action = { type: "entry", el: null, text: "APPLY" };
+    }
+    // Indeed viewjob: the hosted "Apply with Indeed" anchor (smartapply) is the entry; the
+    // page's search / alert inputs are not the application form.
+    const indeedSmartApply = findIndeedSmartApplyAnchor();
+    if (indeedSmartApply) {
+      probe.isApplicationForm = false;
+      probe.fillableCount = 0;
+      action = {
+        type: "entry",
+        el: indeedSmartApply.el,
+        text: elActionText(indeedSmartApply.el) || "Apply with Indeed"
+      };
     }
     // On a job listing (not the form yet), "Apply" / "Apply now" is an entry
     // control — not the final submit. Remap so the SW can click through.
