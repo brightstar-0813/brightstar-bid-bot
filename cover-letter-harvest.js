@@ -114,11 +114,15 @@ export function looksLikeCoverLetterBody(text) {
   return !coverLetterEndsMidSentence(s);
 }
 
+/** Sign-off word + at most a name ("Best regards, Avash Chapagain"); not "Best practices …". */
+const SHORT_SIGNOFF_RE =
+  /^(sincerely|regards|best regards|kind regards|warm regards|best|respectfully|yours truly|thank you)\b\s*[,.!]?(?:\s+\S+){0,4}\s*$/i;
+
 /** Lines after the body that are not prose: sign-off, name, contact, suggestion chips. */
 function isLetterTailLine(line) {
   const l = String(line || "").trim();
   if (!l) return true;
-  if (SIGNOFF_RE.test(l)) return true;
+  if (SHORT_SIGNOFF_RE.test(l)) return true;
   if (/^[:]{3}\s*$/.test(l)) return true;
   if (/@|https?:\/\/|linkedin\.com|\(\d{3}\)\s*\d{3}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/i.test(l)) return true;
   // Name / title lines and short chips ("Make it shorter") have fewer than 6 words.
@@ -135,8 +139,16 @@ export function coverLetterEndsMidSentence(text) {
     .split(/\n+/)
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter(Boolean);
+  // A sign-off in the last lines ends the body: name / title / contact lines after it
+  // ("Avash Chapagain | Senior Salesforce Engineer | …") are not prose.
+  for (let j = lines.length - 1; j >= Math.max(0, lines.length - 8); j -= 1) {
+    if (SHORT_SIGNOFF_RE.test(lines[j]) && !/^thank you\b/i.test(lines[j])) {
+      lines.length = j;
+      break;
+    }
+  }
   let i = lines.length - 1;
-  while (i >= 0 && isLetterTailLine(lines[i])) i -= 1;
+  while (i >= 0 && (isLetterTailLine(lines[i]) || /\s\|\s/.test(lines[i]))) i -= 1;
   if (i < 0) return true;
   let last = lines[i];
   // "… consideration. Sincerely, Avash Chapagain" joined on one line.
