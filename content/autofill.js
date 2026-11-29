@@ -8404,6 +8404,107 @@
     return out;
   }
 
+  // @pure-begin simplyhired-quick-apply (tests/simplyhired-quick-apply.test.js runs this block alone)
+  /**
+   * SimplyHired listing → hosted Indeed Apply (row #83, 2026-11-29). "Quick Apply" / "Apply Now"
+   * are <a href="https://www.simplyhired.com/out?r=…">; the r= token is per render, so the live
+   * link is clicked (a stored /out URL lands on the homepage). Signed out, a modal "Ready to take
+   * the next step? Create account or sign in before applying. We are partnering with Indeed…"
+   * offers "Sign In or Sign Up", which signs in silently through the Indeed session; then Quick
+   * Apply goes to smartapply.indeed.com (hosted Indeed Apply).
+   */
+  const SH_SIGNIN_PROMPT_RE =
+    /ready to take the next step|create (an )?account or sign in before applying|partnering with indeed/i;
+  const SH_SIGNIN_BUTTON_RE = /^sign\s*in\s*(or|\/|&)\s*sign\s*up$/i;
+  const SH_APPLY_LABELS = [/^quick\s*apply$/i, /^apply\s*now$/i, /^apply$/i];
+
+  function shText(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function isSimplyHiredSignInPrompt(text) {
+    return SH_SIGNIN_PROMPT_RE.test(shText(text));
+  }
+
+  function isSimplyHiredSignInButton(text) {
+    return SH_SIGNIN_BUTTON_RE.test(shText(text));
+  }
+
+  /** SimplyHired's own outbound apply hop (/out?r=…). */
+  function isSimplyHiredOutHref(href) {
+    try {
+      const u = new URL(String(href || ""));
+      return (
+        /^https?:$/i.test(u.protocol) &&
+        /(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/i.test(u.hostname) &&
+        /^\/out\/?$/i.test(u.pathname)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Index of the listing's own Quick Apply / Apply Now link, or -1.
+   * @param {{text?: string, href?: string, visible?: boolean, otherJob?: boolean}[]} cands
+   */
+  function pickSimplyHiredQuickApply(cands) {
+    const list = Array.isArray(cands) ? cands : [];
+    for (const label of SH_APPLY_LABELS) {
+      const i = list.findIndex(
+        (c) => c && c.visible !== false && !c.otherJob && label.test(shText(c.text)) && isSimplyHiredOutHref(c.href)
+      );
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+  // @pure-end simplyhired-quick-apply
+
+  /**
+   * One SimplyHired step (runner message simplyhired_quick_apply): the sign-in modal's
+   * "Sign In or Sign Up" (only when allowSignIn), else the live Quick Apply link. Never types
+   * credentials: a visible password field returns login_form for the runner to stop on.
+   */
+  function simplyHiredQuickApplyStep({ allowSignIn = true } = {}) {
+    if (!/(^|\.)simplyhired\./i.test(location.hostname)) return { ok: false, action: "none" };
+    const bodyText = String(document.body?.innerText || "");
+    const dialogs = queryAllDeep('[role="dialog"], [aria-modal="true"], dialog[open], [class*="modal" i]').filter(
+      (d) => isElVisible(d) && isSimplyHiredSignInPrompt(d.innerText || d.textContent || "")
+    );
+    const promptRoots = dialogs.length ? dialogs : isSimplyHiredSignInPrompt(bodyText) ? [document] : [];
+    for (const rootEl of promptRoots) {
+      const btn = queryAllDeep("button, a, [role='button']", rootEl).find(
+        (el) => isElVisible(el) && isElEnabled(el) && isSimplyHiredSignInButton(elActionText(el))
+      );
+      if (!btn) continue;
+      if (!allowSignIn) return { ok: true, action: "signin_again", text: elActionText(btn) };
+      scrollElIntoView(btn);
+      safeClick(btn);
+      return { ok: true, action: "signin", clicked: true, text: elActionText(btn) };
+    }
+    if (queryAllDeep('input[type="password"]').some((el) => isElVisible(el))) {
+      return { ok: true, action: "login_form" };
+    }
+    const anchors = queryAllDeep("a[href]");
+    const cands = anchors.map((el) => ({
+      text: elActionText(el),
+      href: typeof el.href === "string" ? el.href : "",
+      visible: isElVisible(el),
+      otherJob: isOtherJobControl(el)
+    }));
+    const i = pickSimplyHiredQuickApply(cands);
+    if (i < 0) return { ok: true, action: "none" };
+    const el = anchors[i];
+    try {
+      el.setAttribute("target", "_self"); // keep the hop in the apply tab
+    } catch {
+      /* ignore */
+    }
+    scrollElIntoView(el);
+    safeClick(el);
+    return { ok: true, action: "quick_apply", clicked: true, text: cands[i].text || "Quick Apply" };
+  }
+
   async function openKnownApplicationForm() {
     const opener = knownFormOpener(location.href);
     if (!opener) return { ok: false, opened: false };
@@ -12953,6 +13054,14 @@
         .then((result) => sendResponse(result))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;
+    }
+    if (message?.type === "simplyhired_quick_apply") {
+      try {
+        sendResponse(simplyHiredQuickApplyStep({ allowSignIn: message.allowSignIn !== false }));
+      } catch (err) {
+        sendResponse({ ok: false, action: "error", error: String(err?.message || err) });
+      }
+      return false;
     }
     if (message?.type === "list_apply_anchors") {
       try {
