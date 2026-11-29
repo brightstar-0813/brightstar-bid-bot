@@ -239,6 +239,7 @@ import {
 } from "./email-bid.js";
 import { harvestContactsFromAiText } from "./email-contacts.js";
 import { harvestEmailDraftFromAiText } from "./prompts/email-compose.js";
+import { codexFailureReason, shouldFallbackCodexToChatgpt } from "./codex-fallback.js";
 import {
   dropTrailingSignoff,
   stripWritingBlockFence,
@@ -1002,7 +1003,16 @@ async function resumeBatchIfInterrupted(wasRunning) {
   });
 }
 
+/**
+ * Engine forced for the row being built right now (Codex → ChatGPT fallback, 2026-11-29).
+ * Set only inside runAutoJob({ forceProvider }) and cleared in its finally, so every
+ * helper of that row (tab, fresh chat, send, harvest, cover letter, chat cleanup)
+ * uses that engine while the stored `ai_provider` stays unchanged.
+ */
+let rowAiProviderOverride = "";
+
 async function getStoredAiProvider() {
+  if (rowAiProviderOverride) return rowAiProviderOverride;
   const data = await chrome.storage.local.get([AI_PROVIDER_KEY]);
   return storedAiProvider(data[AI_PROVIDER_KEY]);
 }
@@ -10207,8 +10217,12 @@ async function raiseResumeAts({ resumeData, person, jobMeta, roleTrack, rowLabel
  * Same pipeline as runAutoJob, but resume JSON and the cover letter come from
  * Codex (logged-in ChatGPT account) or the OpenAI / Anthropic API. No composer tab.
  */
-async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
-  const backend = await resolveApiDocsBackend();
+async function runAutoJobViaApi(
+  jobMeta,
+  { draftOnly = false, backend: givenBackend = null, progress = null } = {}
+) {
+  const backend = givenBackend || (await resolveApiDocsBackend());
+  const stage = progress && typeof progress === "object" ? progress : {};
   const codexThread = { conversationId: "", parentMessageId: "", tabId: null };
   if (backend?.session) {
     backend.completeResumeJson = ({ prompt }) =>
@@ -10264,6 +10278,8 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
       );
     }
   }
+  // A ChatGPT fallback for this row does not need to open the posting again.
+  if (shouldProbe) stage.probed = true;
 
   const person = await getActivePerson();
   const sessionRoleTrack = await getSessionRoleTrack();
@@ -10415,6 +10431,8 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
   });
   resumeData = raised.resumeData;
   const atsEvaluation = raised.atsEvaluation;
+  // Resume JSON accepted — later failures are files / sheet, not AI generation.
+  stage.aiDone = true;
   if (jobMeta.csvRow != null) {
     const atsPatch = {
       atsScore: atsEvaluation.score,
@@ -10521,6 +10539,14 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
   };
 }
 
+/** Queue-row fields naming the engine that built the files (ChatGPT after a Codex fallback). */
+function rowEngineFields(result) {
+  const fields = { codexFallback: Boolean(result?.codexFallback) };
+  if (result?.aiProvider) fields.aiProvider = normalizeAiProvider(result.aiProvider);
+  if (result?.codexFallback) fields.codexError = String(result.codexError || "");
+  return fields;
+}
+
 /** @deprecated Prefer runAutoJobViaApi — kept as alias for clarity in older call sites. */
 async function runAutoJobViaOpenAi(jobMeta, opts) {
   return runAutoJobViaApi(jobMeta, opts);
@@ -10532,16 +10558,47 @@ async function runAutoJobViaOpenAi(jobMeta, opts) {
  * @param {object} jobMeta
  * @param {{ draftOnly?: boolean }} [opts] When draftOnly, harvest + ATS only — no PDFs/sheet.
  */
-async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
+async function runAutoJob(jobMeta, { draftOnly = false, forceProvider = "" } = {}) {
   // Duplicate / coverage first — never spend ChatGPT time on a job link we already bid.
   const preSkipReason = await getPreGenerateSkipReason(jobMeta);
   if (preSkipReason) {
     throw new Error(`__DUPLICATE_SKIP__:${preSkipReason}`);
   }
-  if (await isApiDocsEnabled()) {
+  const forced = forceProvider ? normalizeAiProvider(forceProvider) : "";
+  if (forced) {
+    return runAutoJobWithProvider(jobMeta, { draftOnly, forceProvider: forced });
+  }
+  const apiBackend = await resolveApiDocsBackend();
+  if (apiBackend) {
+    const progress = { probed: false, aiDone: false };
     try {
-      return await runAutoJobViaApi(jobMeta, { draftOnly });
+      return await runAutoJobViaApi(jobMeta, { draftOnly, backend: apiBackend, progress });
     } catch (err) {
+      // Codex could not build this row → build it in the ChatGPT tab (this row only;
+      // the stored engine stays Codex). Skip / stop / closed / file errors never fall back.
+      if (shouldFallbackCodexToChatgpt(err, apiBackend, batchControl, progress)) {
+        const reason = codexFailureReason(err);
+        const rowLabel = jobMeta.csvRow != null ? `Row ${jobMeta.csvRow}` : "This job";
+        await setStatus(`${rowLabel}: Codex failed (${reason}) — building with ChatGPT for this row…`);
+        try {
+          const result = await runAutoJobWithProvider(jobMeta, {
+            draftOnly,
+            forceProvider: AI_PROVIDERS.CHATGPT,
+            skipProbe: progress.probed
+          });
+          return {
+            ...result,
+            aiProvider: AI_PROVIDERS.CHATGPT,
+            codexFallback: true,
+            codexError: reason
+          };
+        } catch (fallbackErr) {
+          const error = attachAiContextToError(fallbackErr, {});
+          error.codexFallback = true;
+          error.codexError = reason;
+          throw error;
+        }
+      }
       if (err?.aiChatId) throw err;
       const stored = await chrome.storage.local
         .get(["last_ai_chat_id", "last_ai_provider"])
@@ -10558,22 +10615,43 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
       throw err;
     }
   }
+  return runAutoJobWithProvider(jobMeta, { draftOnly });
+}
 
+/**
+ * Chat-tab build (ChatGPT / Claude composer). With `forceProvider` every helper of this
+ * row reads that engine (rowAiProviderOverride) instead of the stored one; reset in finally.
+ */
+async function runAutoJobWithProvider(jobMeta, { draftOnly = false, forceProvider = "", skipProbe = false } = {}) {
+  const forced = forceProvider ? normalizeAiProvider(forceProvider) : "";
+  if (!forced) return runAutoJobInAiTab(jobMeta, { draftOnly, skipProbe });
+  const previous = rowAiProviderOverride;
+  rowAiProviderOverride = forced;
+  try {
+    return await runAutoJobInAiTab(jobMeta, { draftOnly, skipProbe, provider: forced });
+  } finally {
+    rowAiProviderOverride = previous;
+  }
+}
+
+async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false, provider: givenProvider = "" } = {}) {
   const jdLink = String(jobMeta.jdLink || "").trim();
   // Manual bid / one-off: user already verified the posting — skip live active/inactive probe.
   const shouldProbe = Boolean(jdLink) && !isManualOneOffJob(jobMeta);
   if (shouldProbe && (batchControl.skipCurrent || batchControl.stop)) {
     throw new Error("__SKIP__");
   }
+  // Codex fallback: the Codex attempt already checked the posting — only reset the chat.
+  const runProbe = shouldProbe && !skipProbe;
 
-  const inflightProbe = shouldProbe ? takeInflightInactiveProbe(jobMeta) : null;
-  const probePromise = shouldProbe
+  const inflightProbe = runProbe ? takeInflightInactiveProbe(jobMeta) : null;
+  const probePromise = runProbe
     ? inflightProbe || probeJobLinkInactiveAndClose(jdLink)
     : Promise.resolve(null);
-  if (shouldProbe && !inflightProbe) void probePromise.catch(() => {});
+  if (runProbe && !inflightProbe) void probePromise.catch(() => {});
 
   const rowPrefix = jobMeta.csvRow != null ? `Row ${jobMeta.csvRow}: ` : "";
-  if (shouldProbe) {
+  if (runProbe) {
     await setStatus(
       inflightProbe
         ? `${rowPrefix}finishing active/inactive check — AI chat is resetting alongside it…`
@@ -10581,7 +10659,7 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
     );
   }
 
-  const provider = await getStoredAiProvider();
+  const provider = givenProvider ? normalizeAiProvider(givenProvider) : await getStoredAiProvider();
   const providerLabel = aiProviderLabel(provider);
   let reusePreparedChat = false;
   // Manual Bid never continues the chat already on screen.
@@ -11405,6 +11483,7 @@ async function runBatchLoop(outputDir) {
           atsScore: result.atsEvaluation?.score ?? null,
           atsGrade: result.atsEvaluation?.grade || "",
           atsEvaluation: result.atsEvaluation || null,
+          ...rowEngineFields(result),
           forceRebuild: false,
           error: result.coverLetterSaved
             ? ""
@@ -11611,7 +11690,14 @@ async function runBatchLoop(outputDir) {
               await setStatus(
                 `Row ${next.csvRow}: resume JSON was already on screen — saving instead of skipping…`
               );
-              const result = await runAutoJob({ ...jobMeta, harvestedResume: rescued });
+              // JSON rescued from a Codex-fallback ChatGPT chat: finish the row in that tab too.
+              const rescueResult = await runAutoJob(
+                { ...jobMeta, harvestedResume: rescued },
+                err?.codexFallback ? { forceProvider: AI_PROVIDERS.CHATGPT } : {}
+              );
+              const result = err?.codexFallback
+                ? { ...rescueResult, codexFallback: true, codexError: err.codexError || "" }
+                : rescueResult;
               if (batchControl.skipCurrent) {
                 batchControl.skipCurrent = false;
                 await updateQueueJob(next.csvRow, { status: "skipped", error: "Skipped during run" });
@@ -11624,6 +11710,7 @@ async function runBatchLoop(outputDir) {
                 atsScore: result.atsEvaluation?.score ?? null,
                 atsGrade: result.atsEvaluation?.grade || "",
                 atsEvaluation: result.atsEvaluation || null,
+                ...rowEngineFields(result),
                 forceRebuild: false,
                 error: result.coverLetterSaved
                   ? ""
@@ -12819,6 +12906,7 @@ async function runIndeedGrabAndApply({ autoApply = true } = {}) {
         atsScore: result.atsEvaluation?.score ?? null,
         atsGrade: result.atsEvaluation?.grade || "",
         atsEvaluation: result.atsEvaluation || null,
+        ...rowEngineFields(result),
         error: ""
       });
       await setStatus(`Indeed: resume saved for ${job.company} / ${job.title}.`);
