@@ -60,7 +60,12 @@ import {
 } from "./ai-provider.js";
 import { normalizeJobLink } from "./sheets.js";
 import { NATIVE_HOST_NAME } from "./csv-source.js";
-import { jobBoardFromUrl, pickBoardApplyUrl, isLinkedInUrl } from "./job-board-apply.js";
+import {
+  jobBoardFromUrl,
+  pickBoardApplyUrl,
+  isLinkedInUrl,
+  landedOnOtherJobListing
+} from "./job-board-apply.js";
 import {
   generateHumanizedApplicationAnswers,
   generateConstrainedChoiceAnswers,
@@ -3331,6 +3336,23 @@ export async function startMultiStepApplyOnTab(
   let triedKnownFormOpener = false;
   let triedBoardFollow = false;
   let terminalReported = false;
+  // The row's own listing. On a job board, a tab that ends up on a DIFFERENT listing of that
+  // board (similar-job card, redirect) must never be filled or submitted (#83, 2026-11-29).
+  const expectedJobUrl = String(applyHint?.jdLink || tab.url || "").trim();
+
+  /** True (and summary set to needs_review) when the tab left the row's listing for another one. */
+  async function stopIfOnOtherListing(tabIdToCheck, knownUrl = "") {
+    const url = knownUrl || (await chrome.tabs.get(tabIdToCheck).catch(() => null))?.url || "";
+    if (!landedOnOtherJobListing(expectedJobUrl, url)) return false;
+    summary.status = "needs_review";
+    summary.detail =
+      "Left the job page — landed on another listing. Nothing was filled there; open this row's job by hand.";
+    summary.pauseKind = "wrong_listing";
+    summary.tabId = tabIdToCheck;
+    summary.tabUrl = url;
+    await setApplyStatus("Apply: left the job page — landed on another listing. Stopped this row.");
+    return true;
+  }
 
   function finishProgress() {
     if (terminalReported) return;
@@ -3379,6 +3401,7 @@ export async function startMultiStepApplyOnTab(
       return summary;
     }
     const currentTab = await chrome.tabs.get(currentTabId).catch(() => null);
+    if (await stopIfOnOtherListing(currentTabId, currentTab?.url || "")) return summary;
     syncLiveSiteFromUrl(currentTab?.url || "");
     if (
       initialSite === "indeed" &&
@@ -3428,6 +3451,7 @@ export async function startMultiStepApplyOnTab(
         await sleep(1500);
         const landed = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || pick.url;
         summary.tabUrl = landed;
+        if (await stopIfOnOtherListing(currentTabId, landed)) return summary;
         if (isLinkedInUrl(landed)) {
           summary.status = "skipped";
           summary.detail = `${board.label} apply link redirected to LinkedIn — LinkedIn jobs are never batch-applied.`;
@@ -4127,6 +4151,9 @@ export async function startMultiStepApplyOnTab(
     currentTabId = advanced.tabId;
     await rememberApplyTab(currentTabId);
     summary.tabId = currentTabId;
+    // Before anything is filled on the new page (third pass below), make sure the click did
+    // not open another job's listing.
+    if (await stopIfOnOtherListing(currentTabId)) return summary;
 
     if (advanced.applySuccess) {
       summary.status = "submitted";

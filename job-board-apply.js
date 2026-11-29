@@ -95,3 +95,108 @@ export function pickBoardApplyUrl(pageUrl, anchors) {
   if (linkedIn) return { blocked: "linkedin", url: linkedIn };
   return null;
 }
+
+/**
+ * Job-detail ("listing") URL → {board, id}. A link to a DIFFERENT listing on the same board is
+ * never a form step: SimplyHired's "similar jobs" card "Forward Deployed Engineer" (another
+ * employer) was clicked as Next and the run applied on that job's page (#83, 2026-11-29).
+ * Apply hops (SimplyHired /out?r=, Indeed /applystart, Built In ?handler=ApplyRedirect on the
+ * same /job/…/<id>) are not listings, or carry the same id.
+ * Same code as the content/autofill.js other-job-link block (tests/job-listing-guard.test.js checks both).
+ */
+const JOB_LISTING_BOARDS = [
+  {
+    board: "simplyhired",
+    host: /(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/i,
+    id: (u) => /^\/job\/([A-Za-z0-9_-]+)/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "indeed",
+    host: /(^|\.)indeed\.(com|ca|co\.uk|com\.au|co\.in|de|fr|ie|nl)$/i,
+    id: (u) =>
+      /^(smartapply|apply|employers|secure)\./i.test(u.hostname) || /\/applystart\b/i.test(u.pathname)
+        ? ""
+        : u.searchParams.get("jk") || u.searchParams.get("vjk") || ""
+  },
+  {
+    board: "builtin",
+    host: /(^|\.)builtin[a-z]*\.com$/i,
+    id: (u) => /^\/job\/(?:[^/]+\/)*(\d+)\/?$/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "skipthedrive",
+    host: /(^|\.)skipthedrive\.com$/i,
+    id: (u) => /^\/job\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "himalayas",
+    host: /(^|\.)himalayas\.app$/i,
+    id: (u) => {
+      const m = /^\/companies\/([^/]+)\/jobs\/([^/]+)/i.exec(u.pathname);
+      return m ? `${m[1]}/${m[2]}` : "";
+    }
+  },
+  {
+    board: "jobgether",
+    host: /(^|\.)jobgether\.com$/i,
+    id: (u) => /^\/(?:[a-z]{2}\/)?offer\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "jobright",
+    host: /(^|\.)jobright\.ai$/i,
+    id: (u) => /^\/jobs\/info\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "dice",
+    host: /(^|\.)dice\.com$/i,
+    id: (u) => /^\/job-detail\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+  },
+  {
+    board: "ziprecruiter",
+    host: /(^|\.)ziprecruiter\.(com|ca|co\.uk)$/i,
+    id: (u) =>
+      u.searchParams.get("jid") ||
+      u.searchParams.get("lvk") ||
+      /^\/c\/[^/]+\/job\/(.+?)\/?$/i.exec(u.pathname)?.[1] ||
+      /^\/jobs\/[^/]+\/([^/]+)/i.exec(u.pathname)?.[1] ||
+      ""
+  },
+  {
+    board: "glassdoor",
+    host: /(^|\.)glassdoor\.(com|ca|co\.uk|com\.au|co\.in|de|fr|ie)$/i,
+    id: (u) =>
+      u.searchParams.get("jl") ||
+      u.searchParams.get("jobListingId") ||
+      /^\/job-listing\/([^/?#]+)/i.exec(u.pathname)?.[1] ||
+      ""
+  }
+];
+
+export function jobListingKey(url, base) {
+  let u;
+  try {
+    u = base ? new URL(String(url || ""), base) : new URL(String(url || ""));
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/i.test(u.protocol)) return null;
+  const entry = JOB_LISTING_BOARDS.find((b) => b.host.test(u.hostname));
+  if (!entry) return null;
+  const id = String(entry.id(u) || "").trim();
+  return id ? { board: entry.board, id: id.toLowerCase() } : null;
+}
+
+/** href opens a job listing other than the one on pageUrl (any board listing when pageUrl is none). */
+export function isOtherJobListingHref(href, pageUrl) {
+  const target = jobListingKey(href, pageUrl || undefined);
+  if (!target) return false;
+  const page = jobListingKey(pageUrl);
+  return !(page && page.board === target.board && page.id === target.id);
+}
+
+/** Tab moved from the row's listing to a different listing on the same board. */
+export function landedOnOtherJobListing(expectedUrl, currentUrl) {
+  const want = jobListingKey(expectedUrl);
+  const now = jobListingKey(currentUrl);
+  return Boolean(want && now && want.board === now.board && want.id !== now.id);
+}

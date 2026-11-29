@@ -7684,7 +7684,9 @@
   // ---- Multi-step Auto Apply (any ATS / Dice / Jobright) ---------------------
 
   const EASY_NEXT_RE =
-    /\b(next(\s+step)?|continue|save\s*(and|&)\s*continue|save\s*(and|&)\s*next|agree\s*(and|&)\s*continue|proceed|forward)\b/i;
+    /\b(next(\s+step)?|continue|save\s*(and|&)\s*continue|save\s*(and|&)\s*next|agree\s*(and|&)\s*continue|proceed|(go|move)\s+forward|^\s*forward\s*$)\b/i;
+  // "forward" alone (or "go/move forward") only: "Forward Deployed Engineer" is a job title —
+  // a SimplyHired similar-job card with that text was clicked as Next (#83, 2026-11-29).
   const EASY_REVIEW_RE = /\b(review(\s+(application|answers|info|information))?|preview)\b/i;
   const EASY_SUBMIT_RE =
     /\b(submit(\s+application)?|send(\s+application)?|finish(\s+application)?|complete(\s+application)?|apply\s+now|confirm\s+(and\s+)?submit)\b/i;
@@ -7862,6 +7864,175 @@
   }
   // @pure-end pager-control
 
+  // @pure-begin other-job-link (tests/job-listing-guard.test.js runs this block alone)
+  /**
+   * Job-detail ("listing") URL → {board, id}. A link to a DIFFERENT listing on the same board is
+   * never a form step: SimplyHired's "similar jobs" card "Forward Deployed Engineer" (another
+   * employer) was clicked as Next and the run applied on that job's page (#83, 2026-11-29).
+   * Apply hops (SimplyHired /out?r=, Indeed /applystart, Built In ?handler=ApplyRedirect on the
+   * same /job/…/<id>) are not listings, or carry the same id.
+   * Keep in sync with job-board-apply.js (tests/job-listing-guard.test.js checks both).
+   */
+  const JOB_LISTING_BOARDS = [
+    {
+      board: "simplyhired",
+      host: /(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/i,
+      id: (u) => /^\/job\/([A-Za-z0-9_-]+)/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "indeed",
+      host: /(^|\.)indeed\.(com|ca|co\.uk|com\.au|co\.in|de|fr|ie|nl)$/i,
+      id: (u) =>
+        /^(smartapply|apply|employers|secure)\./i.test(u.hostname) || /\/applystart\b/i.test(u.pathname)
+          ? ""
+          : u.searchParams.get("jk") || u.searchParams.get("vjk") || ""
+    },
+    {
+      board: "builtin",
+      host: /(^|\.)builtin[a-z]*\.com$/i,
+      id: (u) => /^\/job\/(?:[^/]+\/)*(\d+)\/?$/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "skipthedrive",
+      host: /(^|\.)skipthedrive\.com$/i,
+      id: (u) => /^\/job\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "himalayas",
+      host: /(^|\.)himalayas\.app$/i,
+      id: (u) => {
+        const m = /^\/companies\/([^/]+)\/jobs\/([^/]+)/i.exec(u.pathname);
+        return m ? `${m[1]}/${m[2]}` : "";
+      }
+    },
+    {
+      board: "jobgether",
+      host: /(^|\.)jobgether\.com$/i,
+      id: (u) => /^\/(?:[a-z]{2}\/)?offer\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "jobright",
+      host: /(^|\.)jobright\.ai$/i,
+      id: (u) => /^\/jobs\/info\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "dice",
+      host: /(^|\.)dice\.com$/i,
+      id: (u) => /^\/job-detail\/([^/]+)/i.exec(u.pathname)?.[1] || ""
+    },
+    {
+      board: "ziprecruiter",
+      host: /(^|\.)ziprecruiter\.(com|ca|co\.uk)$/i,
+      id: (u) =>
+        u.searchParams.get("jid") ||
+        u.searchParams.get("lvk") ||
+        /^\/c\/[^/]+\/job\/(.+?)\/?$/i.exec(u.pathname)?.[1] ||
+        /^\/jobs\/[^/]+\/([^/]+)/i.exec(u.pathname)?.[1] ||
+        ""
+    },
+    {
+      board: "glassdoor",
+      host: /(^|\.)glassdoor\.(com|ca|co\.uk|com\.au|co\.in|de|fr|ie)$/i,
+      id: (u) =>
+        u.searchParams.get("jl") ||
+        u.searchParams.get("jobListingId") ||
+        /^\/job-listing\/([^/?#]+)/i.exec(u.pathname)?.[1] ||
+        ""
+    }
+  ];
+
+  function jobListingKey(url, base) {
+    let u;
+    try {
+      u = base ? new URL(String(url || ""), base) : new URL(String(url || ""));
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/i.test(u.protocol)) return null;
+    const entry = JOB_LISTING_BOARDS.find((b) => b.host.test(u.hostname));
+    if (!entry) return null;
+    const id = String(entry.id(u) || "").trim();
+    return id ? { board: entry.board, id: id.toLowerCase() } : null;
+  }
+
+  /** href opens a job listing other than the one on pageUrl (any board listing when pageUrl is none). */
+  function isOtherJobListingHref(href, pageUrl) {
+    const target = jobListingKey(href, pageUrl || undefined);
+    if (!target) return false;
+    const page = jobListingKey(pageUrl);
+    return !(page && page.board === target.board && page.id === target.id);
+  }
+
+  /** Tab moved from the row's listing to a different listing on the same board. */
+  function landedOnOtherJobListing(expectedUrl, currentUrl) {
+    const want = jobListingKey(expectedUrl);
+    const now = jobListingKey(currentUrl);
+    return Boolean(want && now && want.board === now.board && want.id !== now.id);
+  }
+
+  /** "Similar jobs" / "Recommended" / "People also viewed" lists: other employers' jobs. */
+  const OTHER_JOBS_TEXT_RE =
+    /\b(similar|related|recommended|suggested|more|other|nearby)\s+(jobs?|roles?|positions?|openings?|listings?|opportunities)\b|\bpeople\s+(also\s+)?(viewed|searched|applied)\b|\bjobs?\s+(you\s+)?(may|might)\s+(also\s+)?(like|be\s+interested)\b|\byou\s+(may|might)\s+also\s+like\b|\brecommended\s+for\s+you\b|\bmore\s+(jobs|roles)\s+(at|from|like)\b/i;
+  const OTHER_JOBS_ATTR_RE = /similar|recommend|related[-_ ]?jobs?|more[-_ ]?jobs|also[-_ ]?viewed|suggested[-_ ]?jobs?/i;
+  const OTHER_JOBS_HEADING_SEL = 'h1, h2, h3, h4, h5, [role="heading"]';
+
+  function otherJobsAttrBlob(node) {
+    return ["class", "id", "data-testid", "data-test", "data-qa", "aria-label"]
+      .map((a) => {
+        try {
+          return String(node.getAttribute?.(a) || "");
+        } catch {
+          return "";
+        }
+      })
+      .join(" ");
+  }
+
+  function headingTextOf(node) {
+    try {
+      if (!node?.matches?.(OTHER_JOBS_HEADING_SEL)) return "";
+      return String(node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Control sits inside an "other jobs" section: an ancestor (up to 10 levels) whose class / id /
+   * test id / aria-label names one, or (up to 5 levels) whose own heading (a direct-child heading,
+   * or the heading right before it) reads "Similar jobs", "Recommended jobs", "People also viewed", …
+   */
+  function isInOtherJobsSection(el) {
+    let node = el;
+    for (let depth = 0; node && depth < 10; depth += 1) {
+      const tag = String(node.tagName || "").toUpperCase();
+      if (tag === "BODY" || tag === "HTML" || tag === "MAIN") break;
+      if (OTHER_JOBS_ATTR_RE.test(otherJobsAttrBlob(node))) return true;
+      if (depth <= 5) {
+        for (const child of depth > 0 ? Array.from(node.children || []) : []) {
+          if (OTHER_JOBS_TEXT_RE.test(headingTextOf(child))) return true;
+        }
+        if (OTHER_JOBS_TEXT_RE.test(headingTextOf(node.previousElementSibling))) return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  /** Never a form step: a control in an "other jobs" section or a link to another listing. */
+  function isOtherJobControl(el) {
+    if (!el) return false;
+    if (isInOtherJobsSection(el)) return true;
+    let href = "";
+    try {
+      href = el.href || el.closest?.("a[href]")?.href || "";
+    } catch {
+      href = "";
+    }
+    return typeof href === "string" && Boolean(href) && isOtherJobListingHref(href, location.href);
+  }
+  // @pure-end other-job-link
+
   function isSocialSignInLabel(text) {
     return /\b(continue|sign in|sign up|log in|login|apply|register)\s+(with|using|via)\s+(google|microsoft|apple|linkedin|facebook|github|indeed|outlook|yahoo|seek|x)\b/i.test(
       String(text || "")
@@ -7928,6 +8099,8 @@
       let submit = null;
       for (const btn of buttons) {
         if (isPagerControl(btn)) continue;
+        // Similar-job cards / links to another listing are never a form step (#83 SimplyHired).
+        if (isOtherJobControl(btn)) continue;
         const text = elActionText(btn);
         const autoCls = workdayAutomationAction(btn);
         // Keep disabled Submit visible in the snapshot (Dice enables it late);
@@ -8344,7 +8517,7 @@
       }
     }
     const controls = queryAllDeep("button, a, [role='button']").filter(
-      (el) => isElVisible(el) && isElEnabled(el)
+      (el) => isElVisible(el) && isElEnabled(el) && !isOtherJobControl(el)
     );
     if (isIndeedPage()) {
       const indeedTarget = controls.find((el) => {
@@ -8480,6 +8653,7 @@
       for (const root of roots) {
         const buttons = queryAllDeep(ACTION_CONTROL_SEL, root).filter((el) => {
           if (isPagerControl(el)) return false;
+          if (isOtherJobControl(el)) return false;
           const text = elActionText(el);
           if (preferredType === "submit" && looksLikeSubmitControl(el, text)) return isElVisible(el);
           return isElVisible(el) && isElEnabled(el);
@@ -8510,6 +8684,16 @@
     }
     if (!action) {
       return { ok: false, clicked: false, before, after: before };
+    }
+    if (action.el && isOtherJobControl(action.el)) {
+      return {
+        ok: false,
+        clicked: false,
+        blockedReason: "That control opens another job listing, so it was not clicked.",
+        action: describeAction(action),
+        before,
+        after: before
+      };
     }
     const actionHref =
       action.el?.href ||
