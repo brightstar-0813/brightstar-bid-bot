@@ -6826,6 +6826,7 @@
     return "";
   }
 
+  // @pure-begin already-applied (tests/autofill-already-applied.test.js runs this block alone)
   // Already applied (Dice / ATS) — distinct from inactive; do not mark as gone.
   const ALREADY_APPLIED_RE = new RegExp(
     [
@@ -6834,13 +6835,30 @@
       "you previously applied (to|for) (this|the) (job|position|role)",
       "we have your application on file",
       "application (is )?already on file",
-      "you(?:'|’)?(?:ve| have) already submitted (an |your )?application"
+      "you(?:'|’)?(?:ve| have) already submitted (an |your )?application",
+      // Lever /already-received page (2026-11-29).
+      "your application was already submitted",
+      "we received your previous application",
+      "application already received"
     ].join("|"),
     "i"
   );
 
+  /** Lever sends a duplicate submit to /<company>/<id>/already-received. */
+  function alreadyAppliedFromUrl(href) {
+    let u;
+    try {
+      u = new URL(String(href || ""));
+    } catch {
+      return false;
+    }
+    return /(^|\.)lever\.co$/i.test(u.hostname) && /\/already-received\/?$/i.test(u.pathname);
+  }
+  // @pure-end already-applied
+
   /** @returns {string} short reason when the page says already applied, else "" */
   function detectAlreadyApplied() {
+    if (alreadyAppliedFromUrl(location.href)) return "Application already received";
     // Prefer headings / alerts before the long body scan.
     const headings = queryAllDeep("h1, h2, [role='heading'], [role='alert']")
       .map((el) => cleanLabelText(el.textContent))
