@@ -6924,6 +6924,62 @@
   }
   // @pure-end indeed-smartapply
 
+  // @pure-begin form-opener (tests/autofill-form-opener.test.js runs this block alone)
+  /**
+   * Known job pages whose application form needs one fixed step to open; rows paused
+   * "No application form found on this page" (2026-11-29). Narrow host rules only:
+   * - Workable job page apply.workable.com/<co>/j/<code>/ → navigate to …/apply/
+   * - Zoho Recruit (*.zohorecruit.*) → click "I'm interested"
+   * - Himalayas listing (/companies/<co>/jobs/<slug>) → the Apply-now modal's
+   *   "I'm ready to apply" link (himalayas.app/apply/<id>)
+   * @returns {{kind: "navigate", url: string} | {kind: "zoho-interested"} | {kind: "himalayas-apply"} | null}
+   */
+  function knownFormOpener(href) {
+    let u;
+    try {
+      u = new URL(String(href || ""));
+    } catch {
+      return null;
+    }
+    if (!/^https?:$/i.test(u.protocol)) return null;
+    const host = u.hostname.toLowerCase();
+    if (host === "apply.workable.com") {
+      const m = /^\/([^/]+)\/j\/([A-Za-z0-9]+)\/?$/.exec(u.pathname);
+      if (m) return { kind: "navigate", url: `${u.origin}/${m[1]}/j/${m[2]}/apply/` };
+      return null;
+    }
+    if (/(^|\.)zohorecruit\.(com|eu|in|jp|ca|sa|com\.au|com\.cn)$/.test(host)) return { kind: "zoho-interested" };
+    if (/(^|\.)himalayas\.app$/.test(host) && /^\/companies\/[^/]+\/jobs\/[^/]+\/?$/i.test(u.pathname)) {
+      return { kind: "himalayas-apply" };
+    }
+    return null;
+  }
+
+  function isZohoInterestedText(text) {
+    return /^\s*i\s*['’]?\s*a?m\s+interested\b/i.test(String(text || ""));
+  }
+
+  /** First himalayas.app/apply/<id> href, else "". */
+  function pickHimalayasApplyHref(hrefs) {
+    for (const raw of hrefs || []) {
+      let u;
+      try {
+        u = new URL(String(raw || ""));
+      } catch {
+        continue;
+      }
+      if (
+        /^https?:$/i.test(u.protocol) &&
+        /(^|\.)himalayas\.app$/i.test(u.hostname) &&
+        /^\/apply\/[^/]+/i.test(u.pathname)
+      ) {
+        return u.toString();
+      }
+    }
+    return "";
+  }
+  // @pure-end form-opener
+
   /** Visible "Apply with Indeed" smartapply anchor on an Indeed viewjob page, else null. */
   function findIndeedSmartApplyAnchor() {
     if (!isIndeedViewJobUrl(location.href)) return null;
@@ -7960,6 +8016,57 @@
       return { ok: true, clicked: false, alreadyOpen: true, text: "lever apply" };
     }
     return { ok: false, clicked: false };
+  }
+
+  /**
+   * One fixed step that opens the application form on a known job page (knownFormOpener).
+   * Never submits. @returns {{ok: boolean, opened: boolean, text?: string, navigateUrl?: string}}
+   */
+  async function openKnownApplicationForm() {
+    const opener = knownFormOpener(location.href);
+    if (!opener) return { ok: false, opened: false };
+    const navigate = (url, text) => {
+      setTimeout(() => location.assign(url), 150);
+      return { ok: true, opened: true, text, navigateUrl: url };
+    };
+    const visibleControls = () =>
+      queryAllDeep("button, a, [role='button'], input[type='button']").filter(
+        (el) => isElVisible(el) && isElEnabled(el)
+      );
+    if (opener.kind === "navigate") return navigate(opener.url, "Workable apply form");
+    if (opener.kind === "zoho-interested") {
+      const btn = visibleControls().find((el) =>
+        isZohoInterestedText(elActionText(el) || el.value || "")
+      );
+      if (!btn) return { ok: false, opened: false };
+      scrollElIntoView(btn);
+      safeClick(btn);
+      await sleep(1200);
+      return { ok: true, opened: true, text: elActionText(btn) || "I'm interested" };
+    }
+    if (opener.kind === "himalayas-apply") {
+      const readHref = () =>
+        pickHimalayasApplyHref(
+          queryAllDeep('a[href*="/apply/"]').map((a) => a.href || a.getAttribute("href") || "")
+        );
+      let href = readHref();
+      if (!href) {
+        const applyNow = visibleControls().find((el) =>
+          /^\s*apply(\s+now)?\s*$/i.test(elActionText(el) || "")
+        );
+        if (applyNow) {
+          scrollElIntoView(applyNow);
+          safeClick(applyNow);
+          for (let i = 0; i < 10 && !href; i += 1) {
+            await sleep(400);
+            href = readHref();
+          }
+        }
+      }
+      if (href) return navigate(href, "I'm ready to apply");
+      return { ok: false, opened: false };
+    }
+    return { ok: false, opened: false };
   }
 
   async function clickEasyApplyEntry() {
@@ -12452,6 +12559,12 @@
       clickApplyAction(message.preferredType || "", { autoSubmit: Boolean(message.autoSubmit) })
         .then((result) => sendResponse(result))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (message?.type === "open_known_application_form") {
+      openKnownApplicationForm()
+        .then((result) => sendResponse(result))
+        .catch((err) => sendResponse({ ok: false, opened: false, error: String(err?.message || err) }));
       return true;
     }
     if (message?.type === "click_easy_apply_entry") {

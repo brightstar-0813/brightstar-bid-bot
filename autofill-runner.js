@@ -3326,6 +3326,7 @@ export async function startMultiStepApplyOnTab(
   let noAdvance = 0;
   let workdayStepHint = "";
   let greenhouseSubmitAt = 0;
+  let triedKnownFormOpener = false;
   let terminalReported = false;
 
   function finishProgress() {
@@ -3646,6 +3647,42 @@ export async function startMultiStepApplyOnTab(
         summary.detail = probe.applySuccessText || "Your application is on its way";
         summary.tabId = currentTabId;
         return summary;
+      }
+
+      // Known job pages whose form needs one fixed step (Workable …/apply/, Zoho Recruit
+      // "I'm interested", Himalayas "I'm ready to apply") — try it once per run, then re-probe.
+      if (
+        !triedKnownFormOpener &&
+        !probe.blockedReason &&
+        !probe.jobUnavailable &&
+        !probe.anyForm &&
+        !(probe.best && probe.best.action.type !== "entry")
+      ) {
+        triedKnownFormOpener = true;
+        const openerUrl = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || "";
+        const openerSig = probe.signature || "";
+        const opened = await sendMessageToTab(
+          currentTabId,
+          { type: "open_known_application_form" },
+          { attempts: 1, frameId: 0 }
+        ).catch(() => null);
+        if (opened?.opened) {
+          await setApplyStatus(
+            `Apply: ${hostnameFromUrl(openerUrl) || "job page"} — opening the application form (${opened.text || "apply"})…`
+          );
+          const advanced = await waitForApplyAdvance(currentTabId, openerSig, openerUrl, 20000);
+          currentTabId = advanced.tabId || currentTabId;
+          await waitForTabComplete(currentTabId, 30000).catch(() => {});
+          await rememberApplyTab(currentTabId);
+          syncLiveSiteFromUrl((await chrome.tabs.get(currentTabId).catch(() => null))?.url || "");
+          if (advanced.applySuccess) {
+            summary.status = "submitted";
+            summary.detail = advanced.applySuccessText || "Your application is on its way";
+            summary.tabId = currentTabId;
+            return summary;
+          }
+          probe = await getApplyActionFromTab(currentTabId).catch(() => probe);
+        }
       }
 
       if (!probe.anyForm && !(probe.best && probe.best.action.type !== "entry")) {
