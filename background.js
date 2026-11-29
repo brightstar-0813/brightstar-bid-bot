@@ -1430,7 +1430,7 @@ async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuesti
 /** Batch hosted recovery: answer leftover screening questions via Codex or AI tab. */
 setCustomQaEngineAsker(async (questions = [], { choice = false, engine = "" } = {}) => {
   const list = (Array.isArray(questions) ? questions : [])
-    .filter((q) => q?.id && !shouldExcludeFromAiAndBank(q.label))
+    .filter((q) => q?.id && !shouldExcludeFromAiAndBank(q.label, q.options))
     .slice(0, 8);
   const preferred = normalizeCustomQaEngine(engine) || (await getStoredCustomQaEngine());
   const out = [];

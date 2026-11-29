@@ -155,3 +155,21 @@ test("normalizeChoiceAnswerValue canonicalizes yes/no", () => {
   assert.equal(normalizeChoiceAnswerValue("false"), "No");
   assert.equal(normalizeChoiceAnswerValue("Maybe"), "Maybe");
 });
+
+test("EEO choice options keep a question off AI / bank even when the label lost its keyword (Breezy 2026-11-29)", () => {
+  assert.equal(shouldExcludeFromAiAndBank("How do you identify?", ["Male", "Female", "I don't wish to answer"]), true);
+  assert.equal(
+    shouldExcludeFromAiAndBank("Which best describes you?", [
+      "Asian",
+      "Black or African American",
+      "Two or More Races",
+      "I don't wish to answer"
+    ]),
+    true
+  );
+  assert.equal(shouldExcludeFromAiAndBank("Status", ["I am not a protected veteran", "I identify as a protected veteran"]), true);
+  // Ordinary screening choices stay eligible.
+  assert.equal(shouldExcludeFromAiAndBank("Are you comfortable with on-call?", ["Yes", "No"]), false);
+  assert.equal(shouldExcludeFromAiAndBank("Preferred shift", ["Morning", "Evening", "Prefer not to say"]), false);
+  assert.equal(shouldExcludeFromAiAndBank("Why this role?"), false);
+});

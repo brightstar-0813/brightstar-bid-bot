@@ -78,8 +78,26 @@ export function isSensitiveProfileQuestion(label) {
  * never Codex, AI tab, OpenAI leftovers, or Q&A-bank fiction.
  * Applies to Dice, Greenhouse, panel, and any future auto-apply board.
  */
-export function shouldExcludeFromAiAndBank(label) {
-  return isSensitiveProfileQuestion(label);
+export function shouldExcludeFromAiAndBank(label, options = []) {
+  return isSensitiveProfileQuestion(label) || hasEeoChoiceOptions(options);
+}
+
+/** Option texts that only appear on EEO / self-ID questions (gender, race, veteran, disability). */
+const EEO_OPTION_RE =
+  /^(male|female|man|woman|non[\s-]?binary|cisgender (man|woman))$|\b(african american|pacific islander|alaska native|two or more races|hispanic or latino|protected veteran|have a disability|self[\s-]?identify)\b/i;
+
+/**
+ * EEO radios whose label lost its "Gender" / "Race" wording (Breezy 2026-11-29: AI/bank
+ * proposed "Female" / "I don't wish to answer"). The options give them away; keep them
+ * on the profile path (exact value or ask), never AI or bank.
+ * @param {unknown} options
+ */
+export function hasEeoChoiceOptions(options) {
+  if (!Array.isArray(options)) return false;
+  return options.some((o) => {
+    const text = typeof o === "string" ? o : o?.label ?? o?.text ?? o?.value ?? "";
+    return EEO_OPTION_RE.test(cleanAutofillLabelText(String(text || "")));
+  });
 }
 
 /**
