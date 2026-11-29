@@ -37,7 +37,8 @@ import {
   matchSourceRank
 } from "./autofill-classify.js";
 import { formatAutofillSummary } from "./autofill-summary.js";
-import { pickAutofillJobMeta } from "./autofill-job-context.js";
+import { activeRowContextPatch, pickAutofillJobMeta } from "./autofill-job-context.js";
+import { isCoverLetterTextQuestion, pickRowCoverText } from "./cover-letter-source.js";
 import { pickCitizenshipOption, normalizeCitizenshipLabel } from "./autofill-citizenship.js";
 import { getEnv } from "./env.js";
 import {
@@ -195,7 +196,9 @@ export async function setLastGeneratedDocs(partial = {}) {
     folderName: next.folderName,
     jdLink: next.jdLink,
     resume: partial.resume !== undefined ? partial.resume : undefined,
-    coverLetter: partial.coverLetter !== undefined ? partial.coverLetter : undefined
+    coverLetter: partial.coverLetter !== undefined ? partial.coverLetter : undefined,
+    // Letter text only for the row this call names — never carried over from the previous row.
+    coverText: hasCsvRow(partial.csvRow) && partial.coverText !== undefined ? partial.coverText : undefined
   }).catch(() => {});
   return next;
 }
@@ -780,6 +783,25 @@ export async function resolveUploadDocs({ csvRow, jobDir, jdLink } = {}) {
   return docs;
 }
 
+/**
+ * Plain text of the cover letter built for the row being applied (job-docs record of this
+ * csvRow + jobDir), or "" — never the last built row's letter or a banked one.
+ */
+export async function getActiveRowCoverLetterText() {
+  const d = await chrome.storage.local.get(["last_apply_csv_row", "last_apply_job_dir", "last_apply_jd_link"]);
+  const csvRow = hasCsvRow(d.last_apply_csv_row) ? Number(d.last_apply_csv_row) : null;
+  const passedDir = String(d.last_apply_job_dir || "").trim();
+  if (csvRow == null && !passedDir) return { text: "", csvRow, jobDir: "" };
+  const located = await lookupSavedJobFolder({
+    csvRow,
+    jobDir: passedDir,
+    jdLink: String(d.last_apply_jd_link || "").trim()
+  }).catch(() => ({ csvRow, jobDir: passedDir }));
+  const want = { csvRow, jobDir: String(located?.jobDir || passedDir || "").trim() };
+  const record = await getJobDocs(want).catch(() => null);
+  return { text: pickRowCoverText(record, want), csvRow, jobDir: want.jobDir };
+}
+
 /** Posted pay ("$120,000–$130,000") of the job currently being applied to, from the queue. */
 async function getActiveJobPostedPay() {
   const d = await chrome.storage.local.get(["last_apply_csv_row", "last_apply_jd_link", "job_queue"]);
@@ -798,6 +820,22 @@ export async function setActiveApplyJob({ csvRow, jobDir, jdLink } = {}) {
     last_apply_job_dir: String(jobDir || "").trim(),
     last_apply_jd_link: String(jdLink || "").trim()
   });
+  // Panel title / company and AI job context follow the row being applied (#92: the panel
+  // still showed another job's title on a backlog apply).
+  try {
+    const data = await chrome.storage.local.get([
+      "job_queue",
+      "last_job_title",
+      "last_job_company",
+      "last_company_name",
+      "last_jd_link",
+      "last_jd_text"
+    ]);
+    const patch = activeRowContextPatch(data, { csvRow, jdLink });
+    if (patch) await chrome.storage.local.set(patch);
+  } catch {
+    /* keep the apply going */
+  }
 }
 
 export async function getStoredResumeJson(profileId = "") {
@@ -1739,8 +1777,23 @@ async function resolveQuestionAnswers(
   const certs = parseCertificationList(applicantInfo.certifications);
 
   let postedPay = null;
+  let rowCover = null;
   for (const q of list) {
     if (isJunkQuestionLabel(q.label)) continue;
+    // Cover-letter text box: this row's own letter, or left empty (never bank / extras / AI).
+    if (!choice && isCoverLetterTextQuestion(q)) {
+      if (!rowCover) rowCover = await getActiveRowCoverLetterText().catch(() => ({ text: "" }));
+      if (rowCover.text) {
+        resolved.push({ id: q.id, answer: rowCover.text, source: "row-cover-letter" });
+        extraHits += 1;
+      } else {
+        const rowLabel = rowCover.csvRow != null ? `Row ${rowCover.csvRow}` : "This job";
+        await setApplyStatus(
+          `${rowLabel}: cover letter box "${String(q.label).slice(0, 60)}" left empty — this row's letter text is not stored (rebuild the row's cover letter, or paste it from its PDF).`
+        ).catch(() => {});
+      }
+      continue;
+    }
     // Pay / rate questions: user-approved rule (lowest posted value, else $150k/yr) —
     // never AI or Q&A-bank fiction (an AI answer once invented "$40/hour").
     if (!choice && isCompensationQuestion(q.label)) {
