@@ -65,7 +65,8 @@ import {
   pickBoardApplyUrl,
   isLinkedInUrl,
   landedOnOtherJobListing,
-  simplyHiredHopState
+  simplyHiredHopState,
+  boardHopHandoff
 } from "./job-board-apply.js";
 import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "./indeed-resume.js";
 import {
@@ -3617,6 +3618,28 @@ export async function startMultiStepApplyOnTab(
     }
   }
 
+  /**
+   * Board hop landed on an employer-ATS adapter host (Workday / Greenhouse / Lever / Ashby
+   * job page): restart the normal multi-step flow on this tab, as if the row's link were that
+   * URL — settle, panel, the site's own Apply entry, its adapter + unchanged submit policy
+   * (#89, 2026-11-29). null → keep going in this run (generic page: fill + pause as before).
+   */
+  async function handOffBoardHop(boardLabel, landedUrl) {
+    const handoff = boardHopHandoff(landedUrl);
+    if (!handoff) return null;
+    await setApplyStatus(`Apply: ${boardLabel} → ${handoff.label}…`);
+    await sleep(APPLY_SETTLE_MS);
+    await showAutofillPanelOnTab(currentTabId, { expand: true }).catch(() => false);
+    return startMultiStepApplyOnTab(currentTabId, {
+      maxSteps,
+      applyHint,
+      autoSubmit,
+      assistMode,
+      onProgress,
+      shouldAbort
+    });
+  }
+
   try {
   for (let step = 0; step < stepBudget; step += 1) {
     if (typeof shouldAbort === "function" && shouldAbort()) {
@@ -3692,7 +3715,9 @@ export async function startMultiStepApplyOnTab(
           return summary;
         }
         if (hop.navigated) {
-          // /out led to an employer page: fill it like any board hop.
+          // /out led to an employer page: an adapter ATS takes over, else fill it like any board hop.
+          const handedOff = await handOffBoardHop(board.label, hop.url);
+          if (handedOff) return handedOff;
           summary.tabUrl = hop.url;
           syncLiveSiteFromUrl(hop.url);
           await rememberApplyTab(currentTabId);
@@ -3723,8 +3748,10 @@ export async function startMultiStepApplyOnTab(
           summary.tabId = currentTabId;
           return summary;
         }
-        syncLiveSiteFromUrl(landed);
         await rememberApplyTab(currentTabId);
+        const handedOff = await handOffBoardHop(board.label, landed);
+        if (handedOff) return handedOff;
+        syncLiveSiteFromUrl(landed);
         step -= 1; // the hop to the employer page is not a form step
         continue;
       }
