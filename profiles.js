@@ -23,6 +23,7 @@ import {
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/nedut-de.js";
+import { PROMPT as xuanDePrompt } from "./prompts/sabe-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -739,7 +740,7 @@ export const BUILTIN_PROFILES = [
     id: "sabe-fozu",
     label: "Sabe Fozu",
     roleTrack: "de",
-    promptTemplate: "",
+    promptTemplate: xuanDePrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Fozu_Resume",
     sheetTabName: "Sabe-DE",
