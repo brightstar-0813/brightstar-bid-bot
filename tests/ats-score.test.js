@@ -7,7 +7,12 @@ import {
   buildAtsScoreRetryPrompt,
   selectProjectBankExcerpts,
   describeAtsGaps,
-  buildMustProveBlock
+  buildMustProveBlock,
+  buildProjectAssignmentBlock,
+  recentRolesDepthGaps,
+  enforceAtsTerms,
+  restoreLockedResumeFields,
+  isKeywordDumpSkillsCategory
 } from "../ats-score.js";
 import { extractJdTerms } from "../ats-keywords.js";
 import { stripClearanceFromTitle } from "../resume-json.js";
@@ -244,7 +249,10 @@ test("buildAtsScoreRetryPrompt uses project bank and forbids JD Keywords", () =>
   assert.ok(/HARD FORBIDDEN/i.test(prompt));
   assert.ok(/JD Keywords/i.test(prompt));
   assert.ok(!/MISSING JD KEYWORD TOKENS/i.test(prompt));
-  assert.ok(/Target is 85\+/.test(prompt));
+  assert.ok(/Target is 90\+/.test(prompt));
+  assert.match(prompt, /THREE most recent roles/);
+  assert.match(prompt, /10–12 bullets/);
+  assert.match(prompt, /plausible metric/);
 });
 
 test("JD Keywords dump does not prop up ATS after boost", () => {
@@ -323,7 +331,7 @@ test("DE and FS ATS retry prompts forbid JD Keywords; DE repeats the project ban
   );
   assert.ok(/HARD FORBIDDEN/i.test(fsPrompt));
   assert.ok(/JD Keywords/i.test(fsPrompt));
-  assert.ok(!/PROJECT BANK/i.test(fsPrompt));
+  assert.ok(!/PROJECT BANK EXCERPTS/i.test(fsPrompt));
   assert.ok(/hands-on work that matches this JD/i.test(fsPrompt));
   assert.ok(/product \/ platform workstream|application stack/i.test(fsPrompt));
 });
@@ -472,19 +480,152 @@ Tableau CRM dashboards, Shield encryption, sharing rules, governor limits, unit 
   assert.ok(scored.length > 10, "fixture should have more than 10 scored terms");
   for (const term of scored) assert.ok(block.includes(term), `missing scored term: ${term}`);
   assert.match(block, /TWO most recent roles names ≥3/);
+  assert.match(block, /THREE most recent roles has 10–12 bullets/);
   assert.match(block, /Target-title words/);
 });
 
-test("ATS project-bank retry runs only for first scores below ATS_RETRY_BELOW (60)", async () => {
-  const { shouldRetryAtsScore, ATS_RETRY_BELOW } = await import("../ats-score.js");
-  assert.equal(ATS_RETRY_BELOW, 60);
+test("ATS project-bank retry runs for scores below ATS_RETRY_BELOW (90)", async () => {
+  const { shouldRetryAtsScore, ATS_RETRY_BELOW, ATS_TARGET_SCORE } = await import("../ats-score.js");
+  assert.equal(ATS_TARGET_SCORE, 90);
+  assert.equal(ATS_RETRY_BELOW, 90);
   assert.equal(shouldRetryAtsScore(17), true);
   assert.equal(shouldRetryAtsScore(55), true);
   assert.equal(shouldRetryAtsScore(59.9), true);
-  assert.equal(shouldRetryAtsScore(60), false);
-  assert.equal(shouldRetryAtsScore(81), false);
+  assert.equal(shouldRetryAtsScore(81), true);
+  assert.equal(shouldRetryAtsScore(89.9), true);
+  assert.equal(shouldRetryAtsScore(90), false);
   assert.equal(shouldRetryAtsScore("42"), true);
   assert.equal(shouldRetryAtsScore(undefined), false);
   assert.equal(shouldRetryAtsScore(null), false);
   assert.equal(shouldRetryAtsScore(NaN), false);
+});
+
+test("recentRolesDepthGaps flags a short third role and thin metrics", () => {
+  const plain = (n) => Array.from({ length: n }, () => "Built the integration for the platform team.");
+  const withMetrics = (n) =>
+    Array.from({ length: n }, (_, i) =>
+      i < 2 ? `Cut cycle time by ${12 + i} percent.` : "Built the integration for the platform team."
+    );
+  const gaps = recentRolesDepthGaps({
+    experience: [
+      { company: "Alpha", bullets: withMetrics(11) },
+      { company: "Beta", bullets: withMetrics(10) },
+      { company: "Gamma", bullets: plain(4) }
+    ]
+  });
+  assert.equal(gaps.length, 1);
+  assert.equal(gaps[0].company, "Gamma");
+  assert.equal(gaps[0].short, true);
+  assert.equal(gaps[0].thinMetrics, true);
+
+  const metricGap = recentRolesDepthGaps({
+    experience: [{ company: "Alpha", bullets: ["Cut cycle time by 12 percent.", ...plain(9)] }]
+  });
+  assert.equal(metricGap.length, 1);
+  assert.equal(metricGap[0].short, false);
+  assert.equal(metricGap[0].thinMetrics, true);
+});
+
+test("buildProjectAssignmentBlock maps bank projects onto three employers", () => {
+  const block = buildProjectAssignmentBlock("Health Cloud FHIR MuleSoft patient integration", "sf", {
+    jobTitle: "Senior Salesforce Developer"
+  });
+  assert.match(block, /three most recent/i);
+  assert.match(block, /10–12/);
+  assert.match(block, /Health Cloud|FHIR|MuleSoft/i);
+  const fs = buildProjectAssignmentBlock("React TypeScript Node.js", "fs");
+  assert.match(fs, /10–12/);
+  assert.doesNotMatch(fs, /Assign these bank patterns/i);
+});
+
+test("enforceAtsTerms adds missing title words and products without renaming employers", () => {
+  const resume = {
+    name: "Casey Nguyen",
+    email: "casey@example.com",
+    phone: "555-0100",
+    headline: "Platform Engineer",
+    profile: "Builds enterprise systems.",
+    skills: [{ category: "Development", items: "Apex" }],
+    experience: [
+      {
+        company: "Northwind",
+        title: "Engineer",
+        dates: "2020-2024",
+        location: "Austin, TX",
+        bullets: ["Built internal tools for the support team."]
+      }
+    ],
+    education: [{ school: "State University", degree: "BS" }],
+    certifications: ["Admin"]
+  };
+  const jdText = "Senior Salesforce Developer with Apex, Lightning Web Components, and Service Cloud.";
+  const jobTitle = "Senior Salesforce Developer";
+  const before = evaluateAtsScore(resume, { jdText, jobTitle, roleTrack: "sf" });
+  const { data, evaluation, changed } = enforceAtsTerms(resume, {
+    jdText,
+    jobTitle,
+    roleTrack: "sf"
+  });
+  assert.equal(changed, true);
+  assert.equal(data.name, "Casey Nguyen");
+  assert.equal(data.experience[0].company, "Northwind");
+  assert.equal(data.experience[0].title, "Engineer");
+  assert.equal(data.experience[0].dates, "2020-2024");
+  assert.equal(data.experience[0].location, "Austin, TX");
+  const blob = [data.headline, data.profile, ...(data.technicalSummary || [])].join(" ");
+  assert.match(blob, /Senior/);
+  assert.match(blob, /Salesforce/);
+  assert.match(blob, /Developer/);
+  assert.notEqual(String(data.headline).trim().toLowerCase(), jobTitle.toLowerCase());
+  assert.match(data.experience[0].bullets.join(" "), /Service Cloud/);
+  assert.match(data.experience[0].bullets.join(" "), /Lightning Web Components/);
+  assert.ok(!(data.skills || []).some((row) => isKeywordDumpSkillsCategory(row.category)));
+  assert.ok(evaluation.score > before.score, `${before.score} → ${evaluation.score}`);
+});
+
+test("restoreLockedResumeFields keeps identity and employers and keeps rewritten bullets", () => {
+  const locked = {
+    name: "Casey Nguyen",
+    email: "casey@example.com",
+    phone: "555-0100",
+    linkedin: "https://linkedin.com/in/casey",
+    location: "Austin, TX",
+    education: [{ school: "State University" }],
+    certifications: ["Admin"],
+    experience: [
+      {
+        company: "Northwind",
+        title: "Engineer",
+        dates: "2020-2024",
+        location: "Austin, TX",
+        bullets: ["Old bullet."]
+      }
+    ]
+  };
+  const rewritten = {
+    name: "Someone Else",
+    email: "x@y.com",
+    education: [{ school: "Fake School" }],
+    certifications: ["Invented Cert"],
+    experience: [
+      {
+        company: "Invented Co",
+        title: "CTO",
+        dates: "1999",
+        location: "Nowhere",
+        bullets: ["Delivered Apex services for the support platform."]
+      }
+    ]
+  };
+  const out = restoreLockedResumeFields(rewritten, locked);
+  assert.equal(out.name, "Casey Nguyen");
+  assert.equal(out.email, "casey@example.com");
+  assert.equal(out.phone, "555-0100");
+  assert.equal(out.experience[0].company, "Northwind");
+  assert.equal(out.experience[0].title, "Engineer");
+  assert.equal(out.experience[0].dates, "2020-2024");
+  assert.equal(out.experience[0].location, "Austin, TX");
+  assert.match(out.experience[0].bullets[0], /Apex/);
+  assert.equal(out.education[0].school, "State University");
+  assert.deepEqual(out.certifications, ["Admin"]);
 });

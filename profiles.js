@@ -22,6 +22,7 @@ import {
   XUAN_ZHAO_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
+import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -50,7 +51,11 @@ import {
 } from "./prompts/humanize-resume.js";
 import { SF_ENTERPRISE_PROJECT_BANK } from "./prompts/sf-enterprise-projects.js";
 import { DE_ENTERPRISE_PROJECT_BANK } from "./prompts/de-enterprise-projects.js";
-import { buildMustProveBlock, selectProjectBankExcerpts } from "./ats-score.js";
+import {
+  buildMustProveBlock,
+  buildProjectAssignmentBlock,
+  selectProjectBankExcerpts
+} from "./ats-score.js";
 import {
   normalizeResumeFilePrefix,
   outputDirFromPerson,
@@ -677,7 +682,7 @@ export const BUILTIN_PROFILES = [
     id: "shira-leff",
     label: "Shira Leff",
     roleTrack: "de",
-    promptTemplate: "",
+    promptTemplate: shiraDePrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Leff_Resume",
     sheetTabName: "Shira-DE",
@@ -1540,15 +1545,18 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
     companyName: extras.companyName || "",
     jobTitle: extras.jobTitle || ""
   });
+  const assignment = buildProjectAssignmentBlock(jdText, roleTrack, {
+    companyName: extras.companyName || "",
+    jobTitle: extras.jobTitle || ""
+  });
   const atsAppendix = getTrackAtsAppendix(roleTrack);
   const opening = `${body}\n\n${HANDS_ON_JD_MATCH_BLOCK}`;
   const story = profileStoryBlock(extras.companyName || "", extras.jobTitle || "", {
     jdText,
     roleTrack
   });
-  let prompt = mustProve
-    ? `${opening}\n\n${mustProve}\n\n${atsAppendix}\n\n${story}`
-    : `${opening}\n\n${atsAppendix}\n\n${story}`;
+  const evidence = [assignment, mustProve, atsAppendix].filter(Boolean).join("\n\n");
+  let prompt = `${opening}\n\n${evidence}\n\n${story}`;
 
   const humanizeMode = normalizeStrongHumanizeMode(
     extras.strongHumanizeMode != null

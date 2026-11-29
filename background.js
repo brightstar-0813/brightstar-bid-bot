@@ -208,11 +208,13 @@ import {
   normalizeIndeedCapturedJob
 } from "./indeed.js";
 import {
-  ATS_TARGET_SCORE,
   shouldRetryAtsScore,
   evaluateAtsScore,
   boostResumeForAts,
-  buildAtsScoreRetryPrompt
+  buildAtsScoreRetryPrompt,
+  recentRolesDepthGaps,
+  enforceAtsTerms,
+  restoreLockedResumeFields
 } from "./ats-score.js";
 import {
   AI_PROVIDER_KEY,
@@ -10037,6 +10039,88 @@ async function isApiDocsEnabled() {
   return Boolean(await resolveApiDocsBackend());
 }
 
+const ATS_RAISE_ATTEMPTS = 2;
+
+/**
+ * Up to two same-chat rewrites while the local score is under 90 or the three
+ * most recent roles are short on bullets or metrics, then a local term enforce.
+ * Identity, employers, dates, education, and certifications stay on the pre-rewrite JSON.
+ */
+async function raiseResumeAts({ resumeData, person, jobMeta, roleTrack, rowLabel, rewrite }) {
+  const atsJd = jobMeta.jdText || "";
+  const atsTitle = jobMeta.jobTitle || jobMeta.title || "";
+  const atsCompany = jobMeta.companyName || jobMeta.company || "";
+  const scoreOpts = { jdText: atsJd, jobTitle: atsTitle, roleTrack, companyName: atsCompany };
+
+  let data = resumeData;
+  let atsEvaluation = evaluateAtsScore(data, scoreOpts);
+  const boosted = boostResumeForAts(data, scoreOpts);
+  if (boosted.changed) {
+    data = lockSourceCertifications(boosted.data, person);
+    atsEvaluation = evaluateAtsScore(data, scoreOpts);
+    await setStatus(`ATS cleanup → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
+  }
+  const atsFirstScore = Number(atsEvaluation?.score);
+  let atsRetried = false;
+  const lockedSnapshot = data;
+
+  const needsRewrite = () =>
+    shouldRetryAtsScore(atsEvaluation?.score) || recentRolesDepthGaps(data).length > 0;
+
+  for (let attempt = 1; attempt <= ATS_RAISE_ATTEMPTS && needsRewrite(); attempt += 1) {
+    if (batchControl.skipCurrent || batchControl.stop) break;
+    if (typeof rewrite !== "function") break;
+    atsRetried = true;
+    const gaps = recentRolesDepthGaps(data);
+    await setStatus(
+      `Row ${rowLabel}${jobMeta.companyName}: ATS ${atsEvaluation.score}/100 — project-bank retry ${attempt}/${ATS_RAISE_ATTEMPTS}…`
+    );
+    try {
+      const retryRaw = await rewrite(
+        buildAtsScoreRetryPrompt(data, atsEvaluation, { ...scoreOpts, depthGaps: gaps })
+      );
+      let improved = restoreLockedResumeFields(
+        lockSourceCertifications(extractResumeJson(retryRaw), person),
+        lockedSnapshot
+      );
+      improved = lockSourceCertifications(improved, person);
+      if (!(isUsableResumeJson(improved) || isMinimallySaveableResume(improved))) continue;
+      const nextEval = evaluateAtsScore(improved, scoreOpts);
+      const beforeBullets = totalExperienceBullets(data);
+      const beforeGaps = gaps.length;
+      const afterGaps = recentRolesDepthGaps(improved).length;
+      const bulletsOk = totalExperienceBullets(improved) >= beforeBullets * 0.8;
+      const scoreUp = nextEval.score > atsEvaluation.score;
+      const depthBetter = afterGaps < beforeGaps && nextEval.score >= atsEvaluation.score;
+      if (bulletsOk && (scoreUp || depthBetter)) {
+        data = improved;
+        atsEvaluation = nextEval;
+        await setStatus(`ATS retry → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
+      } else {
+        await setStatus("ATS retry was not higher — keeping the previous resume.");
+      }
+    } catch (err) {
+      await setStatus(`ATS retry skipped (${err?.message || "failed"}). Keeping resume.`);
+      break;
+    }
+  }
+
+  if (shouldRetryAtsScore(atsEvaluation?.score) && !batchControl.skipCurrent && !batchControl.stop) {
+    const enforced = enforceAtsTerms(data, scoreOpts);
+    if (enforced.changed) {
+      data = lockSourceCertifications(
+        restoreLockedResumeFields(enforced.data, lockedSnapshot),
+        person
+      );
+      atsEvaluation = evaluateAtsScore(data, scoreOpts);
+      await setStatus(`ATS enforce → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
+    }
+  }
+
+  data = lockSourceCertifications(restoreLockedResumeFields(data, lockedSnapshot), person);
+  return { resumeData: data, atsEvaluation, atsFirstScore, atsRetried };
+}
+
 /**
  * Same pipeline as runAutoJob, but resume JSON and the cover letter come from
  * Codex (logged-in ChatGPT account) or the OpenAI / Anthropic API. No composer tab.
@@ -10239,76 +10323,22 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
     }
   }
 
-  const atsJd = jobMeta.jdText || "";
-  const atsTitle = jobMeta.jobTitle || jobMeta.title || "";
-  const atsCompany = jobMeta.companyName || jobMeta.company || "";
-  let atsEvaluation = evaluateAtsScore(resumeData, {
-    jdText: atsJd,
-    jobTitle: atsTitle,
+  const raised = await raiseResumeAts({
+    resumeData,
+    person,
+    jobMeta,
     roleTrack,
-    companyName: atsCompany
+    rowLabel,
+    rewrite: async (prompt) => completeJson({ apiKey, model, prompt })
   });
-  {
-    const boosted = boostResumeForAts(resumeData, {
-      jdText: atsJd,
-      jobTitle: atsTitle,
-      roleTrack,
-      companyName: atsCompany
-    });
-    if (boosted.changed) {
-      resumeData = lockSourceCertifications(boosted.data, person);
-      atsEvaluation = boosted.evaluation;
-      await setStatus(`ATS cleanup → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
-    }
-  }
-  if (
-    shouldRetryAtsScore(atsEvaluation?.score) &&
-    !batchControl.skipCurrent &&
-    !batchControl.stop
-  ) {
-    await setStatus(
-      `Row ${rowLabel}${jobMeta.companyName}: ATS ${atsEvaluation.score}/100 — one ${label} project-bank retry…`
-    );
-    try {
-      const retryRaw = await completeJson({
-        apiKey,
-        model,
-        prompt: buildAtsScoreRetryPrompt(resumeData, atsEvaluation, {
-          jdText: atsJd,
-          jobTitle: atsTitle,
-          roleTrack,
-          companyName: atsCompany
-        })
-      });
-      const improved = lockSourceCertifications(extractResumeJson(retryRaw), person);
-      if (isUsableResumeJson(improved) || isMinimallySaveableResume(improved)) {
-        const nextEval = evaluateAtsScore(improved, {
-          jdText: atsJd,
-          jobTitle: atsTitle,
-          roleTrack,
-          companyName: atsCompany
-        });
-        const beforeBullets = totalExperienceBullets(resumeData);
-        if (
-          nextEval.score > atsEvaluation.score &&
-          totalExperienceBullets(improved) >= beforeBullets * 0.8
-        ) {
-          resumeData = improved;
-          atsEvaluation = nextEval;
-          await setStatus(`ATS retry → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
-        } else {
-          await setStatus("ATS retry was not higher — keeping the first resume.");
-        }
-      }
-    } catch (err) {
-      await setStatus(`ATS retry skipped (${err?.message || "failed"}). Keeping resume.`);
-    }
-  }
-  resumeData = lockSourceCertifications(resumeData, person);
+  resumeData = raised.resumeData;
+  const atsEvaluation = raised.atsEvaluation;
   if (jobMeta.csvRow != null) {
     const atsPatch = {
       atsScore: atsEvaluation.score,
       atsGrade: atsEvaluation.grade,
+      atsFirstScore: raised.atsFirstScore,
+      atsRetried: raised.atsRetried,
       atsEvaluation
     };
     if (draftOnly) atsPatch.status = "draft";
@@ -10809,91 +10839,31 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
     }
   }
 
-  // Local ATS cleanup (strip keyword-dump rows / light headline), then project-bank AI retries.
-  const atsJd = jobMeta.jdText || "";
-  const atsTitle = jobMeta.jobTitle || jobMeta.title || "";
-  // The employer's own name is never a matchable keyword — hand it to the
-  // extractor so it can be stripped from the JD before terms are ranked.
-  const atsCompany = jobMeta.companyName || jobMeta.company || "";
-  let atsEvaluation = evaluateAtsScore(resumeData, {
-    jdText: atsJd,
-    jobTitle: atsTitle,
+  // Local ATS cleanup, up to two project-bank rewrites, then term enforce under 90.
+  const raised = await raiseResumeAts({
+    resumeData,
+    person,
+    jobMeta,
     roleTrack,
-    companyName: atsCompany
+    rowLabel,
+    rewrite:
+      tab && typeof tab.id === "number"
+        ? async (prompt) =>
+            automateChatGpt(tab.id, prompt, {
+              newChat: false,
+              expectResumeJson: true,
+              statusLabel: `Same chat · ATS retry (${jobMeta.companyName || "job"})…`
+            })
+        : null
   });
-  {
-    const boosted = boostResumeForAts(resumeData, {
-      jdText: atsJd,
-      jobTitle: atsTitle,
-      roleTrack,
-      companyName: atsCompany
-    });
-    if (boosted.changed) {
-      resumeData = lockSourceCertifications(boosted.data, person);
-      atsEvaluation = boosted.evaluation;
-      await setStatus(`ATS cleanup → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
-    }
-  }
-  // First-pass score + retry flag, so the retry rate can be measured (2026-11-29).
-  const atsFirstScore = Number(atsEvaluation?.score);
-  let atsRetried = false;
-  if (
-    shouldRetryAtsScore(atsEvaluation?.score) &&
-    !batchControl.skipCurrent &&
-    !batchControl.stop &&
-    tab &&
-    typeof tab.id === "number"
-  ) {
-    atsRetried = true;
-    await setStatus(
-      `Row ${rowLabel}${jobMeta.companyName}: ATS ${atsEvaluation.score}/100 — one project-bank retry…`
-    );
-    try {
-      const retryRaw = await automateChatGpt(
-        tab.id,
-        buildAtsScoreRetryPrompt(resumeData, atsEvaluation, {
-          jdText: atsJd,
-          jobTitle: atsTitle,
-          roleTrack,
-          companyName: atsCompany
-        }),
-        {
-          newChat: false,
-          expectResumeJson: true,
-          statusLabel: `Same chat · ATS retry (${jobMeta.companyName || "job"})…`
-        }
-      );
-      const improved = lockSourceCertifications(extractResumeJson(retryRaw), person);
-      if (isUsableResumeJson(improved) || isMinimallySaveableResume(improved)) {
-        const nextEval = evaluateAtsScore(improved, {
-          jdText: atsJd,
-          jobTitle: atsTitle,
-          roleTrack,
-          companyName: atsCompany
-        });
-        const beforeBullets = totalExperienceBullets(resumeData);
-        if (
-          nextEval.score > atsEvaluation.score &&
-          totalExperienceBullets(improved) >= beforeBullets * 0.8
-        ) {
-          resumeData = improved;
-          atsEvaluation = nextEval;
-          await setStatus(`ATS retry → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
-        } else {
-          await setStatus("ATS retry was not higher — keeping the first resume.");
-        }
-      }
-    } catch (err) {
-      await setStatus(`ATS retry skipped (${err?.message || "failed"}). Keeping resume.`);
-    }
-  }
-  resumeData = lockSourceCertifications(resumeData, person);
+  resumeData = raised.resumeData;
+  const atsEvaluation = raised.atsEvaluation;
   if (jobMeta.csvRow != null) {
     const atsPatch = {
       atsScore: atsEvaluation.score,
       atsGrade: atsEvaluation.grade,
-      atsFirstScore,
-      atsRetried,
+      atsFirstScore: raised.atsFirstScore,
+      atsRetried: raised.atsRetried,
       atsEvaluation
     };
     if (draftOnly) atsPatch.status = "draft";
