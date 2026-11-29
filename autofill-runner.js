@@ -67,6 +67,7 @@ import {
   landedOnOtherJobListing,
   simplyHiredHopState
 } from "./job-board-apply.js";
+import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "./indeed-resume.js";
 import {
   generateHumanizedApplicationAnswers,
   generateConstrainedChoiceAnswers,
@@ -3465,6 +3466,125 @@ export async function startMultiStepApplyOnTab(
     };
   }
 
+  // Hosted Indeed (SmartApply): the row's resume must be the one attached before Submit.
+  let indeedResumeSwapped = false;
+  let indeedResumeSwapAttempted = false;
+  let rowResumeDoc;
+
+  async function loadRowResumeDoc() {
+    if (rowResumeDoc !== undefined) return rowResumeDoc;
+    const docs = await resolveUploadDocs({
+      csvRow: applyHint?.csvRow,
+      jobDir: applyHint?.jobDir,
+      jdLink: applyHint?.jdLink || expectedJobUrl
+    }).catch(() => null);
+    rowResumeDoc = docs?.resume?.base64 && docs.resume.fileName ? docs.resume : null;
+    return rowResumeDoc;
+  }
+
+  async function readSmartApplyResumeNames(tabIdToRead) {
+    const frames = await sendMessageToAllFrames(tabIdToRead, { type: "indeed_resume_step", op: "read" });
+    const names = [];
+    for (const f of frames) for (const n of f?.names || []) if (!names.includes(n)) names.push(n);
+    return names;
+  }
+
+  async function sendResumeStepToFrames(tabIdToUse, message) {
+    const frames = await sendMessageToAllFrames(tabIdToUse, { type: "indeed_resume_step", ...message });
+    return frames.find((f) => f?.clicked || f?.uploaded) || frames.find((f) => f?.kind) || null;
+  }
+
+  async function waitForTabUrlChange(tabIdToUse, fromUrl, timeoutMs = 15000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await sleep(600);
+      const live = await chrome.tabs.get(tabIdToUse).catch(() => null);
+      const now = live?.url || "";
+      if (now && now !== fromUrl && live?.status !== "loading") {
+        await sleep(1200);
+        return now;
+      }
+    }
+    return (await chrome.tabs.get(tabIdToUse).catch(() => null))?.url || fromUrl;
+  }
+
+  /**
+   * Review → Edit resume → (Resume options → Upload a different file) → set the row's file →
+   * Continue → Review. True only when the row's file was set on the input and the tab is back on
+   * Review.
+   */
+  async function swapSmartApplyResume(tabIdToUse, doc) {
+    let uploaded = false;
+    for (let round = 0; round < 10; round += 1) {
+      const url = (await chrome.tabs.get(tabIdToUse).catch(() => null))?.url || "";
+      if (!isSmartApplyUrl(url)) return false;
+      let kind = smartApplyResumePageKind(url);
+      if (!kind) {
+        const read = await sendResumeStepToFrames(tabIdToUse, { op: "read" });
+        kind = read?.kind || "";
+      }
+      if (kind === "review") {
+        if (uploaded) return true;
+        await setApplyStatus("Apply: Indeed — Edit resume (attach this row's resume)…");
+        const res = await sendResumeStepToFrames(tabIdToUse, { op: "open_edit" });
+        if (!res?.clicked) return false;
+        await waitForTabUrlChange(tabIdToUse, url);
+        continue;
+      }
+      if (kind === "selection") {
+        if (uploaded) {
+          const res = await sendResumeStepToFrames(tabIdToUse, { op: "continue" });
+          if (!res?.clicked) return false;
+          await waitForTabUrlChange(tabIdToUse, url);
+          continue;
+        }
+        await setApplyStatus(`Apply: Indeed — uploading ${doc.fileName}…`);
+        const res = await sendResumeStepToFrames(tabIdToUse, { op: "upload", resume: doc });
+        if (res?.uploaded) {
+          uploaded = true;
+          continue;
+        }
+        if (!res?.clicked) return false;
+        await sleep(1200); // Resume options menu / file chooser opened
+        continue;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  /** "ok" (submit may go on) | "swapped" (re-probe Review) | "fail" (summary set, stop). */
+  async function indeedResumeGate() {
+    const url = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || "";
+    if (!isSmartApplyUrl(url)) return "ok";
+    const doc = await loadRowResumeDoc();
+    const reviewNames = indeedResumeSwapped ? await readSmartApplyResumeNames(currentTabId) : [];
+    const decision = indeedResumeGateDecision({
+      url,
+      rowFileName: doc?.fileName || "",
+      hasRowFile: Boolean(doc),
+      swappedThisRun: indeedResumeSwapped,
+      swapAttempted: indeedResumeSwapAttempted,
+      reviewNames
+    });
+    if (decision.verdict === "ok" || decision.verdict === "skip") return "ok";
+    if (decision.verdict === "swap") {
+      indeedResumeSwapAttempted = true;
+      if (await swapSmartApplyResume(currentTabId, doc)) {
+        indeedResumeSwapped = true;
+        summary.uploadResumeName = doc.fileName;
+        return "swapped";
+      }
+      return indeedResumeGate(); // swapAttempted → unconfirmed
+    }
+    summary.status = "needs_review";
+    summary.detail = decision.detail || "SmartApply resume not replaced. Not submitted.";
+    summary.pauseKind = "resume_not_replaced";
+    summary.tabId = currentTabId;
+    await setApplyStatus("Apply: SmartApply resume not replaced — stopped before Submit.");
+    return "fail";
+  }
+
   function syncLiveSiteFromUrl(url) {
     const detected = applySiteFromUrl(url || "");
     if (!detected || detected === liveSite) return;
@@ -4026,6 +4146,9 @@ export async function startMultiStepApplyOnTab(
 
     if (probe.best.action.type === "submit") {
       if (effectiveAutoSubmit) {
+        const resumeGate = await indeedResumeGate();
+        if (resumeGate === "fail") return summary;
+        if (resumeGate === "swapped") continue; // re-probe Review with the row's resume
         const gate = await ensureRequiredFieldsBeforeSubmit(
           currentTabId,
           extras,
@@ -4185,6 +4308,9 @@ export async function startMultiStepApplyOnTab(
 
     if (clickRes?.isSubmit) {
       if (effectiveAutoSubmit) {
+        const resumeGate = await indeedResumeGate();
+        if (resumeGate === "fail") return summary;
+        if (resumeGate === "swapped") continue;
         await setApplyStatus("Apply: submitting...");
         const submitRes = await sendMessageToTab(
           currentTabId,
@@ -4344,6 +4470,12 @@ export async function startMultiStepApplyOnTab(
         if (effectiveAutoSubmit) {
           const lastProbe = await getApplyActionFromTab(currentTabId).catch(() => null);
           if (lastProbe?.best?.action?.type === "submit") {
+            const resumeGate = await indeedResumeGate();
+            if (resumeGate === "fail") return summary;
+            if (resumeGate === "swapped") {
+              noAdvance = 0;
+              continue;
+            }
             const gate = await ensureRequiredFieldsBeforeSubmit(
               currentTabId,
               extras,
