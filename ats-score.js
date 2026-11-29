@@ -15,6 +15,19 @@ export { topKeywords } from "./ats-keywords.js";
 export const ATS_TARGET_SCORE = 85;
 
 /**
+ * The one project-bank re-prompt runs only below this first score (user decision 2026-11-29):
+ * retries from first scores 55–81 never improved, from 17 and 55 they did.
+ */
+export const ATS_RETRY_BELOW = 60;
+
+/** True when a first-pass ATS score is low enough to spend the one project-bank retry. */
+export function shouldRetryAtsScore(score) {
+  if (score === null || score === undefined || score === "") return false;
+  const n = Number(score);
+  return Number.isFinite(n) && n < ATS_RETRY_BELOW;
+}
+
+/**
  * Skills-table categories that must never appear on a resume PDF.
  * ATS boost used to dump raw JD tokens into a "JD Keywords" row — that is forbidden.
  */

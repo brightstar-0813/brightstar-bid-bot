@@ -209,6 +209,7 @@ import {
 } from "./indeed.js";
 import {
   ATS_TARGET_SCORE,
+  shouldRetryAtsScore,
   evaluateAtsScore,
   boostResumeForAts,
   buildAtsScoreRetryPrompt
@@ -10165,7 +10166,7 @@ async function runAutoJobViaApi(jobMeta, { draftOnly = false } = {}) {
     }
   }
   if (
-    Number(atsEvaluation?.score) < ATS_TARGET_SCORE &&
+    shouldRetryAtsScore(atsEvaluation?.score) &&
     !batchControl.skipCurrent &&
     !batchControl.stop
   ) {
@@ -10713,7 +10714,7 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
   const atsFirstScore = Number(atsEvaluation?.score);
   let atsRetried = false;
   if (
-    Number(atsEvaluation?.score) < ATS_TARGET_SCORE &&
+    shouldRetryAtsScore(atsEvaluation?.score) &&
     !batchControl.skipCurrent &&
     !batchControl.stop &&
     tab &&
