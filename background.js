@@ -244,7 +244,9 @@ import { codexFailureReason, shouldFallbackCodexToChatgpt } from "./codex-fallba
 import {
   dropTrailingSignoff,
   stripWritingBlockFence,
+  coverLetterCompleteness,
   extractCoverLetterText,
+  isCompleteCoverLetter,
   looksLikeCoverLetterBody,
   readNewestAssistantProseInPage,
   readNewestAssistantTurnInPage,
@@ -1123,7 +1125,7 @@ async function askCodexWithChatGptSession(
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: ["chatgpt-sentinel.js"]
+      files: ["chatgpt-sentinel.js", "codex-stream.js"]
     });
     results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -1310,31 +1312,13 @@ async function askCodexWithChatGptSession(
         const reader = response.body?.getReader?.();
         if (!reader) return { ok: false, error: "Codex returned no stream." };
         const decoder = new TextDecoder();
+        const streamApi = globalThis.__brightstarCodexStream;
+        if (typeof streamApi?.createAccumulator !== "function") {
+          return { ok: false, error: "Codex stream reader missing. Reload the extension and try again." };
+        }
+        // Reads every event format (snapshots, bare deltas, batched patches) until the stream ends.
+        const acc = streamApi.createAccumulator();
         let buffer = "";
-        let answer = "";
-        let conversationOut = existingConversation;
-        let parentOut = "";
-        const takeMessage = (json) => {
-          if (!json || typeof json !== "object") return;
-          if (json.conversation_id) conversationOut = String(json.conversation_id);
-          const msg = json.message;
-          const role = msg?.author?.role;
-          if (role === "user" || role === "system") return;
-          if (msg?.id && role === "assistant") parentOut = String(msg.id);
-          const parts = msg?.content?.parts;
-          if (Array.isArray(parts)) {
-            const text = parts
-              .filter((part) => typeof part === "string")
-              .join("\n")
-              .trim();
-            if (text && text.length >= answer.length) answer = text;
-          }
-          if (typeof json.v === "string" && (!json.p || String(json.p).includes("parts"))) {
-            if (json.o === "append") answer += json.v;
-            else if (json.o === "replace" || !answer) answer = json.v;
-          }
-        };
-
         while (true) {
           const step = await reader.read();
           if (step.done) break;
@@ -1344,18 +1328,18 @@ async function askCodexWithChatGptSession(
           for (const line of lines) {
             const trimmed = line.trim();
             if (!trimmed.startsWith("data:")) continue;
-            const data = trimmed.slice(5).trim();
-            if (!data || data === "[DONE]") continue;
-            try {
-              takeMessage(JSON.parse(data));
-            } catch {
-              /* ignore a partial event */
-            }
-          }
-          if (answer && parentOut && conversationOut) {
-            /* keep reading until the stream ends so the final text wins */
+            acc.takeData(trimmed.slice(5));
           }
         }
+        buffer += decoder.decode();
+        for (const line of buffer.split("\n")) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("data:")) acc.takeData(trimmed.slice(5));
+        }
+        const out = acc.result();
+        const answer = String(out.text || "").trim();
+        const conversationOut = out.conversationId || existingConversation;
+        const parentOut = out.messageId;
         if (!answer) {
           await sleep(0);
           return { ok: false, error: "Codex returned an empty answer. Try again." };
@@ -1363,6 +1347,8 @@ async function askCodexWithChatGptSession(
         return {
           ok: true,
           answer,
+          complete: Boolean(out.complete),
+          finishType: String(out.finishType || ""),
           conversationId: conversationOut,
           parentMessageId: parentOut || messageId
         };
@@ -1378,6 +1364,8 @@ async function askCodexWithChatGptSession(
   }
   return {
     answer: String(row.answer || "").trim(),
+    complete: row.complete !== false,
+    finishType: String(row.finishType || ""),
     conversationId: String(row.conversationId || ""),
     parentMessageId: String(row.parentMessageId || ""),
     tabId: tab.id
@@ -1392,24 +1380,65 @@ async function askCodexForFiles(prompt, thread, { timeoutMs, kind = "resume" } =
   const state = thread && typeof thread === "object" ? thread : {};
   const text =
     kind === "cover" ? withCodexCoverInstruction(prompt) : withCodexResumeInstruction(prompt);
-  const asked = await askCodexWithChatGptSession(text, {
-    conversationId: state.conversationId || "",
-    parentMessageId: state.parentMessageId || "",
-    timeoutMs
+  const ask = async ({ fresh = false } = {}) => {
+    const asked = await askCodexWithChatGptSession(text, {
+      conversationId: fresh ? "" : state.conversationId || "",
+      parentMessageId: fresh ? "" : state.parentMessageId || "",
+      timeoutMs
+    });
+    if (typeof asked.tabId === "number") state.tabId = asked.tabId;
+    // A fresh retry thread never replaces the job's resume thread (later Q&A continues it).
+    if (fresh) return asked;
+    if (asked.conversationId) state.conversationId = asked.conversationId;
+    if (asked.parentMessageId) state.parentMessageId = asked.parentMessageId;
+    if (state.conversationId) {
+      await chrome.storage.local
+        .set({
+          last_ai_chat_id: state.conversationId,
+          last_ai_provider: AI_PROVIDERS.CODEX,
+          last_ai_chat_ids: [state.conversationId]
+        })
+        .catch(() => {});
+    }
+    return asked;
+  };
+  if (kind !== "cover") return (await ask()).answer;
+
+  // Cover letter: only a finished letter counts (#92 Marlabs: 84 words, cut mid-sentence).
+  let asked = await ask();
+  let check = coverLetterCompleteness(extractCoverLetterText(asked.answer) || asked.answer);
+  if (check.ok) return asked.answer;
+  await setStatus(
+    `Codex cover letter incomplete (${check.reason}${asked.complete ? "" : ", stream not finished"}) — asking Codex once more…`
+  );
+  asked = await ask({ fresh: true });
+  check = coverLetterCompleteness(extractCoverLetterText(asked.answer) || asked.answer);
+  if (check.ok) return asked.answer;
+  const err = new Error(`Codex cover letter incomplete after a retry (${check.reason}, ${check.words} words)`);
+  err.coverIncomplete = true;
+  throw err;
+}
+
+/**
+ * Codex could not write a finished letter for this row: write it in a fresh ChatGPT chat
+ * (the stored engine stays Codex). Returns the letter text or "".
+ */
+async function writeCoverLetterInChatGptTab(coverPrompt) {
+  const tab = await ensureChatGptSessionTab();
+  if (typeof tab?.id !== "number") return "";
+  await focusTabForInput(tab.id).catch(() => {});
+  await waitOutChatGptRateLimit(tab.id).catch(() => {});
+  const reply = await automateChatGpt(tab.id, coverPrompt, {
+    provider: AI_PROVIDERS.CHATGPT,
+    newChat: true,
+    expectResumeJson: false,
+    rememberGlobalChat: false,
+    statusLabel: "Codex letter incomplete — writing the cover letter in ChatGPT…"
   });
-  if (asked.conversationId) state.conversationId = asked.conversationId;
-  if (asked.parentMessageId) state.parentMessageId = asked.parentMessageId;
-  if (typeof asked.tabId === "number") state.tabId = asked.tabId;
-  if (state.conversationId) {
-    await chrome.storage.local
-      .set({
-        last_ai_chat_id: state.conversationId,
-        last_ai_provider: AI_PROVIDERS.CODEX,
-        last_ai_chat_ids: [state.conversationId]
-      })
-      .catch(() => {});
-  }
-  return asked.answer;
+  const fromReply = extractCoverLetterText(reply);
+  if (fromReply && looksLikeCoverLetterBody(fromReply)) return fromReply;
+  const latest = await readLatestAssistantPlainText(tab.id);
+  return extractCoverLetterText(latest) || String(latest || "").trim();
 }
 
 /** Let later Codex screening questions continue the resume thread for this job. */
@@ -9376,7 +9405,12 @@ async function saveResumeAndCoverLetter(
   output,
   resumeData,
   jobMeta,
-  { runCoverLetter = true, fetchCoverLetter = null, preserveCertifications = false } = {}
+  {
+    runCoverLetter = true,
+    fetchCoverLetter = null,
+    fallbackCoverLetter = null,
+    preserveCertifications = false
+  } = {}
 ) {
   const keepCerts = preserveCertifications || jobMeta?.preserveCertifications === true;
   resumeData = await finalizeResumeData(resumeData, {
@@ -9491,6 +9525,8 @@ async function saveResumeAndCoverLetter(
         if (looksLikeCoverLetterBody(reply)) return String(reply || "").trim();
         return String(reply || "").trim();
       };
+      const finishedLetter = (t) => looksLikeCoverLetterBody(t) && isCompleteCoverLetter(t);
+      let codexIncomplete = false;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         const prompt =
           attempt === 1
@@ -9501,19 +9537,46 @@ async function saveResumeAndCoverLetter(
         try {
           const reply = await fetchCoverLetter(prompt);
           coverOutput = pickCover(reply);
-          if (looksLikeCoverLetterBody(coverOutput)) break;
-          await setStatus("Cover letter looked wrong (JSON/stale reply). Retrying…");
+          if (finishedLetter(coverOutput)) break;
+          await setStatus(
+            looksLikeCoverLetterBody(coverOutput)
+              ? `Cover letter incomplete (${coverLetterCompleteness(coverOutput).reason}). Retrying…`
+              : "Cover letter looked wrong (JSON/stale reply). Retrying…"
+          );
         } catch (attemptErr) {
           // Skip/Stop must end the row, not count as a failed letter attempt.
-          if (attempt === 3 || /__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
+          if (/__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
+          // Codex already retried a cut-off letter: go to the ChatGPT fallback below.
+          if (attemptErr?.coverIncomplete && typeof fallbackCoverLetter === "function") {
+            codexIncomplete = true;
+            break;
+          }
+          if (attempt === 3) throw attemptErr;
           await setStatus(
             `Cover letter attempt ${attempt} failed (${String(attemptErr?.message || attemptErr)}). Retrying…`
           );
         }
       }
-      if (!looksLikeCoverLetterBody(coverOutput)) {
+      if (!finishedLetter(coverOutput) && typeof fallbackCoverLetter === "function") {
+        if (batchControl.skipCurrent || batchControl.stop) throw new Error("__SKIP__");
+        await setStatus(
+          `${codexIncomplete ? "Codex letter cut off" : "Codex letter unusable"} — writing this row's cover letter in ChatGPT…`
+        );
+        try {
+          const fallback = await fallbackCoverLetter(coverPrompt);
+          if (finishedLetter(fallback)) coverOutput = fallback;
+        } catch (fallbackErr) {
+          if (/__SKIP__/.test(String(fallbackErr?.message || fallbackErr))) throw fallbackErr;
+          await setStatus(`ChatGPT cover letter fallback failed (${String(fallbackErr?.message || fallbackErr)}).`);
+        }
+      }
+      if (!finishedLetter(coverOutput)) {
+        // Never save a cut-off letter: the row stays "cover letter not created" (no auto-apply).
+        const check = coverLetterCompleteness(coverOutput);
         throw new Error(
-          "Cover letter response was unusable (got JSON/resume text or empty). Resume PDF was saved — use Retry on this row for the letter."
+          looksLikeCoverLetterBody(coverOutput) || check.words > 40
+            ? `Cover letter incomplete (${check.reason}, ${check.words} words). Resume PDF was saved — use Retry on this row for the letter.`
+            : "Cover letter response was unusable (got JSON/resume text or empty). Resume PDF was saved — use Retry on this row for the letter."
         );
       }
 
@@ -9590,13 +9653,14 @@ async function saveResumeAndCoverLetter(
         return String(reply || "").trim();
       };
 
+      const finishedLetter = (t) => looksLikeCoverLetterBody(t) && isCompleteCoverLetter(t);
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         if (batchControl.skipCurrent || batchControl.stop) throw new Error("__SKIP__");
         // Phantom "Thinking" after the resume reply blocks the same-chat send.
         await clearStuckChatGptGeneration(tabId, provider).catch(() => false);
         if (attempt > 1) {
           const already = await pickCover("");
-          if (looksLikeCoverLetterBody(already)) {
+          if (finishedLetter(already)) {
             coverOutput = already;
             await setStatus("Cover letter already on the page — saving it.");
             break;
@@ -9609,7 +9673,7 @@ async function saveResumeAndCoverLetter(
             await nudgeStuckAiComposerSend(tabId, provider);
             await sleep(2500);
             const afterNudge = await pickCover("");
-            if (looksLikeCoverLetterBody(afterNudge)) {
+            if (finishedLetter(afterNudge)) {
               coverOutput = afterNudge;
               await setStatus("Cover letter arrived after Send nudge — saving it.");
               break;
@@ -9633,8 +9697,20 @@ async function saveResumeAndCoverLetter(
                 : `Retrying cover letter (attempt ${attempt}/3)…`
           });
           coverOutput = await pickCover(reply);
-          if (looksLikeCoverLetterBody(coverOutput)) break;
-          await setStatus("Cover letter looked wrong (JSON/stale reply). Retrying…");
+          if (finishedLetter(coverOutput)) break;
+          // Still streaming / harvested early: re-read the page before sending another prompt.
+          for (let wait = 0; wait < 20 && !finishedLetter(coverOutput); wait += 1) {
+            if (batchControl.skipCurrent || batchControl.stop) throw new Error("__SKIP__");
+            await sleep(3000);
+            const reread = await pickCover("");
+            if (reread && reread.length >= coverOutput.length) coverOutput = reread;
+          }
+          if (finishedLetter(coverOutput)) break;
+          await setStatus(
+            looksLikeCoverLetterBody(coverOutput) || coverLetterCompleteness(coverOutput).words > 40
+              ? `Cover letter incomplete (${coverLetterCompleteness(coverOutput).reason}). Retrying…`
+              : "Cover letter looked wrong (JSON/stale reply). Retrying…"
+          );
           await sleep(1000);
         } catch (attemptErr) {
           // Skip/Stop must end the row, not count as a failed letter attempt.
@@ -9645,8 +9721,9 @@ async function saveResumeAndCoverLetter(
           await sleep(1000);
         }
       }
-      if (!looksLikeCoverLetterBody(coverOutput)) {
+      if (!finishedLetter(coverOutput)) {
         // Soft-fail: resume files already saved; do not mark the whole row as failed.
+        // A cut-off letter is never saved (11-23 / 11-26 / 11-29 PDFs ended mid-sentence).
         throw new Error(
           "Cover letter response was unusable (got JSON/resume text or empty). Resume PDF was saved — use Retry on this row for the letter."
         );
@@ -10543,7 +10620,9 @@ async function runAutoJobViaApi(
     enrichedMeta,
     {
       runCoverLetter: !isManualOneOffJob(enrichedMeta),
-      fetchCoverLetter: (coverPrompt) => completeCover({ apiKey, model, prompt: coverPrompt })
+      fetchCoverLetter: (coverPrompt) => completeCover({ apiKey, model, prompt: coverPrompt }),
+      // Codex: a letter still cut off after its retry is written in the ChatGPT tab (this row only).
+      fallbackCoverLetter: backend?.session ? (coverPrompt) => writeCoverLetterInChatGptTab(coverPrompt) : null
     }
   );
 

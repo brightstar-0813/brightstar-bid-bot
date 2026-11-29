@@ -102,9 +102,77 @@ export function looksLikeCoverLetterBody(text) {
   // that has not reached that line yet, is not ready to download.
   // Bare "consideration" also matches privacy text ("consideration of future job opportunities").
   const tail = s.slice(-600);
-  return /thank you|for your consideration|welcome the (?:opportunity|chance)|i would welcome|happy to discuss/i.test(
-    tail
+  if (
+    !/thank you|for your consideration|welcome the (?:opportunity|chance)|i would welcome|happy to discuss/i.test(
+      tail
+    )
+  ) {
+    return false;
+  }
+  // A closing phrase earlier in the text is not enough: a reply cut off mid-sentence
+  // ("…automated business processes") is still streaming or was truncated (#92 Marlabs).
+  return !coverLetterEndsMidSentence(s);
+}
+
+/** Lines after the body that are not prose: sign-off, name, contact, suggestion chips. */
+function isLetterTailLine(line) {
+  const l = String(line || "").trim();
+  if (!l) return true;
+  if (SIGNOFF_RE.test(l)) return true;
+  if (/^[:]{3}\s*$/.test(l)) return true;
+  if (/@|https?:\/\/|linkedin\.com|\(\d{3}\)\s*\d{3}|\b\d{3}[-.\s]\d{3}[-.\s]\d{4}\b/i.test(l)) return true;
+  // Name / title lines and short chips ("Make it shorter") have fewer than 6 words.
+  return l.split(/\s+/).filter(Boolean).length < 6;
+}
+
+/**
+ * The last prose line of the letter (sign-off, name, contact and chips skipped)
+ * does not end a sentence: the reply was cut off.
+ */
+export function coverLetterEndsMidSentence(text) {
+  const s = stripWritingBlockFence(stripChatGptChrome(text));
+  const lines = s
+    .split(/\n+/)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  let i = lines.length - 1;
+  while (i >= 0 && isLetterTailLine(lines[i])) i -= 1;
+  if (i < 0) return true;
+  let last = lines[i];
+  // "… consideration. Sincerely, Avash Chapagain" joined on one line.
+  last = last.replace(/\s+(sincerely|best regards|kind regards|warm regards|regards|respectfully|yours truly)\b[,.!]?.{0,80}$/i, "");
+  last = last.replace(/[*_~`]+$/g, "").trim();
+  if (/[.!?…]["'”’)\]]*$/.test(last)) return false;
+  // A bare closing without the final period is still finished.
+  if (/\b(thank you|consideration|regards)$/i.test(last)) return false;
+  return true;
+}
+
+/** Shortest body (words, sign-off excluded) a finished letter has; built letters run 210–350. */
+export const MIN_COVER_LETTER_WORDS = 150;
+
+/**
+ * Finished-letter check used before a cover letter PDF is written:
+ * long enough and ending on a complete sentence.
+ * @returns {{ ok: boolean, words: number, endsMidSentence: boolean, reason: string }}
+ */
+export function coverLetterCompleteness(text, { minWords = MIN_COVER_LETTER_WORDS } = {}) {
+  const s = stripWritingBlockFence(stripChatGptChrome(text));
+  const paragraphs = dropTrailingSignoff(
+    s.split(/\n\s*\n+|\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean)
   );
+  const body = paragraphs.join(" ");
+  const words = body ? body.split(/\s+/).filter(Boolean).length : 0;
+  const endsMidSentence = coverLetterEndsMidSentence(s);
+  let reason = "";
+  if (!words) reason = "empty";
+  else if (endsMidSentence) reason = "ends mid-sentence";
+  else if (words < minWords) reason = `only ${words} words`;
+  return { ok: !reason, words, endsMidSentence, reason };
+}
+
+export function isCompleteCoverLetter(text, opts) {
+  return coverLetterCompleteness(text, opts).ok;
 }
 
 function findBalancedObjectEnd(input, start) {
