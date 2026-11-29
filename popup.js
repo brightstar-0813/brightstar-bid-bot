@@ -476,6 +476,9 @@ let batchRunModeStored = "";
 let batchApplyAllSourcesLegacy = false;
 const openaiQaToggleEl = document.getElementById("openaiQaToggle");
 const deleteAiChatToggleEl = document.getElementById("deleteAiChatToggle");
+/** Opt-in pre-check: skip rows at employers that already have an Applied row (any title). */
+const SKIP_SAME_COMPANY_KEY = "skip_same_company_any_title";
+const skipSameCompanyToggleEl = document.getElementById("skipSameCompanyToggle");
 const cleanLeftoverAiChatsBtn = document.getElementById("cleanLeftoverAiChatsBtn");
 const autofillEnabledToggleEl = document.getElementById("autofillEnabledToggle");
 const qaOpenEditorBtn = document.getElementById("qaOpenEditorBtn");
@@ -1229,7 +1232,8 @@ async function loadSettings() {
     AUTOFILL_ENABLED_KEY,
     OPENAI_QA_ASSIST_KEY,
     DELETE_AI_CHAT_HISTORY_KEY,
-    CUSTOM_QA_ENGINE_KEY
+    CUSTOM_QA_ENGINE_KEY,
+    SKIP_SAME_COMPANY_KEY
   ]);
 
   await refreshProfiles(data.active_person_id || data.selected_profile_id || DEFAULT_PROFILE_ID);
@@ -1342,6 +1346,7 @@ async function loadSettings() {
   renderBatchMode();
   if (openaiQaToggleEl) openaiQaToggleEl.checked = data[OPENAI_QA_ASSIST_KEY] !== false;
   if (deleteAiChatToggleEl) deleteAiChatToggleEl.checked = data[DELETE_AI_CHAT_HISTORY_KEY] !== false;
+  if (skipSameCompanyToggleEl) skipSameCompanyToggleEl.checked = data[SKIP_SAME_COMPANY_KEY] === true;
   syncAutofillUi(data[AUTOFILL_ENABLED_KEY] !== false);
   await refreshQaBank().catch(() => {});
   await hydrateJobDirsInUi().catch(() => {});
@@ -4770,6 +4775,15 @@ openaiQaToggleEl?.addEventListener("change", () => {
       : "OpenAI Custom Q&A off."
   );
 });
+skipSameCompanyToggleEl?.addEventListener("change", () => {
+  const on = Boolean(skipSameCompanyToggleEl.checked);
+  chrome.storage.local.set({ [SKIP_SAME_COMPANY_KEY]: on }).catch(() => {});
+  setStatus(
+    on
+      ? "Skip other titles at companies already applied to: on."
+      : "Skip other titles at companies already applied to: off."
+  );
+});
 deleteAiChatToggleEl?.addEventListener("change", () => {
   const on = Boolean(deleteAiChatToggleEl.checked);
   chrome.storage.local.set({ [DELETE_AI_CHAT_HISTORY_KEY]: on }).catch(() => {});
@@ -5181,6 +5195,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[OPENAI_QA_ASSIST_KEY] && openaiQaToggleEl && changes[OPENAI_QA_ASSIST_KEY].newValue !== undefined) {
     openaiQaToggleEl.checked = changes[OPENAI_QA_ASSIST_KEY].newValue !== false;
     syncAutofillUi();
+  }
+  if (changes[SKIP_SAME_COMPANY_KEY] && skipSameCompanyToggleEl) {
+    skipSameCompanyToggleEl.checked = changes[SKIP_SAME_COMPANY_KEY].newValue === true;
   }
   if (
     changes[DELETE_AI_CHAT_HISTORY_KEY] &&

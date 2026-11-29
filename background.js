@@ -22,7 +22,7 @@ import {
 } from "./sheet-sync.js";
 import { notifySlackBatchComplete, notifySlackAlert, notifySlackJobStatus, notifySlackDuplicates, slackKindAllowed } from "./slack.js";
 import { shouldExcludeFromAiAndBank } from "./autofill-junk.js";
-import { findCoveringJob } from "./job-dedupe.js";
+import { findCoveringJob, findAppliedSameCompany } from "./job-dedupe.js";
 import { canFetchJdFromLink, cleanJobPageText, isUsableJdText } from "./jd-from-page.js";
 import {
   buildCoverLetterPrompt,
@@ -2495,6 +2495,36 @@ async function isPrecheckEnabled() {
   return data[PRECHECK_ENABLED_KEY] !== false;
 }
 
+/**
+ * Opt-in (2026-11-29, popup "Skip other titles at companies already applied to"): a row at an
+ * employer that already has an Applied row (any title) is skipped like a pre-check skip
+ * (precheck record + precheck_log, undo with precheck_restore). Placeholder employers
+ * ("Company", "Confidential", …) never match. Default off.
+ */
+const SKIP_SAME_COMPANY_KEY = "skip_same_company_any_title";
+
+async function isSkipSameCompanyEnabled() {
+  try {
+    const data = await chrome.storage.local.get([SKIP_SAME_COMPANY_KEY]);
+    return data[SKIP_SAME_COMPANY_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Same-company verdict (pre-check shape) against `queue`; never for restored / forced rows. */
+function sameCompanyVerdictForJob(job, queue, person) {
+  if (!job || job.applied || job.forceRebuild || job.precheckOverride) {
+    return { skip: false, code: "", reason: "" };
+  }
+  const hit = findAppliedSameCompany(job, queue, {
+    excludeCsvRow: job.csvRow,
+    belongs: (j) => !isJobMarkedInactive(j) && (person ? jobBelongsToPerson(j, person) : true)
+  });
+  if (!hit) return { skip: false, code: "", reason: "" };
+  return { skip: true, code: "same_company_applied", reason: hit.reason };
+}
+
 /** Candidate facts the rules need: home state + relocation answer (blank = not permitted). */
 function precheckCandidateContext(person) {
   if (!person) return { candidateState: "", willingToRelocate: null };
@@ -2553,10 +2583,12 @@ async function markJobSkippedByPrecheck(job, verdict, person = null) {
  * dryRun: report only, change nothing.
  * @returns {{ ok: true, checked: number, skipped: Array<object>, byCode: object, groups: object }}
  */
-async function precheckPendingQueue({ dryRun = false } = {}) {
+async function precheckPendingQueue({ dryRun = false, rules, sameCompany } = {}) {
   const person = await getActivePerson().catch(() => null);
   const ctx = precheckCandidateContext(person);
   const queue = await getQueue();
+  const runRules = rules ?? (await isPrecheckEnabled());
+  const runSameCompany = sameCompany ?? (await isSkipSameCompanyEnabled());
   const isOpen = (j) =>
     j &&
     !isJobMarkedInactive(j) &&
@@ -2569,7 +2601,8 @@ async function precheckPendingQueue({ dryRun = false } = {}) {
   for (const j of queue) {
     if (!isOpen(j)) continue;
     checked += 1;
-    const verdict = precheckVerdictForJob(j, ctx);
+    let verdict = runRules ? precheckVerdictForJob(j, ctx) : { skip: false };
+    if (!verdict.skip && runSameCompany) verdict = sameCompanyVerdictForJob(j, queue, person);
     if (!verdict.skip) continue;
     byCode[verdict.code] = (byCode[verdict.code] || 0) + 1;
     skipped.push({
@@ -2658,7 +2691,8 @@ function formatPrecheckSummary(result = {}) {
     closed: "closed",
     non_us: "non-US",
     state_residency: "state residency",
-    relocation_required: "relocation"
+    relocation_required: "relocation",
+    same_company_applied: "company already applied"
   };
   const parts = Object.entries(result.byCode || {}).map(
     ([code, count]) => `${count} ${labels[code] || code}`
@@ -2698,6 +2732,30 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
     const detail = prior?.error || jobMeta.error || "inactive job";
     await setStatus(`Row ${jobMeta.csvRow}: inactive job — skipping apply.`);
     return { status: "unavailable", detail, tabId: null, needsPause: false };
+  }
+
+  if (!skipDuplicateCheck && (await isSkipSameCompanyEnabled())) {
+    // Built earlier, but another row at this employer was Applied since: skip it at its turn.
+    const person = await getActivePerson().catch(() => null);
+    const rowForCheck = {
+      ...(prior || {}),
+      csvRow: jobMeta.csvRow,
+      company: jobMeta.companyName || jobMeta.company || prior?.company || "",
+      title: jobMeta.jobTitle || jobMeta.title || prior?.title || "",
+      jdLink: jdLink || prior?.jdLink || ""
+    };
+    const verdict = sameCompanyVerdictForJob(rowForCheck, queueSnap || [], person);
+    if (verdict.skip) {
+      await markJobSkippedByPrecheck(rowForCheck, verdict, person);
+      if (prior?.jobDir || prior?.hasFiles) {
+        await markQueueJobAppliedOnSheet(
+          { ...jobMeta, jdLink: jdLink || jobMeta.jdLink },
+          formatSkipStatus(shortSkipReason(verdict.reason))
+        ).catch(() => null);
+      }
+      await setStatus(`Row ${jobMeta.csvRow}: skipped apply — ${verdict.reason}. Continuing…`);
+      return { status: "skipped", detail: verdict.reason, tabId: null, needsPause: false };
+    }
   }
 
   if (!skipDuplicateCheck) {
@@ -11062,7 +11120,7 @@ async function runBatchLoop(outputDir) {
     }
 
     // Text-only eligibility rules over the whole open queue, before any AI build.
-    if (await isPrecheckEnabled()) {
+    if ((await isPrecheckEnabled()) || (await isSkipSameCompanyEnabled())) {
       try {
         const pre = await precheckPendingQueue({ dryRun: false });
         await setStatus(formatPrecheckSummary(pre));
@@ -11210,8 +11268,16 @@ async function runBatchLoop(outputDir) {
       }
 
       // Eligibility rules (residency, relocation, non-US, closed) BEFORE ChatGPT.
-      if (await isPrecheckEnabled()) {
-        const verdict = precheckVerdictForJob(next, precheckCandidateContext(activePerson));
+      const precheckRulesOn = await isPrecheckEnabled();
+      const sameCompanyOn = await isSkipSameCompanyEnabled();
+      if (precheckRulesOn || sameCompanyOn) {
+        let verdict = precheckRulesOn
+          ? precheckVerdictForJob(next, precheckCandidateContext(activePerson))
+          : { skip: false };
+        // Fresh queue: another row at this employer may have been Applied since Start.
+        if (!verdict.skip && sameCompanyOn) {
+          verdict = sameCompanyVerdictForJob(next, await getQueue(), activePerson);
+        }
         if (verdict.skip) {
           await markJobSkippedByPrecheck(next, verdict, activePerson);
           await setStatus(
