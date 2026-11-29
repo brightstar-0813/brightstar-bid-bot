@@ -31,6 +31,14 @@ export function normalizeAiProvider(value) {
   return AI_PROVIDERS.CHATGPT;
 }
 
+
+/** Engine used when the user never picked one (user, 2026-11-29: Codex is the default for all profiles). */
+export const DEFAULT_AI_PROVIDER = AI_PROVIDERS.CODEX;
+
+/** The stored `ai_provider` value → engine; unset / blank → DEFAULT_AI_PROVIDER. */
+export function storedAiProvider(value) {
+  return String(value ?? "").trim() ? normalizeAiProvider(value) : DEFAULT_AI_PROVIDER;
+}
 /** True for engines that call an HTTP API with a key in .env (no ChatGPT/Claude browser tab). */
 export function isApiAiProvider(provider) {
   const normalized = normalizeAiProvider(provider);
