@@ -148,3 +148,38 @@ export function findAppliedSameJob(job, queue, { excludeCsvRow, belongs } = {}) 
   }
   return null;
 }
+
+/**
+ * Blank / placeholder employer names that do not identify one company (many queue rows say
+ * "Company" or "Confidential" for unrelated employers). Never used for company-level matching.
+ */
+const PLACEHOLDER_COMPANY_RE =
+  /^(?:company|the company|employer|client|our client|a client|confidential|confidential company|confidential employer|undisclosed|undisclosed company|unknown|unknown company|n a|na|none|null|undefined|not specified|not available|tbd|hiring company|stealth|stealth startup|stealth mode|private|anonymous|various|multiple|[0-9 ]*)$/;
+
+export function isPlaceholderCompany(name) {
+  const c = normalizeCompanyName(name);
+  if (!c || c.length < 2) return true;
+  return PLACEHOLDER_COMPANY_RE.test(c);
+}
+
+/**
+ * Opt-in "Skip other titles at companies already applied to" (`skip_same_company_any_title`):
+ * first Applied row (other than excludeCsvRow) at the same normalized employer as `job`, any
+ * title. Placeholder / blank employers never match.
+ * @returns {{ row: object, reason: string } | null}
+ */
+export function findAppliedSameCompany(job = {}, queue, { excludeCsvRow, belongs } = {}) {
+  const name = job.company ?? job.companyName;
+  if (isPlaceholderCompany(name)) return null;
+  const key = normalizeCompanyName(name);
+  for (const j of Array.isArray(queue) ? queue : []) {
+    if (!j || !j.applied) continue;
+    if (excludeCsvRow != null && Number(j.csvRow) === Number(excludeCsvRow)) continue;
+    if (belongs && !belongs(j)) continue;
+    const other = j.company ?? j.companyName;
+    if (isPlaceholderCompany(other) || normalizeCompanyName(other) !== key) continue;
+    const label = String(other || name).trim();
+    return { row: j, reason: `already applied ${label} (row ${j.csvRow}, other title)` };
+  }
+  return null;
+}
