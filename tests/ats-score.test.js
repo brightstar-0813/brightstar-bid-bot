@@ -6,8 +6,10 @@ import {
   boostResumeForAts,
   buildAtsScoreRetryPrompt,
   selectProjectBankExcerpts,
-  describeAtsGaps
+  describeAtsGaps,
+  buildMustProveBlock
 } from "../ats-score.js";
+import { extractJdTerms } from "../ats-keywords.js";
 import { stripClearanceFromTitle } from "../resume-json.js";
 import { SF_ENTERPRISE_PROJECT_BANK } from "../prompts/sf-enterprise-projects.js";
 
@@ -458,4 +460,17 @@ test("describeAtsGaps lists missing items and how-to-improve tips", () => {
     strongDetail.tips.every((t) => !/add a "JD Keywords"|keyword-dump row to pad/i.test(t)),
     `unexpected tips: ${strongDetail.tips.join(" | ")}`
   );
+});
+
+test("MUST PROVE block lists every JD term the scorer counts, plus title words and per-role proof", () => {
+  const jdLong = `Senior Salesforce Developer. Build Apex triggers, Lightning Web Components, SOQL, Flow,
+Experience Cloud portals, MuleSoft integrations, CI/CD with Copado, Data Cloud, Agentforce, CPQ,
+Service Cloud case routing, Omni-Channel, Sales Cloud forecasting, Marketing Cloud journeys,
+Tableau CRM dashboards, Shield encryption, sharing rules, governor limits, unit testing, code review.`;
+  const block = buildMustProveBlock(jdLong, "sf", { jobTitle: "Senior Salesforce Developer" });
+  const scored = extractJdTerms(jdLong, { roleTrack: "sf", jobTitle: "Senior Salesforce Developer" });
+  assert.ok(scored.length > 10, "fixture should have more than 10 scored terms");
+  for (const term of scored) assert.ok(block.includes(term), `missing scored term: ${term}`);
+  assert.match(block, /TWO most recent roles names ≥3/);
+  assert.match(block, /Target-title words/);
 });

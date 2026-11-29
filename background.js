@@ -10709,6 +10709,9 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
       await setStatus(`ATS cleanup → ${atsEvaluation.score}/100 (${atsEvaluation.grade}).`);
     }
   }
+  // First-pass score + retry flag, so the retry rate can be measured (2026-11-29).
+  const atsFirstScore = Number(atsEvaluation?.score);
+  let atsRetried = false;
   if (
     Number(atsEvaluation?.score) < ATS_TARGET_SCORE &&
     !batchControl.skipCurrent &&
@@ -10716,6 +10719,7 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
     tab &&
     typeof tab.id === "number"
   ) {
+    atsRetried = true;
     await setStatus(
       `Row ${rowLabel}${jobMeta.companyName}: ATS ${atsEvaluation.score}/100 — one project-bank retry…`
     );
@@ -10763,6 +10767,8 @@ async function runAutoJob(jobMeta, { draftOnly = false } = {}) {
     const atsPatch = {
       atsScore: atsEvaluation.score,
       atsGrade: atsEvaluation.grade,
+      atsFirstScore,
+      atsRetried,
       atsEvaluation
     };
     if (draftOnly) atsPatch.status = "draft";
