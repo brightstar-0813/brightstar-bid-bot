@@ -36,7 +36,7 @@ import {
   isShortGenericAnswer,
   matchSourceRank
 } from "./autofill-classify.js";
-import { formatAutofillSummary } from "./autofill-summary.js";
+import { attachedUploadNames, formatAutofillSummary } from "./autofill-summary.js";
 import { activeRowContextPatch, pickAutofillJobMeta } from "./autofill-job-context.js";
 import { isCoverLetterTextQuestion, pickRowCoverText } from "./cover-letter-source.js";
 import { pickCitizenshipOption, normalizeCitizenshipLabel } from "./autofill-citizenship.js";
@@ -3175,7 +3175,7 @@ export async function startAutofillOnTab(tabId = null, applyHint = {}) {
   if (hasCsvRow(csvRow)) {
     await setApplyStatus(
       docsHaveFile(docs, "resume") || docsHaveFile(docs, "coverLetter")
-        ? `Apply row ${Number(csvRow)}: uploading ${[docs?.resume?.fileName, docs?.coverLetter?.fileName].filter(Boolean).join(" + ")}`
+        ? `Apply row ${Number(csvRow)}: filling — files ready: ${[docs?.resume?.fileName, docs?.coverLetter?.fileName].filter(Boolean).join(" + ")}`
         : `Apply row ${Number(csvRow)}: no matching resume/cover letter found. Generate this row first.`
     );
   }
@@ -3246,6 +3246,7 @@ export async function startAutofillOnTab(tabId = null, applyHint = {}) {
   const controlCount = Number(result.fillableCount || 0) || Math.max(filledTotal, 1);
 
   const llmForSummary = await getAutofillLlmSettings().catch(() => null);
+  const attached = attachedUploadNames(result.uploaded, docs);
   const summaryPayload = {
     ok: Boolean(result.ok) || filledTotal > 0,
     tabId: tab.id,
@@ -3269,14 +3270,31 @@ export async function startAutofillOnTab(tabId = null, applyHint = {}) {
     fillRate:
       controlCount > 0 ? Math.round((Math.min(filledTotal, controlCount) / controlCount) * 100) : 0,
     uploadFolder: docs?.jobDir || docs?.folderName || "",
-    uploadResumeName: docs?.resume?.fileName || "",
-    uploadCoverName: docs?.coverLetter?.fileName || "",
+    // Only files the page actually took (Breezy has one input: never claim the cover letter).
+    uploadResumeName: attached.resumeName,
+    uploadCoverName: attached.coverName,
+    uploadNote: attached.note,
     uploadCsvRow: hasCsvRow(csvRow) ? Number(csvRow) : ""
   };
+  if (hasCsvRow(csvRow) && hasUploadDocs) {
+    await setApplyStatus(
+      attached.files
+        ? `Apply row ${Number(csvRow)}: attached ${attached.files}${attached.note ? ` — ${attached.note}` : ""}`
+        : `Apply row ${Number(csvRow)}: no file attached on this step${attached.note ? ` (${attached.note})` : ""}`
+    ).catch(() => {});
+  }
   summaryPayload.statusText = formatAutofillSummary(summaryPayload);
   await notifyAutofillToast(tab.id, summaryPayload);
   await scanFieldsOnTab(tab.id).catch(() => {});
   return summaryPayload;
+}
+
+/** Files this run really attached (all steps), plus a note when the cover letter had no field. */
+function attachedFilesText(summary = {}, lastFill = {}) {
+  const files = [summary.uploadResumeName, summary.uploadCoverName].filter(Boolean).join(" + ");
+  const coverMissing = !summary.uploadCoverName && /cover letter/i.test(String(lastFill?.uploadNote || ""));
+  if (!files) return "";
+  return coverMissing ? `${files} (cover letter not attached — no cover-letter upload field)` : files;
 }
 
 /**
@@ -4215,7 +4233,7 @@ export async function startMultiStepApplyOnTab(
 
     if (!probe.best) {
       summary.status = probe.anyForm ? "ready_for_review" : "needs_review";
-      const files = [fillRes?.uploadResumeName, fillRes?.uploadCoverName].filter(Boolean).join(" + ");
+      const files = attachedFilesText(summary, fillRes);
       summary.detail = probe.anyForm
         ? (summary.uploaded
             ? `Uploaded ${files || `${summary.uploaded} file(s)`}. No Next/Submit button detected — please review and submit.`
@@ -4350,7 +4368,7 @@ export async function startMultiStepApplyOnTab(
         return summary;
       }
       summary.status = "ready_for_review";
-      const files = [fillRes?.uploadResumeName, fillRes?.uploadCoverName].filter(Boolean).join(" + ");
+      const files = attachedFilesText(summary, fillRes);
       summary.detail = files
         ? `Uploaded ${files}. Reached Submit (${probe.best.action.text || "Submit"}). Stopped so you can review.`
         : `Reached Submit (${probe.best.action.text || "Submit"}). Stopped so you can review.`;
