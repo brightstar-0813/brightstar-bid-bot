@@ -200,3 +200,26 @@ export function landedOnOtherJobListing(expectedUrl, currentUrl) {
   const now = jobListingKey(currentUrl);
   return Boolean(want && now && want.board === now.board && want.id !== now.id);
 }
+
+/**
+ * Where a SimplyHired Quick Apply hop is (row #83, 2026-11-29): "smartapply" = hosted Indeed
+ * Apply (hand over to the Indeed flow), "indeed_login" = a real Indeed login / auth page (stop,
+ * never type credentials), "indeed" (other Indeed page — not the hosted form), "linkedin",
+ * "simplyhired" (still on the board), "other" (employer
+ * site), "" for a non-URL.
+ */
+export function simplyHiredHopState(url) {
+  const u = parseHttpUrl(url);
+  if (!u) return "";
+  const host = u.hostname.toLowerCase();
+  if (/(^|\.)(linkedin\.com|lnkd\.in)$/.test(host)) return "linkedin";
+  if (/^smartapply\.indeed\.com$/.test(host)) return "smartapply";
+  if (/(^|\.)indeed\.com$/.test(host)) {
+    if (/^(secure|login|auth|account)\./.test(host) || /\/(account\/login|auth|login|signin)\b/i.test(u.pathname)) {
+      return "indeed_login";
+    }
+    return "indeed";
+  }
+  if (/(^|\.)simplyhired\.(com|ca|co\.uk|com\.au)$/.test(host)) return "simplyhired";
+  return "other";
+}
