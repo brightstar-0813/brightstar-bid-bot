@@ -1076,6 +1076,16 @@
   function expandValueCandidates(key, value) {
     const raw = String(value ?? "").trim();
     if (!raw) return [];
+    // EEO: a decline-type profile value is no answer at all (ask instead), and the
+    // per-key label lists never offer decline wording to the matcher.
+    if (EEO_FILL_KEYS.has(key)) {
+      if (isEeoDeclineToken(raw)) return [];
+      return expandValueCandidatesRaw(key, raw).filter((c) => !isEeoDeclineText(c));
+    }
+    return expandValueCandidatesRaw(key, raw);
+  }
+
+  function expandValueCandidatesRaw(key, raw) {
     const out = [raw];
     const map = VALUE_LABELS[key];
     if (map && map[raw]) {
@@ -2287,6 +2297,103 @@
     return YES_VALUES.has(v) || NO_VALUES.has(v);
   }
 
+  // @pure-begin eeo-guard (tests/autofill-eeo-guard.test.js runs this block alone)
+  /**
+   * EEO / self-ID answers are the person's real values — never "Decline", "Prefer not to say",
+   * "I don't wish to answer" or a ticked "decline to self-identify" box (control rule 5).
+   * ADP Workforce Now #130 (2026-11-29): Self-ID page with "--Select One--" selects and a
+   * decline CHECKBOX moved on unseen. These helpers decide; the DOM code only collects.
+   */
+  const EEO_FILL_KEYS = new Set([
+    "gender",
+    "hispanicLatino",
+    "raceEthnicity",
+    "veteranStatus",
+    "disabilityStatus"
+  ]);
+
+  function eeoNorm(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  const EEO_DECLINE_RE =
+    /\b(decline|declines|declined|declining|prefer not|rather not|not wish|don t wish|dont wish|do not want|don t want|dont want|choose not|chose not|elect not|opt out|not to (answer|disclose|say|self identify|identify|provide|specify|state)|not disclose|not specified|undisclosed|no answer|wish not)\b/;
+
+  /** Option / checkbox / answer text that declines to give the value. */
+  function isEeoDeclineText(text) {
+    return EEO_DECLINE_RE.test(eeoNorm(text));
+  }
+
+  /** Profile tokens that mean "decline" (old profiles, raceToken "not_specified"). */
+  function isEeoDeclineToken(value) {
+    const v = String(value || "").trim().toLowerCase();
+    if (!v) return false;
+    if (/^(decline|not_specified|prefer_not)$/.test(v)) return true;
+    return isEeoDeclineText(v);
+  }
+
+  const EEO_CONTEXT_RE =
+    /\b(self identif\w*|self id|voluntary|eeo|eeoc|demographic\w*|gender|sex|race|racial|ethnicit\w*|hispanic|latin[oax]|veteran\w*|disabilit\w*|disabled)\b/;
+
+  function isEeoContextText(text) {
+    return EEO_CONTEXT_RE.test(eeoNorm(text));
+  }
+
+  /** The one allowed decline (user rule): sexual orientation / LGBTQ+ questions. */
+  function isDeclineAllowedQuestion(text) {
+    return /\b(sexual orientation|lgbt\w*|queer)\b/.test(eeoNorm(text));
+  }
+
+  /** ADP / OFCCP race options: "Asian (Not Hispanic or Latino)" — the qualifier is not a "No". */
+  function stripEeoQualifier(text) {
+    const raw = String(text || "");
+    const out = raw.replace(/\(\s*not\s+hispanic(\s+or\s+latin[oax])?\s*\)/gi, " ").replace(/\s+/g, " ").trim();
+    return out || raw.trim();
+  }
+
+  /** "--Select One--", "Select...", "Please select", "" — nothing chosen yet. */
+  function isEeoPlaceholderText(text) {
+    const t = eeoNorm(text);
+    if (!t) return true;
+    if (/^(none selected|no selection|nothing selected)$/.test(t)) return true;
+    return /^(please )?(select|choose)( one| an option| an item| a value| option| your [a-z ]+)?$/.test(t);
+  }
+
+  /**
+   * @param {{ fields?: Array<{ key: string, label?: string, required?: boolean, current?: string, profileValue?: string }>,
+   *           checked?: Array<{ label?: string, context?: string }> }} state
+   *   fields = visible EEO controls (by profile key) with their shown value;
+   *   checked = ticked checkboxes / radios whose own label declines.
+   * @returns {string} reason to stop before Next/Submit, or "" when the page is fine.
+   */
+  function eeoSelfIdVerdict({ fields = [], checked = [] } = {}) {
+    for (const box of checked || []) {
+      const label = String(box?.label || "").trim();
+      if (!isEeoDeclineText(label)) continue;
+      if (isDeclineAllowedQuestion(box?.question || "")) continue;
+      if (!isEeoContextText(label) && !isEeoContextText(box?.context || "")) continue;
+      return `Self-ID: "${label.slice(0, 80)}" is ticked — EEO answers must be the person's real values (needs review).`;
+    }
+    for (const f of fields || []) {
+      if (!f || !EEO_FILL_KEYS.has(f.key)) continue;
+      const label = String(f.label || f.key).trim().slice(0, 80);
+      const current = String(f.current || "").trim();
+      if (current && isEeoDeclineText(current)) {
+        return `Self-ID: "${label}" is set to "${current.slice(0, 60)}" — needs the person's real value (needs review).`;
+      }
+      const hasProfile = Boolean(String(f.profileValue || "").trim()) && !isEeoDeclineToken(f.profileValue);
+      if (isEeoPlaceholderText(current) && (f.required || hasProfile)) {
+        return `Self-ID: "${label}" could not be matched to the profile value${hasProfile ? ` (${String(f.profileValue).slice(0, 40)})` : ""} — left unanswered (needs review).`;
+      }
+    }
+    return "";
+  }
+  // @pure-end eeo-guard
+
   /**
    * Match a dropdown option against a desired answer.
    * For yes/no, prefer options that start with Yes/No — never use naive substring
@@ -2352,6 +2459,7 @@
   // @pure-end auth-without-sponsorship
 
   function optionMatches(optionText, desired) {
+    optionText = stripEeoQualifier(optionText);
     const dialStripped = stripDialCode(optionText);
     if (dialStripped && dialStripped !== String(optionText || "").trim()) optionText = dialStripped;
     const opt = normalize(optionText);
@@ -2399,7 +2507,9 @@
     return false;
   }
 
-  function optionMatchesAny(optionText, candidates) {
+  function optionMatchesAny(optionText, candidates, key = null) {
+    // EEO keys never pick a decline-type option, whatever the candidate list says.
+    if (key && EEO_FILL_KEYS.has(key) && isEeoDeclineText(optionText)) return false;
     return candidates.some((c) => optionMatches(optionText, c));
   }
 
@@ -2411,7 +2521,7 @@
     if (value == null || value === "") return false;
     const candidates = key ? expandValueCandidates(key, value) : [String(value)];
     const match = [...select.options].find((o) =>
-      optionMatchesAny(o.textContent || o.value, candidates)
+      optionMatchesAny(o.textContent || o.value, candidates, key)
     );
     if (!match) return false;
     select.value = match.value;
@@ -2681,7 +2791,7 @@
 
     // Prefer already-open menu options.
     let options = collectVisibleOptions(document);
-    let match = options.find((n) => optionMatchesAny(n.textContent, candidates));
+    let match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
     if (match) return clickOptionNode(match);
 
     const input = onWorkday ? openWorkdaySelect(el) : openReactSelect(el);
@@ -2703,7 +2813,7 @@
       }
       return false;
     }
-    match = options.find((n) => optionMatchesAny(n.textContent, candidates));
+    match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
     if (match) {
       const ok = clickOptionNode(match);
       if (reactSelect) clearReactSelectFilter(input);
@@ -2721,7 +2831,7 @@
       if (reactSelect) setReactSelectFilter(input, filterText);
       else setReactFriendlyValue(input, filterText);
       options = await waitForOptions(onWorkday ? 16 : reactSelect ? 10 : 6, onWorkday ? 120 : 100);
-      match = options.find((n) => optionMatchesAny(n.textContent, candidates));
+      match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
       if (match) {
         const ok = clickOptionNode(match);
         if (reactSelect) clearReactSelectFilter(input);
@@ -2738,7 +2848,7 @@
       const focusedOpt = document.querySelector(
         ".select__option--is-focused, [class*='option--is-focused'], [role='option'][aria-selected='true']"
       );
-      if (!focusedOpt || !optionMatchesAny(focusedOpt.textContent, candidates)) {
+      if (!focusedOpt || !optionMatchesAny(focusedOpt.textContent, candidates, key)) {
         if (reactSelect) clearReactSelectFilter(input);
         input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape", code: "Escape" }));
         return false;
@@ -2752,7 +2862,7 @@
       const selected = root?.querySelector?.(
         ".select__single-value, .select__multi-value__label, [class*='select__single-value']"
       );
-      if (selected && optionMatchesAny(selected.textContent, candidates)) {
+      if (selected && optionMatchesAny(selected.textContent, candidates, key)) {
         if (reactSelect) clearReactSelectFilter(input);
         return true;
       }
@@ -2771,10 +2881,25 @@
     const label = labelTextForControl(el);
     const optionSide = normalize(el.value || "") || label;
 
+    // Never tick / pick a "decline to self-identify" style choice (control rule 5). A box the
+    // page ticked earlier is cleared when the profile has the real EEO value for this key.
+    const ownChoiceText = eeoChoiceOwnText(el) || label;
+    if (
+      (el.type === "checkbox" || el.type === "radio") &&
+      isEeoDeclineText(ownChoiceText) &&
+      ((key && EEO_FILL_KEYS.has(key)) || isEeoContextText(ownChoiceText) || isEeoContextText(eeoContextTextForControl(el)))
+    ) {
+      if (el.type === "checkbox" && el.checked && key && EEO_FILL_KEYS.has(key) && candidates.length) {
+        nativeClick(el);
+        return true;
+      }
+      return false;
+    }
+
     if (el.type === "checkbox") {
       const shouldCheck = isYesNoValue(value)
         ? wantYes
-        : optionMatchesAny(optionSide, candidates) || optionMatchesAny(label, candidates);
+        : optionMatchesAny(optionSide, candidates, key) || optionMatchesAny(label, candidates, key);
       if (el.checked !== shouldCheck) nativeClick(el);
       return true;
     }
@@ -2782,9 +2907,9 @@
     if (el.type === "radio") {
       const optionLabel = radioOptionLabel(el) || optionSide;
       const matchesOption =
-        optionMatchesAny(el.value, candidates) ||
-        optionMatchesAny(optionSide, candidates) ||
-        optionMatchesAny(optionLabel, candidates);
+        optionMatchesAny(el.value, candidates, key) ||
+        optionMatchesAny(optionSide, candidates, key) ||
+        optionMatchesAny(optionLabel, candidates, key);
       const yesNoOnGroup =
         isYesNoValue(value) &&
         ((wantYes && /^(yes|y)$/i.test(optionLabel)) ||
@@ -3300,13 +3425,15 @@
     return buttonChoiceText(el) || fallback;
   }
 
-  function clickChipValue(group, value) {
+  function clickChipValue(group, value, key = null) {
     const want = String(value || "").trim();
     if (!want || !group?.buttons?.length) return false;
     const labels = group.buttons.map((b, i) => group.labels?.[i] || chipChoiceText(b));
     const wantNum = parseDollarAmount(want);
     const skipSpecificDate = !/specific date/.test(normalize(want));
-    const usable = (label) => !(skipSpecificDate && /specific date/.test(normalize(label)));
+    const usable = (label) =>
+      !(skipSpecificDate && /specific date/.test(normalize(label))) &&
+      !(key && EEO_FILL_KEYS.has(key) && isEeoDeclineText(label));
     let idx = labels.findIndex((label) => usable(label) && optionMatches(label, want));
     if (idx < 0 && Number.isFinite(wantNum)) {
       idx = labels.findIndex((label) => parseDollarAmount(label) === wantNum);
@@ -3347,7 +3474,7 @@
         }
       }
       if (!value) continue;
-      if (clickChipValue(group, value)) {
+      if (clickChipValue(group, value, key)) {
         filled.push({ key, label: (group.question || value).slice(0, 80) });
       }
     }
@@ -3625,6 +3752,8 @@
 
   async function fillControl(el, value, key = null) {
     if (value == null || String(value).trim() === "") return false;
+    // A "decline" EEO profile value is no answer: leave the field for the self-ID gate / user.
+    if (key && EEO_FILL_KEYS.has(key) && isEeoDeclineToken(value)) return false;
     if (el.disabled || el.readOnly) return false;
     if (isEditorChrome(el) && !isRichTextEditor(el)) return false;
     const tag = el.tagName.toLowerCase();
@@ -4804,6 +4933,128 @@
     return out;
   }
 
+  /** Last applicant info the bot filled with (EEO gate compares the page to it). */
+  let lastEeoApplicantInfo = null;
+
+  /** Label + nearby heading text, for "is this a self-ID control?" checks. */
+  function eeoContextTextForControl(el) {
+    if (!el) return "";
+    const parts = [];
+    try {
+      parts.push(questionLabelForControl(el) || "");
+    } catch {
+      /* ignore */
+    }
+    let node = el.parentElement;
+    for (let i = 0; i < 5 && node && node !== document.body; i += 1) {
+      const aria = node.getAttribute?.("aria-label") || "";
+      if (aria) parts.push(aria);
+      const head = node.querySelector?.(":scope > legend, :scope > h2, :scope > h3, :scope > h4, :scope > label");
+      if (head) parts.push(String(head.textContent || "").slice(0, 160));
+      node = node.parentElement;
+    }
+    return parts.filter(Boolean).join(" ").slice(0, 800);
+  }
+
+  /**
+   * A checkbox / radio's own text. Web-component wrappers (ADP sdf-checkbox) keep the input in a
+   * shadow root and the words on the host (label attribute or slotted text).
+   */
+  function eeoChoiceOwnText(el) {
+    const own =
+      (String(el?.type || "").toLowerCase() === "radio" ? radioOptionLabel(el) : "") ||
+      labelTextForControl(el) ||
+      "";
+    if (own && isEeoDeclineText(own)) return own;
+    const root = el?.getRootNode?.();
+    const host = root && root !== document && root.host ? root.host : null;
+    if (host) {
+      const hostText = cleanLabelText(
+        host.getAttribute?.("label") || host.getAttribute?.("aria-label") || host.textContent || ""
+      );
+      if (hostText) return hostText.slice(0, 200);
+    }
+    return own;
+  }
+
+  /** What an EEO control currently shows (selected option, combobox value, react-select text). */
+  function eeoControlShownText(el) {
+    if (!el) return "";
+    if (el.tagName === "SELECT") {
+      const opt = el.options?.[el.selectedIndex];
+      return opt ? cleanLabelText(opt.textContent || opt.value || "") : "";
+    }
+    const rsRoot = getReactSelectRoot(el);
+    if (rsRoot) {
+      const single = rsRoot.querySelector?.(
+        "[class*='single-value'], [class*='singleValue'], [class*='multi-value__label']"
+      );
+      if (single) return cleanLabelText(single.textContent || "");
+      return cleanLabelText(el.value || "");
+    }
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return cleanLabelText(el.value || "");
+    return cleanLabelText(el.getAttribute?.("aria-valuetext") || el.textContent || "");
+  }
+
+  /**
+   * Self-ID gate before Next / Submit: a ticked decline box, a decline option, or an EEO
+   * control still on "--Select One--" while the profile has a value (or it is required)
+   * → reason string (the run stops for review). "" when fine.
+   */
+  function detectEeoSelfIdIssue() {
+    const info = lastEeoApplicantInfo || {};
+    const fields = [];
+    const checked = [];
+    let nodes = [];
+    try {
+      nodes = queryAllDeep('select, input, [role="combobox"], [aria-haspopup="listbox"]');
+    } catch {
+      nodes = [];
+    }
+    for (const el of nodes) {
+      const type = String(el.type || "").toLowerCase();
+      if (["hidden", "file", "submit", "button", "image", "reset", "password"].includes(type)) continue;
+      if (type === "checkbox" || type === "radio") {
+        if (!el.checked) continue;
+        const own = eeoChoiceOwnText(el);
+        if (!isEeoDeclineText(own)) continue;
+        let question = "";
+        try {
+          question = questionLabelForControl(el) || "";
+        } catch {
+          question = "";
+        }
+        checked.push({ label: own, question, context: eeoContextTextForControl(el) });
+        continue;
+      }
+      if (el.disabled || !isElVisible(el)) continue;
+      if (isEditorChrome(el) || isRichTextEditor(el)) continue;
+      // Choice controls only: a free-text "please specify" box next to Gender is not a pick.
+      if (
+        (el.tagName === "INPUT" || el.tagName === "TEXTAREA") &&
+        !isReactSelectInput(el) &&
+        !looksLikeCombobox(el)
+      ) {
+        continue;
+      }
+      let key = null;
+      try {
+        key = matchApplicantKeyFromControl(el);
+      } catch {
+        key = null;
+      }
+      if (!key || !EEO_FILL_KEYS.has(key)) continue;
+      fields.push({
+        key,
+        label: cleanLabelText(labelTextForControl(el) || questionLabelForControl(el) || key),
+        required: isControlRequired(el),
+        current: eeoControlShownText(el),
+        profileValue: String(info[key] || "")
+      });
+    }
+    return eeoSelfIdVerdict({ fields, checked });
+  }
+
   function isControlRequired(el) {
     if (!el) return false;
     if (el.required || el.getAttribute?.("aria-required") === "true") return true;
@@ -4822,6 +5073,16 @@
       else if (/^(n|no|false|0|disagree)$/i.test(answer)) answer = "No";
       const els = queryAllDeep(`[data-resume-bot-choice-qid="${CSS.escape(id)}"]`);
       if (!els.length) continue;
+      // Bank / AI never decline a self-ID question for the person (control rule 5).
+      if (
+        isEeoDeclineText(answer) &&
+        !isDeclineAllowedQuestion(questionLabelForControl(els[0]) || "") &&
+        (isEeoContextText(answer) ||
+          (Array.isArray(row.options) && row.options.some((o) => isEeoContextText(o))) ||
+          isEeoContextText(eeoContextTextForControl(els[0])))
+      ) {
+        continue;
+      }
 
       // When the inventory listed concrete options, refuse answers that match none.
       const declared = Array.isArray(row.options) ? row.options.filter(Boolean) : [];
@@ -5800,6 +6061,7 @@
     history = {}
   ) {
     suppressLearn();
+    if (applicantInfo && typeof applicantInfo === "object") lastEeoApplicantInfo = applicantInfo;
     const filled = [];
     const wd = isWorkdayPage() ? detectWorkdayWizardState() : null;
     // Only run experience/education fillers on pages that actually have them.
@@ -9050,6 +9312,23 @@
         after: before
       };
     }
+    // Self-ID: never move on with a decline box ticked or an EEO pick left unmatched.
+    if (action.type === "next" || action.type === "review" || action.type === "submit") {
+      const eeoReason = detectEeoSelfIdIssue();
+      if (eeoReason) {
+        return {
+          ok: false,
+          clicked: false,
+          isSubmit: action.type === "submit",
+          submitted: false,
+          eeoBlocked: true,
+          blockedReason: eeoReason,
+          action: describeAction(action),
+          before,
+          after: before
+        };
+      }
+    }
     // Final submit: only click when autoSubmit is explicitly enabled.
     if (action.type === "submit") {
       if (!autoSubmit) {
@@ -9298,6 +9577,16 @@
           ? "Filled the form. No Next/Submit button detected — please review and submit."
           : "No application form or action button found on this page.";
         return summary;
+      }
+
+      if (action.type !== "entry") {
+        const eeoReason = detectEeoSelfIdIssue();
+        if (eeoReason) {
+          summary.status = "needs_review";
+          summary.detail = eeoReason;
+          summary.pauseKind = "eeo_self_id";
+          return summary;
+        }
       }
 
       if (action.type === "submit") {
