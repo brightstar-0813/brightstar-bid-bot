@@ -1516,6 +1516,7 @@ export async function bankScrapedQaFromFields(fields = [], { profileId = "", sit
     "zipCode",
     "country",
     "cityCountryOfResidence",
+    "cityState",
     "resumeUpload",
     "signatureName",
     "signatureDate"

@@ -194,6 +194,9 @@ test("AI / bank decline answers on self-ID questions are dropped", () => {
   assert.equal(isEeoDeclineAnswer("Please select", ["Man/Male", "Woman/Female", "I do not wish to self-identify"], "I do not wish to self-identify"), true);
   assert.equal(isEeoDeclineAnswer("Veteran Status", [], "I am not a protected veteran"), false);
   assert.equal(isEeoDeclineAnswer("Would you like SMS updates?", ["Yes", "No, I decline"], "No, I decline"), false);
+  // Pronouns: no "Prefer not to say" from AI / bank — the field stays empty when unknown.
+  assert.equal(isEeoDeclineAnswer("Pronouns", ["He/him", "She/her", "Prefer not to say"], "Prefer not to say"), true);
+  assert.equal(isEeoDeclineAnswer("What are your pronouns?", [], "Prefer not to say"), true);
   // ADP "Man/Male" options keep the question off AI / bank even without a "Gender" label.
   assert.equal(shouldExcludeFromAiAndBank("Please select", ["Man/Male", "Woman/Female"]), true);
 });
