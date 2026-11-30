@@ -159,6 +159,141 @@ export function detectNonUsListing({ title = "", jdText = "" } = {}) {
   return "";
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Employer-page location check (2026-11-29, rows #82 Everway, #128 Instacart): job boards label
+ * jobs "Remote", but the employer page after the board hop / Jobgether redirect shows the real
+ * location ("Remote- UK", "Canada - Remote (ON, AB, BC, or NS Only)") and the form asks for UK /
+ * Canada work rights. The runner reads the page (location line under the title, header, visible
+ * text incl. frames) before the first fill and stops the row on a clear non-US verdict.
+ * Conservative: any US signal in a location line ("US or Canada", "Remote, US", a state) or a
+ * US work-eligibility sentence on the page keeps the row.
+ * ---------------------------------------------------------------------------------------- */
+
+const LOC_US_RE = buildRe(
+  String.raw`(?:\b(?:united\s+states|america|americas|north\s+america|anywhere|worldwide|global(?:ly)?)\b|(?-i:\bUSA?\b|\bU\.S\.(?:A\.)?)|\b(?:${STATE_NAME_ALT})\b|(?:,|\(|\s[-–|]|^)\s*(?-i:${STATE_ABBR_ALT})\b)`,
+  "i"
+);
+
+const NON_US_PLACE_RE = buildRe(
+  String.raw`\b(?:United\s+Kingdom|(?-i:UK)|U\.K\.|Great\s+Britain|Britain|England|Scotland|Wales|Northern\s+Ireland|Ireland|London|Edinburgh|Glasgow|Birmingham,\s*UK|` +
+    String.raw`Canada|Canadian|Ontario|Quebec|Québec|British\s+Columbia|Alberta|Nova\s+Scotia|Manitoba|Saskatchewan|New\s+Brunswick|Toronto|Vancouver|Montreal|Montréal|Calgary|Ottawa|Edmonton|Winnipeg|` +
+    String.raw`EMEA|Europe|European\s+Union|(?-i:EU)|Germany|Deutschland|Munich|France|Paris,\s*France|Spain|Madrid|Barcelona|Portugal|Netherlands|Amsterdam|Poland|Krak[oó]w|Romania|Bucharest|Italy|Sweden|Stockholm|Denmark|Copenhagen|Finland|Norway|Switzerland|Zurich|Austria|Belgium|Brussels|Czech|Prague|Ukraine|Greece|Hungary|Bulgaria|Serbia|Croatia|Estonia|Lithuania|Latvia|` +
+    String.raw`India|Bangalore|Bengaluru|Hyderabad|Pune|Chennai|Mumbai|New\s+Delhi|Noida|Gurgaon|Gurugram|` +
+    String.raw`LATAM|LatAm|Latin\s+America|South\s+America|Mexico|México|Brazil|Brasil|Argentina|Colombia|Chile|Uruguay|Costa\s+Rica|` +
+    String.raw`Philippines|Manila|Cebu|APAC|Asia|Singapore|Australia|Sydney|Melbourne|New\s+Zealand|Japan|Tokyo|Israel|Tel\s+Aviv|South\s+Africa|Nigeria|Kenya|Egypt|Pakistan|Vietnam|Indonesia|Malaysia|Thailand)\b`,
+  "i"
+);
+
+/** US work-eligibility wording anywhere on the page → keep (mixed US + other-country forms). */
+const US_ELIGIBILITY_RE =
+  /\b(?:authori[sz]ed|eligible|entitled|legally\s+able|permitted|right)\s+to\s+(?:work|be\s+employed)\s+(?:in|for)\s+(?:the\s+)?(?:U\.?S\.?A?\b|United\s+States|America\b)/i;
+
+const NON_US_COUNTRY_ALT =
+  String.raw`UK|U\.K\.|United\s+Kingdom|Great\s+Britain|Britain|England|Ireland|Canada|EU|European\s+Union|the\s+EEA|India|(?:the\s+)?Philippines|Mexico|Brazil|Australia|Germany|Netherlands|Spain|Poland|Portugal`;
+
+const NON_US_TEXT_RES = [
+  new RegExp(String.raw`\bright\s+to\s+work\s+in\s+(?:the\s+)?(?:${NON_US_COUNTRY_ALT})\b`, "i"),
+  new RegExp(
+    String.raw`\b(?:legally\s+)?(?:entitled|eligible|authori[sz]ed|permitted)\s+to\s+work\s+in\s+(?:the\s+)?(?:${NON_US_COUNTRY_ALT})\b`,
+    "i"
+  ),
+  /\bself[-\s]?id(?:entification)?\b[^\n]{0,40}\((?:Canada|UK|United\s+Kingdom)\)/i
+];
+
+const CURRENCY_RE = /\b(GBP|CAD|EUR|INR)\b|[£€₹]/;
+const PAY_WORD_RE = /\b(?:salary|compensation|pay|remuneration|base)\b/i;
+const USD_RE = /\bUSD\b|US\$|U\.S\.\s*dollars?/i;
+
+/** One location line → "us" | "non_us" | "" (neutral, e.g. "Remote", "Hybrid"). */
+export function classifyLocationLine(line = "") {
+  const s = String(line || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  if (LOC_US_RE.test(s)) return "us";
+  if (NON_US_PLACE_RE.test(s)) return "non_us";
+  return "";
+}
+
+function quoteEvidence(s, max = 70) {
+  const t = String(s || "").replace(/\s+/g, " ").trim();
+  return `"${t.length > max ? `${t.slice(0, max - 1)}…` : t}"`;
+}
+
+/**
+ * Evidence text when the employer page is clearly not open to a US-based candidate, else "".
+ * @param {{ locations?: string[], title?: string, text?: string }} page
+ *   locations: short location lines read under the title / in the header (all frames);
+ *   text: the page's visible text (all frames), used for work-rights / currency wording.
+ */
+export function detectNonUsEmployerPage({ locations = [], title = "", text = "" } = {}) {
+  const lines = (Array.isArray(locations) ? locations : [])
+    .map((l) => String(l || "").replace(/\s+/g, " ").trim())
+    .filter((l) => l && l.length <= 160);
+  const verdicts = lines.map((l) => ({ line: l, kind: classifyLocationLine(l) }));
+  if (verdicts.some((v) => v.kind === "us")) return "";
+  const body = `${String(title || "")}\n${String(text || "")}`;
+  if (US_ELIGIBILITY_RE.test(body)) return "";
+  const nonUsLine = verdicts.find((v) => v.kind === "non_us");
+  if (nonUsLine) return `location ${quoteEvidence(nonUsLine.line)}`;
+  for (const re of NON_US_TEXT_RES) {
+    const m = body.match(re);
+    if (m) return quoteEvidence(m[0]);
+  }
+  // Salary / pay in GBP / CAD / EUR / INR — only when the page shows no USD pay at all (US
+  // postings with a second, Canadian pay range keep going).
+  const usdOnPage = USD_RE.test(body) || /\$\s?\d/.test(body);
+  for (const raw of usdOnPage ? [] : body.split(/\n/)) {
+    const line = raw.trim();
+    if (!line || line.length > 200) continue;
+    const cur = line.match(CURRENCY_RE);
+    if (cur && PAY_WORD_RE.test(line) && !USD_RE.test(line)) {
+      return `salary in ${cur[1] || cur[0]} (${quoteEvidence(line, 60)})`;
+    }
+  }
+  const listing = detectNonUsListing({ title, jdText: text });
+  return listing || "";
+}
+
+/**
+ * Job boards / aggregators (their listing pages carry "Remote" badges and similar-job cards
+ * with other locations): the location check runs on the employer page they lead to, not here.
+ */
+const LOCATION_CHECK_SKIP_HOST_RE =
+  /(^|\.)(linkedin\.com|indeed\.com|dice\.com|jobgether\.com|himalayas\.app|jobright\.ai|simplyhired\.[a-z.]+|builtin\.com|skipthedrive\.com|glassdoor\.[a-z.]+|ziprecruiter\.com)$/i;
+
+/** True when the employer-page location check should run on this URL. */
+export function shouldCheckEmployerLocation(url = "") {
+  let host = "";
+  try {
+    host = new URL(String(url || "")).hostname;
+  } catch {
+    return false;
+  }
+  return Boolean(host) && !LOCATION_CHECK_SKIP_HOST_RE.test(host);
+}
+
+/** Merge per-frame `read_job_location` answers into one page record. */
+export function mergeJobLocationFrames(frames = []) {
+  const out = { locations: [], title: "", text: "" };
+  for (const f of Array.isArray(frames) ? frames : []) {
+    if (!f || f.ok === false) continue;
+    for (const l of Array.isArray(f.locations) ? f.locations : []) {
+      const s = String(l || "").trim();
+      if (s && !out.locations.includes(s) && out.locations.length < 16) out.locations.push(s);
+    }
+    if (!out.title && f.title) out.title = String(f.title);
+    if (f.text) out.text = `${out.text}\n${String(f.text)}`.slice(0, 80000);
+  }
+  return out;
+}
+
+/** Skip reason for a non-US employer page ("non-US: location \"Remote- UK\""), else "". */
+export function nonUsEmployerPageReason(page = {}) {
+  const evidence = detectNonUsEmployerPage(page);
+  if (!evidence) return "";
+  return /^non-US\b/i.test(evidence) ? evidence : `non-US: ${evidence}`;
+}
+
+
 const CLOSED_RES = [
   /\bno\s+longer\s+accepting\s+applications\b/i,
   /\bthis\s+(?:job|position|posting|role)\s+(?:is\s+no\s+longer\s+available|has\s+been\s+filled|has\s+expired|is\s+closed)\b/i,
