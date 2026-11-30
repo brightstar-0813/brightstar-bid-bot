@@ -8404,6 +8404,128 @@
     return out;
   }
 
+  // @pure-begin job-location-read (tests/job-location-read.test.js runs this block alone)
+  /**
+   * Employer job page location (2026-11-29, rows #82 Everway "Remote- UK", #128 Instacart
+   * "Canada - Remote"): short location lines under the title / in the header, the title and
+   * the visible text, from this document and its same-origin iframes (Greenhouse embeds on the
+   * employer's careers site). Cross-origin frames answer for themselves. Read-only, no clicks.
+   * The runner classifies it (job-prefilter.js detectNonUsEmployerPage) before the first fill.
+   */
+  const JOB_LOCATION_SELECTORS = [
+    "[data-automation-id='locations']", // Workday
+    ".posting-categories .location", // Lever
+    ".posting-headline .location",
+    ".job__location", // Greenhouse job-boards
+    ".location", // Greenhouse classic #header .location
+    "[class*='location' i]", // Ashby, generic
+    "[data-testid*='location' i]",
+    "[data-qa*='location' i]",
+    "[itemprop='jobLocation']",
+    "[data-ui='job-location']"
+  ];
+  const LOCATION_HEADING_SELECTOR = "h2, h3, h4, h5, dt, strong, b";
+  const LOCATION_SKIP_ANCESTORS =
+    "form, select, option, datalist, label, button, nav, footer, [role='listbox'], [role='option'], [role='combobox']";
+
+  function locationLineText(el) {
+    let t = "";
+    try {
+      t = String(el?.innerText || el?.textContent || "");
+    } catch {
+      t = "";
+    }
+    return t.replace(/\s+/g, " ").replace(/^\s*(?:job\s+)?locations?\s*:?\s*/i, "").trim();
+  }
+
+  function usableLocationEl(el, isOtherJobs) {
+    if (!el) return false;
+    try {
+      if (el.closest?.(LOCATION_SKIP_ANCESTORS)) return false;
+      if (el.querySelector?.("input, select, textarea")) return false;
+      if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) return false;
+      if (typeof isOtherJobs === "function" && isOtherJobs(el)) return false;
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  function readJobLocation(doc, { isOtherJobs = null, depth = 0 } = {}) {
+    const out = { locations: [], title: "", text: "" };
+    if (!doc) return out;
+    const seenEls = new Set();
+    const add = (line) => {
+      const s = String(line || "").trim();
+      if (s.length < 2 || s.length > 160 || out.locations.includes(s)) return;
+      if (out.locations.length < 8) out.locations.push(s);
+    };
+    for (const sel of JOB_LOCATION_SELECTORS) {
+      let els = [];
+      try {
+        els = Array.from(doc.querySelectorAll(sel) || []);
+      } catch {
+        els = [];
+      }
+      for (const el of els.slice(0, 20)) {
+        if (seenEls.has(el)) continue;
+        seenEls.add(el);
+        if (!usableLocationEl(el, isOtherJobs)) continue;
+        add(locationLineText(el));
+      }
+    }
+    // Ashby / generic: a "Location" heading followed by the value.
+    let heads = [];
+    try {
+      heads = Array.from(doc.querySelectorAll(LOCATION_HEADING_SELECTOR) || []);
+    } catch {
+      heads = [];
+    }
+    for (const h of heads.slice(0, 200)) {
+      const ht = String(h?.textContent || "").replace(/\s+/g, " ").trim();
+      if (!/^(?:job\s+)?locations?\s*:?$/i.test(ht)) continue;
+      const next = h.nextElementSibling;
+      if (next && usableLocationEl(next, isOtherJobs)) add(locationLineText(next));
+    }
+    try {
+      const h1 = doc.querySelector?.("h1");
+      out.title = [String(h1?.textContent || "").replace(/\s+/g, " ").trim(), String(doc.title || "").trim()]
+        .filter(Boolean)
+        .join(" | ")
+        .slice(0, 300);
+    } catch {
+      out.title = "";
+    }
+    try {
+      out.text = String(doc.body?.innerText || doc.body?.textContent || "").slice(0, 40000);
+    } catch {
+      out.text = "";
+    }
+    if (depth < 2) {
+      let frames = [];
+      try {
+        frames = Array.from(doc.querySelectorAll("iframe") || []);
+      } catch {
+        frames = [];
+      }
+      for (const f of frames.slice(0, 10)) {
+        let inner = null;
+        try {
+          inner = f.contentDocument; // null / throws when cross-origin
+        } catch {
+          inner = null;
+        }
+        if (!inner || inner === doc) continue;
+        const sub = readJobLocation(inner, { isOtherJobs, depth: depth + 1 });
+        for (const l of sub.locations) add(l);
+        if (sub.text) out.text = `${out.text}\n${sub.text}`.slice(0, 60000);
+        if (!out.title && sub.title) out.title = sub.title;
+      }
+    }
+    return out;
+  }
+  // @pure-end job-location-read
+
   // @pure-begin simplyhired-quick-apply (tests/simplyhired-quick-apply.test.js runs this block alone)
   /**
    * SimplyHired listing → hosted Indeed Apply (row #83, 2026-11-29). "Quick Apply" / "Apply Now"
@@ -13176,6 +13298,14 @@
         sendResponse({ ok: true, anchors: listApplyAnchors() });
       } catch (err) {
         sendResponse({ ok: false, anchors: [], error: String(err?.message || err) });
+      }
+      return false;
+    }
+    if (message?.type === "read_job_location") {
+      try {
+        sendResponse({ ok: true, ...readJobLocation(document, { isOtherJobs: isInOtherJobsSection }) });
+      } catch (err) {
+        sendResponse({ ok: false, locations: [], title: "", text: "", error: String(err?.message || err) });
       }
       return false;
     }
