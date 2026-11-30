@@ -1972,6 +1972,13 @@
         if (key === "needsSponsorship" && /\beligible to work\b/.test(primary) && !/\bsponsorship\b/.test(primary)) {
           continue;
         }
+        // Background / drug: only CONSENT questions (standard answer Yes), never history ones.
+        if (
+          (key === "backgroundCheckConsent" || key === "drugTestConsent") &&
+          !screeningConsentKind(primary || labelNorm)
+        ) {
+          continue;
+        }
         if (key === "relevantExperience" && /\byears?\b/.test(primary)) continue;
         if (key === "yearsExperience" && /\b(describe|summary|tell us|detail)\b/.test(primary)) {
           continue;
@@ -1992,6 +1999,32 @@
     }
     return workdayPolicyAllowsKey(best) ? best : null;
   }
+
+  // @pure-begin screening-consent (same rule as standard-answers.js; tests/standard-answers-screening.test.js)
+  /**
+   * Background-check / drug-screen CONSENT questions ("Are you willing to undergo a background
+   * check, in accordance with local law/regulations?", "Do you consent to a drug screen?").
+   * Standard answer (all profiles): Yes. History questions ("Have you ever failed a drug test?")
+   * are not consent and stay with the profile / Q&A bank / user.
+   * @returns {"" | "background" | "drug"}
+   */
+  function screeningConsentKind(label) {
+    const t = String(label || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return "";
+    const background = /\b(background (check|checks|screening|screen|investigation)|criminal (background|record) check)\b/.test(t);
+    const drug = /\b(drug (test|tests|testing|screen|screening)|substance (test|screening))\b/.test(t);
+    if (!background && !drug) return "";
+    if (/\b(ever|failed|fail|refused|denied|history|convicted|positive)\b/.test(t)) return "";
+    const consent =
+      /\b(willing|consent|consents|agree|agrees|authori[sz]e|authori[sz]ation|submit to|undergo|comply|acknowledge|subject to|permission|are you ok|okay with)\b/.test(t);
+    if (!consent) return "";
+    return background ? "background" : "drug";
+  }
+  // @pure-end screening-consent
 
   /** Workday: never auto-fill consequential/sensitive keys — leave for Q&A / user. */
   function workdayPolicyAllowsKey(key) {

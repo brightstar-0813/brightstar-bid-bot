@@ -58,3 +58,38 @@ export function standardPayAnswer({ label = "", postedPay = "", unit } = {}) {
     want === "hourly" ? `$${amount}/hour` : want === "monthly" ? `$${amount.toLocaleString("en-US")}/month` : `$${amount.toLocaleString("en-US")}/year`;
   return { amount, unit: want, text };
 }
+
+// @pure-begin screening-consent (same rule as content/autofill.js block screening-consent)
+/**
+ * Background-check / drug-screen CONSENT questions ("Are you willing to undergo a background
+ * check, in accordance with local law/regulations?", "Do you consent to a drug screen?").
+ * Standard answer (all profiles): Yes. History questions ("Have you ever failed a drug test?")
+ * are not consent and stay with the profile / Q&A bank / user.
+ * @returns {"" | "background" | "drug"}
+ */
+function screeningConsentKind(label) {
+  const t = String(label || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return "";
+  const background = /\b(background (check|checks|screening|screen|investigation)|criminal (background|record) check)\b/.test(t);
+  const drug = /\b(drug (test|tests|testing|screen|screening)|substance (test|screening))\b/.test(t);
+  if (!background && !drug) return "";
+  if (/\b(ever|failed|fail|refused|denied|history|convicted|positive)\b/.test(t)) return "";
+  const consent =
+    /\b(willing|consent|consents|agree|agrees|authori[sz]e|authori[sz]ation|submit to|undergo|comply|acknowledge|subject to|permission|are you ok|okay with)\b/.test(t);
+  if (!consent) return "";
+  return background ? "background" : "drug";
+}
+// @pure-end screening-consent
+
+export function isScreeningConsentQuestion(label) {
+  return Boolean(screeningConsentKind(label));
+}
+
+export { screeningConsentKind };
+
+/** Standard answer for background-check / drug-screen consent (user rule, all profiles). */
+export const SCREENING_CONSENT_ANSWER = "Yes";
