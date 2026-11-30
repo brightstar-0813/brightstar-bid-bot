@@ -478,6 +478,8 @@
       "city and country of residence",
       "country of residence"
     ],
+    // Breezy "Current City, State" (2026-11-29): one box for both → "City, ST", not the state only.
+    cityState: ["city state", "city and state", "city state of residence"],
 
     citizenship: [
       "are you a u.s. citizen",
@@ -728,6 +730,7 @@
   const FIELD_MATCH_ORDER = [
     "addressLine2",
     "addressLine1",
+    "cityState",
     "city",
     "state",
     "zipCode",
@@ -1219,6 +1222,7 @@
     "addressLine1",
     "addressLine2",
     "city",
+    "cityState",
     "zipCode",
     "linkedinUrl",
     "portfolioUrl",
@@ -1828,6 +1832,18 @@
       if (!hasForLabel && !el.closest?.("label")) return ph;
     }
 
+    // Gravity Forms radio groups (Gender / Race, `input_6` / `input_8`): each radio's sibling
+    // <label> is the OPTION ("Male", "Two or more races"); the question is the field's
+    // `.gfield_label` (legend or label), so gender / race never mapped.
+    if (String(el.type || "").toLowerCase() === "radio") {
+      const gfield = el.closest?.(".gfield");
+      const gLabel = gfield?.querySelector?.(".gfield_label");
+      if (gLabel && !gLabel.contains(el)) {
+        const q = gravityChoiceQuestion(textFromLabelElement(gLabel));
+        if (q) return q;
+      }
+    }
+
     const own = nearestOwnFieldLabel(el);
     if (own) return own;
 
@@ -1993,6 +2009,8 @@
           const words = String(primary || "").split(" ").filter(Boolean).length;
           if (words > 0 && words <= 6) score += 200;
         }
+        // "Current City, State" names both: the combined key beats city / state alone.
+        if (key === "cityState" && onPrimary) score += 400;
         if (key === "addressLine1" && /\b(line 1|street|address 1|home address)\b/.test(primary)) {
           score += 150;
         }
@@ -2132,6 +2150,86 @@
     return null;
   }
   // @pure-end placeholder-identity
+
+  // @pure-begin city-state (tests/autofill-city-state.test.js runs this block alone)
+  /**
+   * One "Current City, State" box (Breezy 2026-11-29 got only "MI") → "Muskegon, MI".
+   * A full state name becomes its USPS code via `stateLabels` ({ MI: "Michigan", … }).
+   */
+  function cityStateValue(city, state, stateLabels = {}) {
+    const c = String(city || "").trim();
+    let s = String(state || "").trim();
+    if (/^[a-z]{2}$/i.test(s)) {
+      s = s.toUpperCase();
+    } else if (s) {
+      const want = s.toLowerCase();
+      const code = Object.keys(stateLabels || {}).find(
+        (k) => String(stateLabels[k] || "").toLowerCase() === want
+      );
+      if (code) s = code;
+    }
+    if (c && s) return `${c}, ${s}`;
+    return c || s;
+  }
+  // @pure-end city-state
+
+  // @pure-begin gravity-choice (tests/autofill-gravity-choice.test.js runs this block alone)
+  /** Gravity Forms `.gfield_label` text → question ("Gender*", "Race (Required)" → "Gender", "Race"). */
+  function gravityChoiceQuestion(labelText) {
+    const t = String(labelText || "")
+      .replace(/\(\s*required\s*\)/gi, " ")
+      .replace(/[*✱]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (t.length < 2 || t.length > 220) return "";
+    return t;
+  }
+  // @pure-end gravity-choice
+
+  // @pure-begin username-fit (tests/autofill-username-fit.test.js runs this block alone)
+  /**
+   * Sign-up "Username" boxes with rules (AppOne: 8–18 chars, letters / digits, no "@") got the
+   * full email. When the field can't take the email (maxlength, pattern, or hint text), use the
+   * email's local part with non-alphanumerics stripped, clamped to maxlength. Same input → same
+   * username, so a later sign-in fills it again.
+   */
+  function fitUsernameToField(value, field = {}) {
+    const v = String(value || "").trim();
+    if (!v || !v.includes("@")) return v;
+    if (String(field.type || "").toLowerCase() === "email") return v;
+    const hint = String(field.hint || "").toLowerCase();
+    // "8-18 characters" / "between 8 and 18 characters" in the hint text.
+    const range = /(\d{1,2})\s*(?:-|–|—|to|and)\s*(\d{1,3})\s*(?:characters|chars)/.exec(hint);
+    let max = Number(field.maxLength) > 0 ? Number(field.maxLength) : 0;
+    let min = Number(field.minLength) > 0 ? Number(field.minLength) : 0;
+    if (range) {
+      if (!min) min = Number(range[1]);
+      if (!max) max = Number(range[2]);
+    }
+    const pattern = String(field.pattern || "");
+    const matchesPattern = (s) => {
+      if (!pattern) return true;
+      try {
+        return new RegExp(`^(?:${pattern})$`, "u").test(s);
+      } catch {
+        return true;
+      }
+    };
+    const hintRejectsEmail =
+      /\bno\s+(?:special characters|symbols|@)|letters\s+(?:and|&|or)\s+(?:numbers|digits)|alphanumeric|(?:only|just)\s+letters|cannot contain\s+(?:an?\s+)?(?:@|email|special)|not\s+(?:be\s+)?(?:an?\s+)?e-?mail/.test(
+        hint
+      );
+    const emailFits = (!max || v.length <= max) && matchesPattern(v) && !hintRejectsEmail;
+    if (emailFits) return v;
+    const [local, domain = ""] = v.split("@");
+    let user = local.replace(/[^A-Za-z0-9]/g, "");
+    if (!user) return v;
+    // Too short for the minimum: add the mail domain's name ("avash" + "gmail").
+    if (min && user.length < min) user += domain.split(".")[0].replace(/[^A-Za-z0-9]/g, "");
+    if (max && user.length > max) user = user.slice(0, max);
+    return user;
+  }
+  // @pure-end username-fit
 
   /** True when the control has a label of its own (for= / wrapping label / aria). */
   function hasOwnLabelElement(el) {
@@ -4711,6 +4809,7 @@
     "state",
     "country",
     "cityCountryOfResidence",
+    "cityState",
     "citizenship",
     "workAuthorized",
     "needsSponsorship",
@@ -5431,7 +5530,20 @@
           }
         }
       }
-      if (loginEl && setCredentialValue(loginEl, loginValue)) {
+      const fittedLogin = loginEl
+        ? fitUsernameToField(loginValue, {
+            type: loginEl.type,
+            maxLength: loginEl.maxLength,
+            minLength: loginEl.minLength,
+            pattern: loginEl.getAttribute?.("pattern") || "",
+            hint: [
+              labelTextForControl(loginEl),
+              loginEl.getAttribute?.("placeholder") || "",
+              loginEl.getAttribute?.("title") || ""
+            ].join(" ")
+          })
+        : loginValue;
+      if (loginEl && setCredentialValue(loginEl, fittedLogin)) {
         used.add(loginEl);
         filled.push(username ? "username" : "login");
       }
@@ -5479,6 +5591,10 @@
     if (key === "phoneCountryCode") {
       const country = String(applicantInfo?.country || "").trim();
       if (/united states|usa|\bus\b/i.test(country)) return "United States of America (+1)";
+    }
+    if (key === "cityState") {
+      const joined = cityStateValue(applicantInfo?.city, applicantInfo?.state, US_STATE_LABELS);
+      if (joined) return joined;
     }
     if (key === "cityCountryOfResidence") {
       const city = String(applicantInfo?.city || "").trim();
@@ -7646,6 +7762,10 @@
     if (already) return { ok: true, text: already, alreadyApplied: true };
 
     const bodyText = cleanLabelText(document.body?.innerText || document.body?.textContent || "");
+    if (isDiceSuccessUrl(location.href)) {
+      const hit = bodyText.match(DICE_APPLY_SUCCESS_RE);
+      return { ok: true, text: (hit?.[0] || "Your application is on its way").slice(0, 160) };
+    }
     if (!bodyText) return { ok: false };
     const match = bodyText.match(DICE_APPLY_SUCCESS_RE);
     if (!match) return { ok: false };
@@ -7735,8 +7855,16 @@
     };
   }
 
+  // @pure-begin apply-success-cues (tests/autofill-apply-success.test.js runs this block alone)
+  // Ashby #129 / #145 (2026-11-29): "Your application was successfully submitted".
   const ASHBY_APPLY_SUCCESS_RE =
-    /\b(thanks for applying|thank you for (?:applying|your application)|application (?:has been |was )?submitted|we(?:'|’)ve received your application|your application has been received)\b/i;
+    /\b(thanks for applying|thank you for (?:applying|your application)|application (?:has been |was )?(?:successfully )?submitted|successfully submitted|we(?:'|’)ve received your application|your application has been received)\b/i;
+
+  /** Dice Easy Apply lands on `/job-detail/<id>/wizard/success` after a real submit. */
+  function isDiceSuccessUrl(href) {
+    return /\/wizard\/success(?:[/?#]|$)/i.test(String(href || ""));
+  }
+  // @pure-end apply-success-cues
 
   function detectAshbyApplySuccess() {
     if (!isAshbyPage()) return { ok: false };
@@ -9802,6 +9930,7 @@
     "zipCode",
     "country",
     "cityCountryOfResidence",
+    "cityState",
     "linkedinUrl",
     "githubUrl",
     "portfolioUrl",
