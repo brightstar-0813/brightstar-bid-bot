@@ -91,7 +91,7 @@ export function shouldExcludeFromAiAndBank(label, options = []) {
 
 /** Option texts that only appear on EEO / self-ID questions (gender, race, veteran, disability). */
 const EEO_OPTION_RE =
-  /^(male|female|man|woman|non[\s-]?binary|cisgender (man|woman))$|\b(african american|pacific islander|alaska native|two or more races|hispanic or latino|protected veteran|have a disability|self[\s-]?identify)\b/i;
+  /^(male|female|man|woman|man\s*\/\s*male|woman\s*\/\s*female|male\s*\/\s*man|female\s*\/\s*woman|non[\s-]?binary|cisgender (man|woman))$|\b(african american|pacific islander|alaska native|two or more races|hispanic or latino|protected veteran|have a disability|self[\s-]?identify)\b/i;
 
 /**
  * EEO radios whose label lost its "Gender" / "Race" wording (Breezy 2026-11-29: AI/bank
@@ -105,6 +105,30 @@ export function hasEeoChoiceOptions(options) {
     const text = typeof o === "string" ? o : o?.label ?? o?.text ?? o?.value ?? "";
     return EEO_OPTION_RE.test(cleanAutofillLabelText(String(text || "")));
   });
+}
+
+/** Decline-type wording ("Decline to self-identify", "Prefer not to say", "I don't wish to answer"). */
+const EEO_DECLINE_ANSWER_RE =
+  /\b(decline[ds]?|declining|prefer not|rather not|not wish|don'?t wish|do not want|don'?t want|choose not|chose not|elect not|opt out|not to (answer|disclose|say|self[\s-]?identify|identify|provide|specify|state)|not disclose|not specified|undisclosed|wish not)\b/i;
+
+const EEO_CONTEXT_RE =
+  /\b(self[\s-]?identif\w*|self[\s-]?id|voluntary|eeoc?|demographic\w*|gender|sex|race|racial|ethnicit\w*|hispanic|latin[oax]|veteran\w*|disabilit\w*|disabled)\b/i;
+
+/**
+ * True when an AI / bank answer would DECLINE a self-ID (EEO) question. EEO answers are the
+ * person's real values only (control rule 5): such answers are dropped and the field stays
+ * for the profile path or the user.
+ * @param {string} label
+ * @param {unknown[]} options
+ * @param {string} answer
+ */
+export function isEeoDeclineAnswer(label, options = [], answer = "") {
+  const a = cleanAutofillLabelText(String(answer || ""));
+  if (!a || !EEO_DECLINE_ANSWER_RE.test(a)) return false;
+  // The one allowed decline (user rule): sexual orientation / LGBTQ+ questions.
+  if (/\b(sexual orientation|lgbt\w*|queer)\b/i.test(String(label || ""))) return false;
+  if (EEO_CONTEXT_RE.test(a) || EEO_CONTEXT_RE.test(String(label || ""))) return true;
+  return hasEeoChoiceOptions(options);
 }
 
 /**

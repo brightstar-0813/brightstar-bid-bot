@@ -24,6 +24,7 @@ import {
   isInstructionalFieldLabel,
   isSensitiveProfileQuestion,
   shouldExcludeFromAiAndBank,
+  isEeoDeclineAnswer,
   normalizeChoiceAnswerValue,
   isTrackingNoiseLabel,
   stripAiMarkup
@@ -1840,6 +1841,7 @@ async function resolveQuestionAnswers(
       if (choice) bankAnswer = normalizeChoiceAnswerValue(bankAnswer) || bankAnswer;
       const bankOk =
         bankAnswer &&
+        !isEeoDeclineAnswer(q.label, q.options || [], bankAnswer) &&
         !isJunkAutofillAnswer(bankAnswer, { questionLabel: q.label }) &&
         bankAnswerFitsQuestion(q.label, bankAnswer) &&
         (!essayLike || essayBankMatchIsSpecific(q.label, match.record.question)) &&
@@ -2632,6 +2634,8 @@ function pushAiAnswerRow(answers, stillNeed, row, {
   if (!row.answer) return false;
   const q = stillNeed.find((item) => item.id === row.id);
   if (q?.label && shouldExcludeFromAiAndBank(q.label, q.options)) return false;
+  // Never let AI decline a self-ID question for the person (EEO = real values only).
+  if (isEeoDeclineAnswer(q?.label || "", q?.options || [], row.answer)) return false;
   if (q?.label && !bankAnswerFitsQuestion(q.label, row.answer)) return false;
   if (choice && !choiceAnswerMatchesOptions(row.answer, q?.options || [])) return false;
   answers.push({
@@ -3034,6 +3038,19 @@ async function runSecondFillPass(tabId, extras, profileId, site, applicantInfo =
       (after.unmatchedQuestions?.length || 0) + (after.unmatchedChoiceQuestions?.length || 0),
     secondPass: true
   };
+}
+
+/**
+ * Content refused Next/Submit on a self-ID page (decline box ticked, decline option, or an EEO
+ * pick left on "--Select One--"). EEO answers are the person's real values — stop for review.
+ */
+function stopOnEeoSelfIdBlock(summary, clickRes, tabId) {
+  if (!clickRes?.eeoBlocked) return false;
+  summary.status = "needs_review";
+  summary.detail = clickRes.blockedReason || "Self-ID answers need review.";
+  summary.pauseKind = "eeo_self_id";
+  if (tabId != null) summary.tabId = tabId;
+  return true;
 }
 
 async function probeValidationOnTab(tabId) {
@@ -4333,6 +4350,7 @@ export async function startMultiStepApplyOnTab(
           { type: "click_apply_action", preferredType: "submit", autoSubmit: true },
           { attempts: 2, frameId: probe.best.frameId }
         ).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+        if (stopOnEeoSelfIdBlock(summary, clickRes, currentTabId)) return summary;
 
         if (clickRes?.externalRedirect) {
           summary.status = "skipped";
@@ -4453,6 +4471,7 @@ export async function startMultiStepApplyOnTab(
       { type: "click_apply_action", preferredType: actionType, autoSubmit: false },
       { attempts: 2, frameId: probe.best.frameId }
     ).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+    if (stopOnEeoSelfIdBlock(summary, clickRes, currentTabId)) return summary;
 
     if (clickRes?.isSubmit) {
       if (effectiveAutoSubmit) {
@@ -4465,6 +4484,7 @@ export async function startMultiStepApplyOnTab(
           { type: "click_apply_action", preferredType: "submit", autoSubmit: true },
           { attempts: 2, frameId: probe.best.frameId }
         ).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+        if (stopOnEeoSelfIdBlock(summary, submitRes, currentTabId)) return summary;
         if (submitRes?.externalRedirect) {
           summary.status = "skipped";
           summary.detail =
@@ -4656,6 +4676,7 @@ export async function startMultiStepApplyOnTab(
               { type: "click_apply_action", preferredType: "submit", autoSubmit: true },
               { attempts: 2, frameId: lastProbe.best.frameId }
             ).catch((err) => ({ ok: false, error: String(err?.message || err) }));
+            if (stopOnEeoSelfIdBlock(summary, submitRes, currentTabId)) return summary;
             if (submitRes?.clicked || submitRes?.submitted) {
               greenhouseSubmitAt = Date.now();
               const confirmed = await waitForApplySuccess(currentTabId, liveSite, 20000);
