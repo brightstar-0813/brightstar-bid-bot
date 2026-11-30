@@ -10778,6 +10778,10 @@ async function runAutoJob(jobMeta, { draftOnly = false, forceProvider = "" } = {
   if (forced) {
     return runAutoJobWithProvider(jobMeta, { draftOnly, forceProvider: forced });
   }
+  // A normal row always starts on the stored engine: a Codex → ChatGPT fallback override
+  // from an earlier row must never leak into this one (seen 2026-11-29: Lewis rows all
+  // built in the ChatGPT tab with Codex selected).
+  rowAiProviderOverride = "";
   const apiBackend = await resolveApiDocsBackend();
   if (apiBackend) {
     const progress = { probed: false, aiDone: false };
@@ -10840,7 +10844,8 @@ async function runAutoJobWithProvider(jobMeta, { draftOnly = false, forceProvide
   try {
     return await runAutoJobInAiTab(jobMeta, { draftOnly, skipProbe, provider: forced });
   } finally {
-    rowAiProviderOverride = previous;
+    // Overlapping forced rows could otherwise restore each other's override and leave it stuck.
+    rowAiProviderOverride = previous && previous !== forced ? previous : "";
   }
 }
 
