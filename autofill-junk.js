@@ -89,6 +89,37 @@ export function shouldExcludeFromAiAndBank(label, options = []) {
   );
 }
 
+/**
+ * "Years of software/data engineering experience", "How many years of Salesforce experience
+ * do you have?", "Total years of relevant experience" — years-of-X is a backbone fact
+ * (control rule 5): profile / Q&A bank only, never AI (#130 got an inferred "9").
+ */
+export function isYearsOfExperienceQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || "")).toLowerCase();
+  if (!t) return false;
+  if (/\byears? (old|of age)\b|\bage\b|\bover 18\b|\b18 years\b/.test(t)) return false;
+  if (/\b(how many|number of|total|#)\s*(of\s+)?(years|yrs)\b/.test(t)) return true;
+  if (/\b(years|yrs)\b[^?.]{0,80}\b(experience|exp|worked|working|hands[\s-]?on|professional(ly)?|using|in the field)\b/.test(t)) {
+    return true;
+  }
+  return /\bexperience\b[^?.]{0,40}\b(in|\()\s*(years|yrs)\b/.test(t);
+}
+
+/** Answer sources that came from a model (Codex, ChatGPT/Claude tab, OpenAI, …). */
+export function isAiAnswerSource(source) {
+  return /^(ai|codex|chatgpt|claude|openai|openai-api|anthropic|llm|gpt|ai[-_ ]?tab)\b/i.test(
+    String(source || "").trim()
+  );
+}
+
+/**
+ * AI-only gate: everything shouldExcludeFromAiAndBank keeps off AI, plus years-of-experience
+ * questions (the Q&A bank may still answer those from a user/profile record).
+ */
+export function shouldExcludeFromAi(label, options = []) {
+  return shouldExcludeFromAiAndBank(label, options) || isYearsOfExperienceQuestion(label);
+}
+
 /** Option texts that only appear on EEO / self-ID questions (gender, race, veteran, disability). */
 const EEO_OPTION_RE =
   /^(male|female|man|woman|man\s*\/\s*male|woman\s*\/\s*female|male\s*\/\s*man|female\s*\/\s*woman|non[\s-]?binary|cisgender (man|woman))$|\b(african american|pacific islander|alaska native|two or more races|hispanic or latino|protected veteran|have a disability|self[\s-]?identify)\b/i;
