@@ -30,7 +30,12 @@ import {
   stripAiMarkup
 } from "./autofill-junk.js";
 import { extractGreenhouseSecurityCode } from "./greenhouse-security-code.js";
-import { isCompensationQuestion, standardPayAnswer } from "./standard-answers.js";
+import {
+  isCompensationQuestion,
+  isScreeningConsentQuestion,
+  SCREENING_CONSENT_ANSWER,
+  standardPayAnswer
+} from "./standard-answers.js";
 import {
   choiceAnswerMatchesOptions,
   isPasswordFieldLabel,
@@ -1805,6 +1810,21 @@ async function resolveQuestionAnswers(
       resolved.push({ id: q.id, answer: String(pay.amount), source: "standard" });
       extraHits += 1;
       continue;
+    }
+    // Background-check / drug-screen consent: standard answer Yes (Ashby #129 left
+    // "willing to undergo a background check" unanswered and the submit bounced).
+    if (isScreeningConsentQuestion(q.label)) {
+      const opts = choice ? q.options || [] : [];
+      if (!choice || !opts.length || choiceAnswerMatchesOptions(SCREENING_CONSENT_ANSWER, opts)) {
+        resolved.push({
+          id: q.id,
+          answer: SCREENING_CONSENT_ANSWER,
+          source: "standard",
+          ...(choice ? { options: opts } : {})
+        });
+        extraHits += 1;
+        continue;
+      }
     }
     // Name/phone/email/address/etc. — profile autofill only; never bank or AI fiction.
     if (shouldExcludeFromAiAndBank(q.label, q.options)) continue;

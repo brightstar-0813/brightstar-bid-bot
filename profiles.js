@@ -2240,6 +2240,11 @@ export function personToApplicantInfo(person = {}) {
     }
   }
 
+  // Standard answers (all profiles): consent to a background check / drug screen = Yes.
+  // The fill only routes CONSENT questions here (screeningConsentKind), never "ever failed …".
+  if (!String(info.backgroundCheckConsent || "").trim()) info.backgroundCheckConsent = "yes";
+  if (!String(info.drugTestConsent || "").trim()) info.drugTestConsent = "yes";
+
   // Compensation: only fill when person extras explicitly provide values.
   if (!String(info.salaryExpectation || "").trim()) {
     info.salaryExpectation = String(
