@@ -1251,6 +1251,39 @@
     return false;
   }
 
+  /** DOM facts for looksLikeMaskedPhone (pure block phone-dial). */
+  function maskedPhoneFacts(el) {
+    const attrNames = el?.getAttributeNames?.() || [];
+    return {
+      placeholder: el?.getAttribute?.("placeholder") || "",
+      dataMask: el?.getAttribute?.("data-mask") || el?.getAttribute?.("data-inputmask-mask") || "",
+      maxLength: el?.maxLength > 0 ? el.maxLength : 0,
+      className: typeof el?.className === "string" ? el.className : "",
+      hasMaskAttr: attrNames.some((n) => /^(data-inputmask|data-imask|data-cleave|data-mask|x-mask)/i.test(n)),
+      inGravityPhone: Boolean(el?.closest?.(".ginput_container_phone, .gfield--type-phone"))
+    };
+  }
+
+  /**
+   * After typing a US phone the digits read back must be the 10 we meant. A mask that shifted them
+   * ("(170) 370-5218") → clear and type the formatted 10 digits, then the bare digits; still wrong →
+   * not filled (the empty/required check flags it).
+   */
+  async function verifyPhoneReadBack(el, typed) {
+    const national = usNationalPhone(typed);
+    if (!national) return true;
+    await sleep(60);
+    if (phoneReadBackMatches(national, el.value)) return true;
+    for (const attempt of [formatPhoneForWorkday(national), national]) {
+      setReactFriendlyValue(el, "");
+      setReactFriendlyValue(el, attempt);
+      await sleep(60);
+      if (phoneReadBackMatches(national, el.value)) return true;
+    }
+    setReactFriendlyValue(el, ""); // never leave shifted digits behind
+    return false;
+  }
+
   /** US national phone for Workday (country code is a separate control). */
   function formatPhoneForWorkday(raw) {
     const digits = String(raw || "").replace(/\D/g, "");
@@ -2472,6 +2505,27 @@
     let digits = String(raw || "").replace(/\D/g, "");
     if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
     return digits.length === 10 ? digits : "";
+  }
+
+  /**
+   * Phone input with an input mask (Gravity Forms "(###) ###-####", jQuery maskedinput, inputmask,
+   * imask, cleave): typing "+1 (703) 705-2182" lets the mask eat the "1" → "(170) 370-5218"
+   * (Turnberry #140, 2026-11-29). `d` = plain facts read from the DOM (maskedPhoneFacts).
+   */
+  function looksLikeMaskedPhone(d = {}) {
+    if (d.inGravityPhone || d.hasMaskAttr) return true;
+    const ph = String(d.placeholder || "");
+    if (/[_#9x]{3}\)?[\s.-]*[_#9x]{3}[\s.-]*[_#9x]{4}/i.test(ph)) return true;
+    if (/[_#9x]{3}/i.test(String(d.dataMask || ""))) return true;
+    if (Number(d.maxLength) === 14) return true;
+    return /\b(inputmask|imask|cleave|masked|phone-mask|mask-phone)\b/i.test(String(d.className || ""));
+  }
+
+  /** Read-back digits equal the 10 US digits (a leading 1 country code is ignored). */
+  function phoneReadBackMatches(wantNational, readBack) {
+    if (!wantNational) return true;
+    const digits = String(readBack || "").replace(/\D/g, "");
+    return digits === wantNational || digits === `1${wantNational}`;
   }
   // @pure-end phone-dial
 
@@ -3812,6 +3866,10 @@
       // Country picker already supplies +1 — "+1 (703)…" here reads as too long (Greenhouse).
       const national = usNationalPhone(fillValue);
       if (national) fillValue = national;
+    } else if (key === "phone" && looksLikeMaskedPhone(maskedPhoneFacts(el))) {
+      // Masked "(___) ___-____" field: the mask would swallow the +1 — type the 10 digits, formatted.
+      const formatted = formatPhoneForWorkday(fillValue);
+      if (usNationalPhone(fillValue) && formatted) fillValue = formatted;
     }
     if (key === "zipCode" && onWorkday) {
       const countryHint =
@@ -3858,6 +3916,7 @@
         if (!setReactFriendlyValue(el, coerced)) return false;
         return Boolean(String(el.value || "").trim());
       }
+      if (key === "phone") return await verifyPhoneReadBack(el, fillValue);
       return true;
     }
 
