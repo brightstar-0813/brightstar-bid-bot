@@ -1251,6 +1251,23 @@
     return false;
   }
 
+  // @pure-begin gravity-name (tests/autofill-gravity-name.test.js runs this block alone)
+  /**
+   * Gravity Forms Name sub-input → profile key (Turnberry #140). The wrapper span carries
+   * name_first / name_middle / name_last; the input name is input_<field>.<n> (3 first, 4 middle,
+   * 6 last; 2 prefix, 8 suffix → no key). Called only for inputs inside a Gravity name container.
+   */
+  function gravityNameSubKey(d = {}) {
+    const byClass = /\bname_(first|middle|last|prefix|suffix)\b/.exec(String(d.containerClass || ""));
+    let part = byClass ? byClass[1] : "";
+    if (!part) {
+      const byName = /^input_\d+\.(\d)$/.exec(String(d.name || ""));
+      part = byName ? { 2: "prefix", 3: "first", 4: "middle", 6: "last", 8: "suffix" }[byName[1]] || "" : "";
+    }
+    return { first: "firstName", middle: "middleName", last: "lastName" }[part] || null;
+  }
+  // @pure-end gravity-name
+
   /** DOM facts for looksLikeMaskedPhone (pure block phone-dial). */
   function maskedPhoneFacts(el) {
     const attrNames = el?.getAttributeNames?.() || [];
@@ -2134,6 +2151,15 @@
     }
     if (inputType === "tel") {
       return workdayPolicyAllowsKey("phone") ? "phone" : null;
+    }
+
+    // Gravity Forms Name field: sub-inputs labelled only "First" / "Last" under a "Name" legend.
+    if (el.closest?.(".ginput_container_name, .gfield--type-name")) {
+      const gfKey = gravityNameSubKey({
+        name: el.getAttribute?.("name") || "",
+        containerClass: typeof el.parentElement?.className === "string" ? el.parentElement.className : ""
+      });
+      if (gfKey) return gfKey;
     }
 
     const autocomplete = normalize(el.getAttribute("autocomplete") || "");
