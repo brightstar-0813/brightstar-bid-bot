@@ -143,7 +143,7 @@ const EEO_DECLINE_ANSWER_RE =
   /\b(decline[ds]?|declining|prefer not|rather not|not wish|don'?t wish|do not want|don'?t want|choose not|chose not|elect not|opt out|not to (answer|disclose|say|self[\s-]?identify|identify|provide|specify|state)|not disclose|not specified|undisclosed|wish not)\b/i;
 
 const EEO_CONTEXT_RE =
-  /\b(self[\s-]?identif\w*|self[\s-]?id|voluntary|eeoc?|demographic\w*|gender|sex|race|racial|ethnicit\w*|hispanic|latin[oax]|veteran\w*|disabilit\w*|disabled)\b/i;
+  /\b(self[\s-]?identif\w*|self[\s-]?id|voluntary|eeoc?|demographic\w*|pronouns?|gender|sex|race|racial|ethnicit\w*|hispanic|latin[oax]|veteran\w*|disabilit\w*|disabled)\b/i;
 
 /**
  * True when an AI / bank answer would DECLINE a self-ID (EEO) question. EEO answers are the
