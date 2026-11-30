@@ -261,6 +261,7 @@ import {
   finalizeResumeOnlyResult,
   RESUME_ONLY_STATUS
 } from "./resume-only-apply.js";
+import { builtRowHasApplyAttemptsLeft, undoHandSkipPatch } from "./hand-skip.js";
 
 const QUEUE_KEY = "job_queue";
 const BATCH_STATE_KEY = "batch_state";
@@ -3226,18 +3227,13 @@ function isSkippedSheetDuplicateJob(j) {
 function isHostedApplyBacklogJob(j, person = null, opts = {}) {
   // Dice + Greenhouse: batch/queue auto-apply+submit. Other ATS use Autofill panel only —
   // unless opts.allSources ("Apply after each build (all sources)").
+  // Row state (built, link, attempts left) in hand-skip.js; no cover-letter requirement.
+  if (!isHostedBatchAutoApplyJob(j, opts) || isJobMarkedInactive(j)) return false;
   if (
-    !isHostedBatchAutoApplyJob(j, opts) ||
-    j.status !== "done" ||
-    j.applied ||
-    isJobMarkedInactive(j) ||
-    !Boolean(j.jobDir || j.hasFiles) ||
-    !String(j.jdLink || "").trim()
+    !builtRowHasApplyAttemptsLeft(j, MAX_HOSTED_APPLY_ATTEMPTS, {
+      ignoreAttempts: isRetriableReadyRowCompanySkip(j)
+    })
   ) {
-    return false;
-  }
-  const attempts = hostedApplyAttemptCount(j);
-  if (attempts >= MAX_HOSTED_APPLY_ATTEMPTS && !isRetriableReadyRowCompanySkip(j)) {
     return false;
   }
   if (person) return jobBelongsToPerson(j, person);
@@ -13987,6 +13983,46 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             : `Row ${csvRow}: marked skipped on the sheet.`
         );
         safeSendResponse(sendResponse, { ok: true, status: statusText, queue: await getQueue() });
+      } catch (err) {
+        safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) });
+      }
+    })();
+    return true;
+  }
+
+  // Undo a row "Mark skipped" (popup row button "Undo skip"): back into the queue / apply
+  // backlog with fresh apply attempts; built rows keep their files and sheet goes back to Ready.
+  if (type === "undo_queue_job_skip") {
+    (async () => {
+      try {
+        const csvRow = Number(message.csvRow);
+        if (!Number.isFinite(csvRow)) throw new Error("Missing CSV row.");
+        const queue = await getQueue();
+        const job = (queue || []).find((j) => Number(j.csvRow) === csvRow);
+        if (!job) throw new Error(`Row ${csvRow} was not found.`);
+        const patch = undoHandSkipPatch(job);
+        await updateQueueJob(csvRow, patch);
+        let sheetNote = "";
+        if (patch.status === "done") {
+          const sheet = await markQueueJobAppliedOnSheet(
+            {
+              csvRow,
+              jobTitle: job.title || "",
+              companyName: job.company || "",
+              jdLink: job.jdLink || "",
+              salary: job.salary || "",
+              jobDir: job.jobDir || ""
+            },
+            "Ready"
+          ).catch((err) => ({ error: String(err?.message || err) }));
+          if (sheet?.error) sheetNote = ` (sheet failed: ${sheet.error})`;
+        }
+        const status =
+          patch.status === "done"
+            ? `Row ${csvRow}: skip undone — back in the auto-apply backlog${sheetNote}.`
+            : `Row ${csvRow}: skip undone — back in the queue${sheetNote}.`;
+        await setStatus(status);
+        safeSendResponse(sendResponse, { ok: true, status, queue: await getQueue() });
       } catch (err) {
         safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) });
       }

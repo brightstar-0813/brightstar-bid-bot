@@ -130,6 +130,7 @@ import {
   pruneJunkQa
 } from "./qa-store.js";
 import { formatAutofillSummary } from "./autofill-summary.js";
+import { canUndoHandSkip } from "./hand-skip.js";
 import { OPENAI_QA_ASSIST_KEY } from "./openai.js";
 import { mountThemeSwatches } from "./theme.js";
 import { confirmDialog, jobDetailsDialog } from "./ui-dialog.js";
@@ -2485,6 +2486,19 @@ function renderQueue() {
       actions.appendChild(skipMarkBtn);
     }
 
+    // Hand-skipped, not Applied: put the row back into the queue / auto-apply backlog.
+    if (canUndoHandSkip(job)) {
+      const undoSkipBtn = document.createElement("button");
+      undoSkipBtn.type = "button";
+      undoSkipBtn.className = "secondary";
+      undoSkipBtn.id = `undoSkipRow${job.csvRow}`;
+      undoSkipBtn.dataset.action = "undo-skip";
+      setIconButton(undoSkipBtn, "retry", "Undo skip", { showLabel: true });
+      undoSkipBtn.disabled = batchState === "running";
+      undoSkipBtn.addEventListener("click", () => undoJobSkip(job));
+      actions.appendChild(undoSkipBtn);
+    }
+
     if (job.status === "error" || job.status === "failed") {
       const retryBtn = document.createElement("button");
       retryBtn.type = "button";
@@ -2906,6 +2920,21 @@ async function markJobSkipped(job) {
   if (Array.isArray(res.queue)) queueCache = res.queue;
   renderQueue();
   updateCsvSummaryFromQueue();
+}
+
+async function undoJobSkip(job) {
+  const res = await chrome.runtime.sendMessage({
+    type: "undo_queue_job_skip",
+    csvRow: job.csvRow
+  });
+  if (!res?.ok) {
+    setStatus(res?.error || `Could not undo the skip on row ${job.csvRow}.`);
+    return;
+  }
+  if (Array.isArray(res.queue)) queueCache = res.queue;
+  renderQueue();
+  updateCsvSummaryFromQueue();
+  setStatus(res.status || `Row ${job.csvRow}: skip undone.`);
 }
 
 async function revealJobFiles(job) {
