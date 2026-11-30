@@ -50,6 +50,7 @@ import { activeRowContextPatch, pickAutofillJobMeta } from "./autofill-job-conte
 import { isCoverLetterTextQuestion, pickRowCoverText } from "./cover-letter-source.js";
 import { pickCitizenshipOption, normalizeCitizenshipLabel } from "./autofill-citizenship.js";
 import { getEnv } from "./env.js";
+import { isTabHeld, isTabHeldByOtherRow, mayAdoptNewTab, readHeldTabs } from "./apply-tab-hold.js";
 import {
   DEFAULT_OPENAI_MODEL,
   QUALITY_OPENAI_MODEL,
@@ -2365,10 +2366,17 @@ async function waitForApplyAdvance(tabId, prevSig, prevUrl, timeoutMs = 15000) {
     }
 
     const tabs = await chrome.tabs.query({});
+    const holds = await readHeldTabs();
     for (const t of tabs) {
       if (t.id == null || knownTabIds.has(t.id) || t.id === tabId) continue;
       const url = t.url || "";
       if (url && !/^https?:\/\//i.test(url)) continue;
+      // The user's / operator's own tabs (held rows, links opened from Outlook or another tab)
+      // are never this apply's popup — adopted mid-run they were filled, submitted, closed (#189).
+      if (!mayAdoptNewTab(holds, t, tabId)) {
+        knownTabIds.add(t.id);
+        continue;
+      }
       try {
         await waitForTabComplete(t.id, 20000);
       } catch {
@@ -4790,7 +4798,7 @@ function diceWizardUrl(jobId) {
   return jobId ? `https://www.dice.com/job-applications/${jobId}/wizard` : "";
 }
 
-async function findExistingDiceApplyTab(jdLink) {
+async function findExistingDiceApplyTab(jdLink, isFree = () => true) {
   const id = diceJobIdFromUrl(jdLink);
   if (!id) return null;
   let tabs = [];
@@ -4799,6 +4807,7 @@ async function findExistingDiceApplyTab(jdLink) {
   } catch {
     tabs = await chrome.tabs.query({});
   }
+  tabs = tabs.filter(isFree);
   const wizard = tabs.find((t) => (t.url || "").includes(`/job-applications/${id}`));
   if (wizard) return { tab: wizard, isWizard: true };
   const detail = tabs.find((t) => (t.url || "").includes(`/job-detail/${id}`));
@@ -4806,11 +4815,14 @@ async function findExistingDiceApplyTab(jdLink) {
   return null;
 }
 
-async function findExistingApplyTab(jdLink) {
+async function findExistingApplyTab(jdLink, csvRow = "") {
   const href = String(jdLink || "").trim();
   if (!href) return null;
+  // Never take over a tab held for another row (paused hand-off, "On hold" skip, review).
+  const holds = await readHeldTabs();
+  const isFree = (t) => !isTabHeldByOtherRow(holds, t?.id, csvRow);
 
-  const dice = await findExistingDiceApplyTab(href);
+  const dice = await findExistingDiceApplyTab(href, isFree);
   if (dice) return dice;
 
   let tabs = [];
@@ -4819,7 +4831,7 @@ async function findExistingApplyTab(jdLink) {
   } catch {
     return null;
   }
-  const http = tabs.filter((t) => /^https?:/i.test(t.url || ""));
+  const http = tabs.filter((t) => /^https?:/i.test(t.url || "") && isFree(t));
   const hit = http.find((t) => tabAlreadyOnJob(t.url, href));
   if (hit) return { tab: hit, isWizard: looksLikeApplicationUrl(hit.url) };
   return null;
@@ -4876,7 +4888,7 @@ export async function openJobAndApply(
   const diceWizard =
     !openOnly && jobId && /dice\.com/i.test(href) ? diceWizardUrl(jobId) : "";
   const destination = diceWizard || href;
-  const existing = await findExistingApplyTab(href);
+  const existing = await findExistingApplyTab(href, csvRow);
   let tab = existing?.tab || null;
   const alreadyThere = Boolean(tab?.id && tabAlreadyOnJob(tab.url, href));
   if (tab?.id && alreadyThere) {
@@ -4938,6 +4950,9 @@ export async function openJobAndApply(
 export async function closeApplyTab(tabId) {
   const id = Number(tabId);
   if (!Number.isFinite(id) || id <= 0) return false;
+  // A held tab (row paused / left for review / skipped "On hold") is the user's — never closed
+  // by the bot (apply-tab-hold.js).
+  if (isTabHeld(await readHeldTabs(), id)) return false;
   try {
     await chrome.tabs.remove(id);
     return true;

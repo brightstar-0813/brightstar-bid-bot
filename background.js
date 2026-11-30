@@ -262,6 +262,14 @@ import {
   RESUME_ONLY_STATUS
 } from "./resume-only-apply.js";
 import { builtRowHasApplyAttemptsLeft, undoHandSkipPatch } from "./hand-skip.js";
+import {
+  holdApplyTab,
+  isTabHeld,
+  readHeldTabs,
+  releaseApplyTab,
+  releaseHeldTabsForStart,
+  releaseRowApplyTabs
+} from "./apply-tab-hold.js";
 
 const QUEUE_KEY = "job_queue";
 const BATCH_STATE_KEY = "batch_state";
@@ -901,6 +909,11 @@ configureSidePanel();
 
 const PANEL_SKIP_URL_RE =
   /^(chrome-extension:|chrome:|about:|https:\/\/(chatgpt\.com|chat\.openai\.com|claude\.ai|outlook\.(office|live)\.com|mail\.google\.com|www\.google\.com)\/)/i;
+
+// A closed tab is no longer held (apply-tab-hold.js).
+chrome.tabs.onRemoved.addListener((tabId) => {
+  releaseApplyTab(tabId).catch(() => {});
+});
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete") return;
@@ -3121,7 +3134,13 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
     progress: await queueSlackProgress().catch(() => null)
   }).catch(() => {});
 
-  // Keep the tab open for review when submit did not finish.
+  // Keep the tab open for review when submit did not finish — and hold it: until the user acts
+  // (Start, row Apply / Retry, Mark applied) the bot never fills, advances, submits, reuses or
+  // closes it (#189).
+  await holdApplyTab(applyResult?.tabId, {
+    csvRow: jobMeta.csvRow,
+    reason: applyResult?.pauseKind || status || "needs_review"
+  }).catch(() => {});
   applyResult = {
     ...applyResult,
     status: status || "needs_review",
@@ -13896,6 +13915,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const job = (queue || []).find((j) => Number(j.csvRow) === csvRow);
         if (!job) throw new Error(`Row ${csvRow} was not found.`);
         if (job.status === "running") throw new Error("Row is still running — pause first.");
+        await releaseRowApplyTabs(csvRow).catch(() => {});
         const jobMeta = {
           csvRow,
           jobTitle: job.title || "",
@@ -14611,15 +14631,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         );
         const tab = await resolveAssistTab(message.tabId ?? senderTabId);
         const tabUrl = tab?.url || stored.last_apply_jd_link || "";
-        const result = await startJobrightStyleAutofill(tab?.id || null, {
-          autoSubmit: allowSubmit,
-          applyHint: {
-            csvRow: stored.last_apply_csv_row,
-            jobDir: stored.last_apply_job_dir,
-            jdLink: stored.last_apply_jd_link || tabUrl
-          }
-        });
-        const statusText = result.detail || formatAutofillSummary(result);
+        const applyHint = {
+          csvRow: stored.last_apply_csv_row,
+          jobDir: stored.last_apply_job_dir,
+          jdLink: stored.last_apply_jd_link || tabUrl
+        };
+        // Held tab (batch paused / left for review on it): one fill pass on this page only —
+        // no Next / Save and Continue / Submit chained after it (apply-tab-hold.js).
+        const held = Boolean(tab?.id) && isTabHeld(await readHeldTabs(), tab.id);
+        const result = held
+          ? await startAutofillOnTab(tab.id, applyHint)
+          : await startJobrightStyleAutofill(tab?.id || null, {
+              autoSubmit: allowSubmit,
+              applyHint
+            });
+        const statusText =
+          (result.detail || formatAutofillSummary(result)) +
+          (held ? " (held tab: one fill pass, no Next/Submit)" : "");
         await setStatus(statusText);
         safeSendResponse(sendResponse, {
           ok: result.status !== "cancelled",
@@ -14725,6 +14753,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         safeSendResponse(sendResponse, payload);
       };
       try {
+        // Row Apply = the user's go for this row's held tab.
+        if (jobMeta.csvRow != null && jobMeta.csvRow !== "") {
+          await releaseRowApplyTabs(jobMeta.csvRow).catch(() => {});
+        }
         const queueSnap = await getQueue().catch(() => []);
         const prior = (queueSnap || []).find((j) => Number(j.csvRow) === Number(jobMeta.csvRow));
         if (isJobMarkedInactive(prior || jobMeta)) {
@@ -15102,6 +15134,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const queue = await getQueue();
         const job = queue.find((j) => Number(j.csvRow) === csvRow);
         if (!job) throw new Error(`Row ${csvRow} not found in queue.`);
+        await releaseRowApplyTabs(csvRow).catch(() => {});
         if (job.status !== "error" && job.status !== "failed" && job.status !== "skipped") {
           // Allow retry from any non-done state except currently running.
           if (job.status === "running") {
@@ -15202,6 +15235,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Clear leftover "running" rows from a killed service worker, and give
       // rows that hit the attempt ceiling a fresh set of attempts.
       await recoverInterruptedBatch("Starting batch…", { retryFailed: true }).catch(() => {});
+      // Start = the user's go for rows the batch retries; hand-skipped ("On hold") and other
+      // held rows keep their tabs.
+      await releaseHeldTabsForStart(await getQueue(), MAX_HOSTED_APPLY_ATTEMPTS).catch(() => {});
       isRunning = true;
       await runBatchLoop(await resolveOutputDir(message.outputDir));
     })().catch(async (err) => {
