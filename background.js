@@ -2935,6 +2935,52 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
   const detail = String(applyResult?.detail || "").slice(0, 240);
   const nextAttempts = prevAttempts + 1;
 
+  // Employer page turned out non-US after the board hop / redirect (runner read its location
+  // before filling; 2026-11-29 #82, #128): skip like a pre-check skip (precheck record +
+  // precheck_log, undo with precheck_restore), sheet "Ready" → skip reason, close the tab.
+  if (status === "skipped" && applyResult?.precheck?.code) {
+    const verdict = {
+      skip: true,
+      code: String(applyResult.precheck.code),
+      reason: String(applyResult.precheck.reason || detail).slice(0, 200)
+    };
+    const person = await getActivePerson().catch(() => null);
+    await markJobSkippedByPrecheck(
+      {
+        ...(prior || {}),
+        csvRow: jobMeta.csvRow,
+        company: jobMeta.companyName || jobMeta.company || prior?.company || "",
+        title: jobMeta.jobTitle || jobMeta.title || prior?.title || "",
+        jdLink: jdLink || prior?.jdLink || ""
+      },
+      verdict,
+      person
+    );
+    await markQueueJobAppliedOnSheet(
+      { ...jobMeta, jdLink: jdLink || jobMeta.jdLink },
+      formatSkipStatus(shortSkipReason(verdict.reason))
+    ).catch(() => null);
+    await setStatus(`Row ${jobMeta.csvRow}: ${verdict.reason} — not filled. Continuing…`);
+    await trySlackJobStatus({
+      outcome: "skipped",
+      csvRow: jobMeta.csvRow,
+      company: jobMeta.companyName || jobMeta.company || "",
+      jobTitle: jobMeta.jobTitle || jobMeta.title || "",
+      jdLink,
+      board: boardLabel,
+      message: `Not applied — ${verdict.reason} (nothing filled)`,
+      progress: await queueSlackProgress().catch(() => null)
+    }).catch(() => {});
+    await closeApplyTab(applyResult?.tabId).catch(() => false);
+    return {
+      ...applyResult,
+      status: "skipped",
+      detail: `${verdict.reason} — not filled`,
+      tabId: null,
+      needsPause: false
+    };
+  }
+
   if (status === "unavailable") {
     const sheetStatus = "inactive job";
     await markQueueJobInactive(

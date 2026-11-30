@@ -70,6 +70,7 @@ import {
   boardHopHandoff
 } from "./job-board-apply.js";
 import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "./indeed-resume.js";
+import { mergeJobLocationFrames, nonUsEmployerPageReason, shouldCheckEmployerLocation } from "./job-prefilter.js";
 import {
   generateHumanizedApplicationAnswers,
   generateConstrainedChoiceAnswers,
@@ -3428,6 +3429,42 @@ export async function startMultiStepApplyOnTab(
     return true;
   }
 
+  // Location reads per employer URL (at most 2: a late Greenhouse embed iframe gets a second
+  // look right before the fill), only before the first fill.
+  const locationReadsByUrl = new Map();
+  /**
+   * Job boards say "Remote", the employer page shows the real location (#82 Everway "Remote- UK",
+   * #128 Instacart "Canada - Remote"; 2026-11-29). Before anything is filled on an employer page
+   * (board hop, Jobgether redirect, any ATS job page): read its location line / header / text in
+   * every frame; clearly non-US → row skipped like a pre-check skip (summary.precheck), nothing
+   * filled. Mixed / unclear text ("US or Canada", "Remote") keeps going.
+   * @returns {Promise<boolean>} true when the row was stopped
+   */
+  async function stopIfNonUsEmployerPage(tabIdToCheck) {
+    if (assistMode) return false;
+    if (summary.filled > 0 || summary.uploaded > 0) return false;
+    const url = (await chrome.tabs.get(tabIdToCheck).catch(() => null))?.url || "";
+    if (!url || !shouldCheckEmployerLocation(url)) return false;
+    const reads = locationReadsByUrl.get(url) || 0;
+    if (reads >= 2) return false;
+    const frames = await sendMessageToAllFrames(tabIdToCheck, { type: "read_job_location" }).catch(() => []);
+    const page = mergeJobLocationFrames(frames);
+    if (!page.locations.length && !page.text.trim()) return false; // not rendered yet — retry later
+    // A location line settles it; a page without one gets one more read later.
+    locationReadsByUrl.set(url, page.locations.length ? 2 : reads + 1);
+    const reason = nonUsEmployerPageReason(page);
+    if (!reason) return false;
+    const rowTag = applyHint?.csvRow != null && applyHint.csvRow !== "" ? `Row ${applyHint.csvRow}: ` : "";
+    summary.status = "skipped";
+    summary.detail = `${reason} — not filled`;
+    summary.precheck = { code: "non_us", reason };
+    summary.pauseKind = "non_us";
+    summary.tabId = tabIdToCheck;
+    summary.tabUrl = url;
+    await setApplyStatus(`Apply: ${rowTag}non-US posting (${reason.replace(/^non-US:\s*/i, "")}) — not filled.`);
+    return true;
+  }
+
   function finishProgress() {
     if (terminalReported) return;
     if (!summary.status) return;
@@ -3737,6 +3774,7 @@ export async function startMultiStepApplyOnTab(
       : siteLabel;
     await setApplyStatus(`Apply: ${stepLabel} (${step + 1}/${stepBudget}) — checking page...`);
     await ensureAutofillScript(currentTabId);
+    if (await stopIfNonUsEmployerPage(currentTabId)) return summary;
 
     // Job boards (SkipTheDrive / SimplyHired / Built In): open the listing's employer apply
     // link directly, like Jobgether — once per run, before anything is filled on the board.
@@ -3982,6 +4020,7 @@ export async function startMultiStepApplyOnTab(
         await rememberApplyTab(currentTabId);
         probe = await getApplyActionFromTab(currentTabId).catch(() => probe);
         directFollowed = true;
+        if (await stopIfNonUsEmployerPage(currentTabId)) return summary;
 
         // The employer link is usually the ATS job page, not the form (Cencora / Veradigm
         // Workday, rows 92/95/96/97 on 2026-11-21 paused "No application form found"). Press
@@ -4129,6 +4168,7 @@ export async function startMultiStepApplyOnTab(
       }
     }
 
+    if (await stopIfNonUsEmployerPage(currentTabId)) return summary;
     const fillStepLabel = workdayStepHint
       ? `${siteLabel} · ${workdayStepHint}`
       : siteLabel;
