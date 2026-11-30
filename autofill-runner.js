@@ -24,6 +24,9 @@ import {
   isInstructionalFieldLabel,
   isSensitiveProfileQuestion,
   shouldExcludeFromAiAndBank,
+  shouldExcludeFromAi,
+  isYearsOfExperienceQuestion,
+  isAiAnswerSource,
   isEeoDeclineAnswer,
   normalizeChoiceAnswerValue,
   isTrackingNoiseLabel,
@@ -1861,6 +1864,7 @@ async function resolveQuestionAnswers(
       if (choice) bankAnswer = normalizeChoiceAnswerValue(bankAnswer) || bankAnswer;
       const bankOk =
         bankAnswer &&
+        !(isYearsOfExperienceQuestion(q.label) && isAiAnswerSource(match?.record?.source)) &&
         !isEeoDeclineAnswer(q.label, q.options || [], bankAnswer) &&
         !isJunkAutofillAnswer(bankAnswer, { questionLabel: q.label }) &&
         bankAnswerFitsQuestion(q.label, bankAnswer) &&
@@ -2653,7 +2657,8 @@ function pushAiAnswerRow(answers, stillNeed, row, {
   row = { ...row, answer: stripAiMarkup(row.answer) };
   if (!row.answer) return false;
   const q = stillNeed.find((item) => item.id === row.id);
-  if (q?.label && shouldExcludeFromAiAndBank(q.label, q.options)) return false;
+  // Years of X: profile / Q&A bank only, never AI (control rule 5).
+  if (q?.label && shouldExcludeFromAi(q.label, q.options)) return false;
   // Never let AI decline a self-ID question for the person (EEO = real values only).
   if (isEeoDeclineAnswer(q?.label || "", q?.options || [], row.answer)) return false;
   if (q?.label && !bankAnswerFitsQuestion(q.label, row.answer)) return false;
@@ -2692,7 +2697,7 @@ async function enrichAnswersWithAi(questions, answers, {
   const answered = new Set(answers.map((a) => a.id));
   const stillNeed = questions.filter((q) => {
     if (!q?.id || answered.has(q.id)) return false;
-    if (shouldExcludeFromAiAndBank(q.label, q.options)) return false;
+    if (shouldExcludeFromAi(q.label, q.options)) return false;
     return choice ? Array.isArray(q.options) && q.options.length : true;
   });
   if (!stillNeed.length) return { aiHits: 0 };
@@ -2947,7 +2952,7 @@ async function fillInventoryPlannerPass(
       ...q,
       type: q.fieldType || "text"
     }))
-  ].filter((q) => !shouldExcludeFromAiAndBank(q.label, q.options));
+  ].filter((q) => !shouldExcludeFromAi(q.label, q.options));
   if (!leftoverFields.length) return first;
 
   if (!forceAi && !(await isOpenAiQaAssistEnabled())) return first;
