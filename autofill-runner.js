@@ -107,6 +107,7 @@ import {
   putJobDocs
 } from "./job-docs-db.js";
 import { csvRowFromFolderName, folderFitsJob, folderSegment } from "./job-folder.js";
+import { skippedCoverFields } from "./resume-only-apply.js";
 
 const LAST_DOCS_KEY = "last_generated_docs";
 const JOB_DOCS_KEY = "job_generated_docs";
@@ -4202,6 +4203,15 @@ export async function startMultiStepApplyOnTab(
     }
     summary.uploadResumeName = fillRes?.uploadResumeName || summary.uploadResumeName || "";
     summary.uploadCoverName = fillRes?.uploadCoverName || summary.uploadCoverName || "";
+    // Cover-letter upload fields left empty (no cover PDF built) — resume-only runs report a
+    // blocked Submit as "Cover letter required but none built" (resume-only-apply.js).
+    const coverSkips = skippedCoverFields(fillRes?.uploadSkipped);
+    if (coverSkips.length) {
+      summary.coverFieldsSkipped = [
+        ...(summary.coverFieldsSkipped || []),
+        ...coverSkips.map((f) => ({ label: String(f.label || "").slice(0, 80), required: Boolean(f.required) }))
+      ].slice(0, 6);
+    }
     summary.uploadFolder = fillRes?.uploadFolder || summary.uploadFolder || "";
     summary.steps = step + 1;
     summary.tabId = currentTabId;

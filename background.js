@@ -252,6 +252,15 @@ import {
   readNewestAssistantTurnInPage,
   stripChatGptChrome
 } from "./cover-letter-harvest.js";
+import {
+  APPLY_WITHOUT_COVER_KEY,
+  isApplyWithoutCoverEnabled,
+  uploadDocsApplyDecision,
+  buildCoverNote,
+  shouldApplyAfterBuild,
+  finalizeResumeOnlyResult,
+  RESUME_ONLY_STATUS
+} from "./resume-only-apply.js";
 
 const QUEUE_KEY = "job_queue";
 const BATCH_STATE_KEY = "batch_state";
@@ -2544,6 +2553,16 @@ async function isPrecheckEnabled() {
  */
 const SKIP_SAME_COMPANY_KEY = "skip_same_company_any_title";
 
+/** Resume-only auto-apply when no cover PDF was built (default on; resume-only-apply.js). */
+async function isApplyWithoutCoverLetterEnabled() {
+  try {
+    const data = await chrome.storage.local.get([APPLY_WITHOUT_COVER_KEY]);
+    return isApplyWithoutCoverEnabled(data);
+  } catch {
+    return true;
+  }
+}
+
 async function isSkipSameCompanyEnabled() {
   try {
     const data = await chrome.storage.local.get([SKIP_SAME_COMPANY_KEY]);
@@ -2869,15 +2888,13 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
     jobDir: jobMeta.jobDir || "",
     jdLink
   }).catch(() => null);
-  const coverName = String(uploadDocs?.coverLetter?.fileName || "");
-  const coverLooksLikeResume =
-    /resume/i.test(coverName) && !/cover/i.test(coverName);
-  const hasCoverLetter =
-    Boolean(uploadDocs?.coverLetter?.base64) && !coverLooksLikeResume;
-  if (!hasCoverLetter) {
-    const detail = coverLooksLikeResume
-      ? "Cover slot resolved to a resume file — regenerate cover letter"
-      : "Cover letter missing — regenerate cover before auto-apply";
+  // No cover PDF but a resume → apply with the resume only (user decision 2026-11-29).
+  const docsDecision = uploadDocsApplyDecision(uploadDocs, {
+    allowWithoutCover: await isApplyWithoutCoverLetterEnabled()
+  });
+  const resumeOnly = docsDecision.resumeOnly;
+  if (!docsDecision.apply) {
+    const detail = docsDecision.detail;
     await updateQueueJob(jobMeta.csvRow, {
       applied: false,
       applyAttempted: true,
@@ -2898,7 +2915,7 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
   }
 
   await setStatus(
-    `${boardLabel} auto-apply: row ${jobMeta.csvRow} — ${jobMeta.companyName || jobMeta.company} / ${jobMeta.jobTitle || jobMeta.title}`
+    `${boardLabel} auto-apply: row ${jobMeta.csvRow} — ${jobMeta.companyName || jobMeta.company} / ${jobMeta.jobTitle || jobMeta.title}${resumeOnly ? " (resume only — no cover letter)" : ""}`
   );
 
   let applyResult;
@@ -2917,6 +2934,9 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
       detail: String(err?.message || err).slice(0, 240),
       tabId: null
     };
+  }
+  if (resumeOnly) {
+    applyResult = finalizeResumeOnlyResult({ ...applyResult, resumeOnly: true });
   }
 
   if (batchControl.skipCurrent) {
@@ -3020,7 +3040,12 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
       appliedDate: sheet?.error ? "" : appliedDate,
       jobDir: applyResult?.uploadFolder || jobMeta.jobDir || "",
       hasFiles: true,
-      error: sheet?.error ? `Submitted; sheet mark failed: ${sheet.error}` : ""
+      error: sheet?.error
+        ? `Submitted; sheet mark failed: ${sheet.error}`
+        : resumeOnly
+          ? `Submitted — ${RESUME_ONLY_STATUS}`
+          : "",
+      ...(resumeOnly ? { appliedResumeOnly: true } : {})
     };
     if (applyResult?.uploadResumeName) docsPatch.resumeName = applyResult.uploadResumeName;
     if (applyResult?.uploadCoverName) docsPatch.coverName = applyResult.uploadCoverName;
@@ -3034,7 +3059,7 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
     await setStatus(
       sheet?.error
         ? `Row ${jobMeta.csvRow}: submitted, but sheet mark failed (${sheet.error}). Continuing…`
-        : `Row ${jobMeta.csvRow}: submitted and marked Applied. Closing tab…`
+        : `Row ${jobMeta.csvRow}: submitted${resumeOnly ? ` (${RESUME_ONLY_STATUS})` : ""} and marked Applied. Closing tab…`
     );
     await trySlackJobStatus({
       outcome: "applied",
@@ -3047,7 +3072,9 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
         ? `Submitted by the bot — sheet mark failed: ${sheet.error}`
         : applyResult?.alreadyApplied
           ? "Already applied — marked Applied on the sheet"
-          : "Submitted by the bot — sheet marked Applied",
+          : resumeOnly
+            ? `Submitted by the bot — ${RESUME_ONLY_STATUS} — sheet marked Applied`
+            : "Submitted by the bot — sheet marked Applied",
       progress: await queueSlackProgress().catch(() => null)
     }).catch(() => {});
     await closeApplyTab(applyResult?.tabId).catch(() => false);
@@ -3057,7 +3084,10 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
   const reviewMsg =
     detail ||
     (status === "unavailable" ? "Job unavailable" : "Apply needs review (login, CAPTCHA, or form blocker)");
-  const exhausted = status === "skipped" || nextAttempts >= MAX_HOSTED_APPLY_ATTEMPTS;
+  // No cover PDF will appear on a retry: a cover-required block stops this row (tab stays open).
+  const coverRequired = Boolean(applyResult?.coverRequired);
+  const exhausted =
+    status === "skipped" || coverRequired || nextAttempts >= MAX_HOSTED_APPLY_ATTEMPTS;
   await updateQueueJob(jobMeta.csvRow, {
     applied: false,
     applyAttempted: exhausted,
@@ -11389,6 +11419,7 @@ async function runBatchLoop(outputDir) {
       const batchAutoApply = await isBatchAutoApplyEnabled();
       const applyOpts = { allSources: await isBatchApplyAllSourcesEnabled() };
       const priorityOrder = await getBatchPriorityOrder();
+      const allowNoCover = await isApplyWithoutCoverLetterEnabled();
 
       // Apply already-built rows first (no ChatGPT) — self-submit sites before hand-offs.
       // Gated by job type / Batch mode. Active person's rows only.
@@ -11650,9 +11681,7 @@ async function runBatchLoop(outputDir) {
           atsEvaluation: result.atsEvaluation || null,
           ...rowEngineFields(result),
           forceRebuild: false,
-          error: result.coverLetterSaved
-            ? ""
-            : "Cover letter not created — auto-apply deferred until cover PDF exists"
+          error: buildCoverNote(result.coverLetterSaved, allowNoCover)
         });
         await rememberApplyHistory(next.csvRow, {
           jobDir: result.savedDir,
@@ -11669,7 +11698,11 @@ async function runBatchLoop(outputDir) {
           batchAutoApply && isHostedBatchAutoApplyJob(next, applyOpts)
             ? resolveHostedApplyBoard(next, applyOpts)
             : "";
-        if (hostedApplyBoard && !batchControl.stop && result.coverLetterSaved) {
+        if (
+          hostedApplyBoard &&
+          !batchControl.stop &&
+          shouldApplyAfterBuild(result.coverLetterSaved, allowNoCover)
+        ) {
           // Apply after build: Ready row on the sheet is expected — only Applied blocks apply.
           const applyRes = await runHostedInterleavedApply({
             csvRow: next.csvRow,
@@ -11877,9 +11910,7 @@ async function runBatchLoop(outputDir) {
                 atsEvaluation: result.atsEvaluation || null,
                 ...rowEngineFields(result),
                 forceRebuild: false,
-                error: result.coverLetterSaved
-                  ? ""
-                  : "Cover letter not created — auto-apply deferred until cover PDF exists"
+                error: buildCoverNote(result.coverLetterSaved, allowNoCover)
               });
               await rememberApplyHistory(next.csvRow, {
                 jobDir: result.savedDir,
@@ -11893,7 +11924,11 @@ async function runBatchLoop(outputDir) {
                 batchAutoApply && isHostedBatchAutoApplyJob(next, applyOpts)
                   ? resolveHostedApplyBoard(next, applyOpts)
                   : "";
-              if (hostedApplyBoard && !batchControl.stop && result.coverLetterSaved) {
+              if (
+          hostedApplyBoard &&
+          !batchControl.stop &&
+          shouldApplyAfterBuild(result.coverLetterSaved, allowNoCover)
+        ) {
                 const applyRes = await runHostedInterleavedApply(
                   {
                     csvRow: next.csvRow,

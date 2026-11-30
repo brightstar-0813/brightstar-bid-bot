@@ -4161,6 +4161,13 @@
     }
   }
 
+  /** Upload card / dropzone text marks the file as required ("Cover Letter *", "required"). */
+  function uploadTextLooksRequired(text) {
+    const t = String(text || "").slice(0, 200);
+    if (/optional|not required/i.test(t)) return false;
+    return /\*|\brequired\b/i.test(t);
+  }
+
   async function uploadApplicationFiles(uploadFiles = {}) {
     const uploaded = [];
     const skipped = [];
@@ -4261,7 +4268,11 @@
       if (kind === "coverLetter" && coverFile) file = coverFile;
       else if (kind === "resume" && resumeFile) file = resumeFile;
       else if (kind === "coverLetter" && !coverFile && resumeFile) {
-        skipped.push({ reason: "no-cover-letter-doc", label: labelTextForControl(input) });
+        skipped.push({
+          reason: "no-cover-letter-doc",
+          label: labelTextForControl(input),
+          required: isControlRequired(input)
+        });
         continue;
       }
       if (!file) continue;
@@ -4299,7 +4310,8 @@
       if (kind === "coverLetter" && !coverFile) {
         skipped.push({
           reason: "no-cover-letter-doc",
-          label: cleanLabelText(el.innerText || "").slice(0, 80)
+          label: cleanLabelText(el.innerText || "").slice(0, 80),
+          required: uploadTextLooksRequired(el.innerText || "")
         });
         continue;
       }
@@ -4337,7 +4349,8 @@
         if (kind === "coverLetter" && !coverFile) {
           skipped.push({
             reason: "no-cover-letter-doc",
-            label: cleanLabelText(zone.innerText || "").slice(0, 80)
+            label: cleanLabelText(zone.innerText || "").slice(0, 80),
+            required: uploadTextLooksRequired(zone.innerText || "")
           });
           continue;
         }
