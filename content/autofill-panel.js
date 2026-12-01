@@ -2,7 +2,7 @@
  * In-page autofill sidebar (Jobright-style). Top frame only.
  */
 (() => {
-  const PANEL_BUILD = "2026-09-10.panel15";
+  const PANEL_BUILD = "2026-12-01.panel16";
   if (window !== window.top) return;
   if (window.__brightstarAutofillPanelBuild === PANEL_BUILD) return;
   window.__brightstarAutofillPanelBuild = PANEL_BUILD;
@@ -93,8 +93,45 @@
     siteLabel: "",
     resultStatus: "",
     stats: { filled: 0, bank: 0, ai: 0, steps: 0 },
-    answerFieldId: ""
+    answerFieldId: "",
+    settledCollapsed: readSettledCollapsed()
   };
+  let collapseTimer = null;
+
+  // After a run ends the panel folds back to its tab so it never covers the page's own
+  // Submit / Next buttons (Greenhouse, SmartRecruiters, Oracle HCM; 2026-12-01). The flag lives
+  // in sessionStorage so a re-show after a page change (code verify, next step) stays folded
+  // until a new run starts or the user opens the tab.
+  function readSettledCollapsed() {
+    try {
+      return window.sessionStorage?.getItem("brightstarPanelSettled") === "1";
+    } catch {
+      return false;
+    }
+  }
+  function setSettledCollapsed(on) {
+    state.settledCollapsed = Boolean(on);
+    try {
+      if (on) window.sessionStorage?.setItem("brightstarPanelSettled", "1");
+      else window.sessionStorage?.removeItem("brightstarPanelSettled");
+    } catch {
+      /* storage blocked */
+    }
+  }
+  function cancelAutoCollapse() {
+    if (collapseTimer) clearTimeout(collapseTimer);
+    collapseTimer = null;
+  }
+  function scheduleAutoCollapse() {
+    cancelAutoCollapse();
+    collapseTimer = setTimeout(() => {
+      collapseTimer = null;
+      if (state.running) return;
+      setSettledCollapsed(true);
+      state.expanded = false;
+      updateUi();
+    }, 2500);
+  }
 
   const fieldStatusMap = new Map();
 
@@ -424,6 +461,8 @@
     });
 
     qs("#panelTab")?.addEventListener("click", () => {
+      cancelAutoCollapse();
+      setSettledCollapsed(false);
       state.expanded = true;
       updateUi();
       runScan().catch(() => {});
@@ -631,7 +670,7 @@
   function showPanelTab({ expand = false } = {}) {
     mountPanel();
     if (hostEl) hostEl.style.display = "";
-    if (expand) {
+    if (expand && !state.settledCollapsed) {
       state.expanded = true;
       updateUi();
     }
@@ -821,9 +860,11 @@
       msg.phase === "field" ||
       msg.phase === "filled" ||
       msg.phase === "advance" ||
-      msg.phase === "scan" ||
-      msg.phase === "done" ||
-      msg.phase === "cancelled";
+      msg.phase === "scan";
+    if (msg.phase === "start") {
+      cancelAutoCollapse();
+      setSettledCollapsed(false);
+    }
     showPanelTab({ expand: expandPanel });
     if (msg.phase === "field") {
       if (msg.id) {
@@ -862,6 +903,7 @@
     }
     if (msg.phase === "done" || msg.phase === "cancelled") {
       state.running = false;
+      scheduleAutoCollapse();
       state.liveAutoSubmit = null;
       state.resultStatus = msg.status || msg.phase;
       if (msg.statusText) state.statusText = msg.statusText;
