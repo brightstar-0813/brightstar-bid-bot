@@ -728,3 +728,39 @@ Jilin University | Bachelor's Degree in Information and Computing Science | Chan
 
 CERTIFICATIONS
 None.`;
+
+export const SETH_POYNTER_MASTER = `Seth Poynter
+Senior Data Engineer | AI and ML practitioner
+Little Rock, Arkansas, United States | +1 (954) 998-3459 | s.poynter1994@outlook.com
+https://www.linkedin.com/in/seth-poynter/
+
+SUMMARY
+10+ years of overall technology and business experience, including 6+ years delivering data engineering, ETL/ELT, analytics platforms, and AI/ML practice across procurement, construction fintech, fitness technology, IT solutions, and logistics.
+
+SKILLS
+Artificial Intelligence (AI), Machine Learning, Deep Learning, Natural Language Processing (NLP), Computer Vision, Pattern Recognition; Data Architecture, Data Pipelines, Batch Processing, Extract Transform Load (ETL), ETL Tools, Automated Data Pipelines, Data Integration, Data Modeling, Data Transformation, Data Cleansing, Data Validation, Data Warehousing, Big Data Analytics, Data Processing, Data Reconciliation, Apache Kafka, Snowflake, Database Administration, Relational Databases, Microsoft SQL Server, Oracle Database, SQL, SQL Procedures, Reporting Data Schemas; Amazon Web Services (AWS), Amazon S3, Amazon RDS, Amazon EC2, AWS Lambda, Amazon CloudWatch, AWS Cloud9, Terraform, Cloud-Based Data Processing, IT Infrastructure, Enterprise IT Solutions; Python, Java, SQL, Pandas, GitHub, HTML, CSS, XML, Software Development Life Cycle (SDLC), Web Services, System Performance; API Integration, Inbound ETL Pipelines, Client Data Integration, File Processing, Automated Data Conversion, Data Mapping, Discrepancy Reporting, Enterprise Systems Integration; Data Science, Data Analysis, Data Analytics, Quantitative Analytics, Predictive Analytics, Statistics, Mathematics, Forecasting, A/B Testing, Test Design; Looker, ibi WebFOCUS, Business Intelligence (BI), Data Visualization, Enterprise Reporting, Ad Hoc Reporting, Reporting Automation, Microsoft Excel, CSV Reporting, KPI Analysis, Customer Analytics, Business Performance Monitoring; Agile Project Management, Requirements Gathering, Stakeholder Management, Technical Mentoring, Cross-Functional Collaboration; Supply Chain Management, Logistics Operations, Transportation Management, CRM, Business Process Improvement.
+
+EXPERIENCE
+CoreTrust — Senior Data Engineer | Nashville, Tennessee, United States | Full-time | Oct 2023 - Present
+Strategic group purchasing organization (www.coretrustpg.com; privately held / Blackstone-backed majority interest since Sep 2022; HQ Nashville, Tennessee; founded 2006) helping private equity firms, corporations, and public-sector organizations optimize procurement costs. Manages roughly $7B in annual aggregated spend across 4,000+ members with 400+ PE partners and 80 supplier partners. Specialties: strategic sourcing, group purchasing, procurement analytics, supplier management, spend management, and cost optimization.
+
+Built Technologies — Senior Data Engineer | Nashville Metropolitan Area, United States | Full-time | Sep 2022 - Oct 2023
+Built Technologies — Data Engineer – Insights and Reporting | Nashville Metropolitan Area, United States | Full-time | Dec 2021 - Sep 2022
+Built Technologies — Data Engineer – Integrations | Nashville Metropolitan Area, United States | Full-time | Dec 2020 - Dec 2021
+Financial technology and enterprise software company (www.getbuilt.com; ~201–500 employees; HQ Nashville, Tennessee; founded 2014) specializing in construction lending, real estate financing, construction payments, and financial operations. Platform connects lenders, property owners, developers, and construction companies to streamline financing workflows and improve financial visibility.
+
+ABC Fitness — Business Intelligence Developer | Little Rock Metropolitan Area, Arkansas, United States | Full-time | Aug 2018 - Sep 2019
+Global fitness technology company formerly known as ABC Financial (www.abcfitness.com; ~1,001–5,000 employees; HQ Sherwood, Arkansas; founded 1981) providing membership management, payment processing, financial reporting, customer engagement, and fitness business operations software for gyms, health clubs, studios, and personal training businesses.
+
+Insight Enterprises — Client Solutions Manager | Little Rock Metropolitan Area, Arkansas, United States | Full-time | Jun 2017 - Aug 2018
+Global technology solutions and IT consulting company (www.insight.com; 14,000+ employees globally; HQ Chandler, Arizona; NASDAQ: NSIT; founded 1988) helping organizations design, procure, implement, and manage cloud infrastructure, cybersecurity, enterprise software, hardware procurement, digital transformation, modern workplace, and managed IT services.
+
+ArcBest — Sales Coordinator | Account Manager | Greater Fayetteville, Arkansas, United States | Full-time | Mar 2016 - Jun 2017
+Global integrated logistics and transportation company (www.arcb.com; ~14,000 employees; HQ Fort Smith, Arkansas; NASDAQ: ARCB; founded 1923) providing freight transportation, LTL and truckload shipping, expedited and international shipping, and managed logistics.
+
+EDUCATION
+The University of Texas at Austin | Master of Science - MS, Artificial Intelligence | Austin, Texas, United States | Expected May 2028
+Louisiana Tech University | Bachelor of Science (B.S.), Supply Chain Management | Ruston, Louisiana, United States | 2012 - 2016
+
+CERTIFICATIONS
+None.`;

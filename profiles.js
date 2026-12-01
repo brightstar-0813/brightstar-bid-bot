@@ -19,7 +19,8 @@ import {
   THAYANNE_LOPES_DE_MASTER,
   VICTOR_HOLANDA_DE_MASTER,
   VICTOR_HOLANDA_SF_MASTER,
-  XUAN_ZHAO_MASTER
+  XUAN_ZHAO_MASTER,
+  SETH_POYNTER_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
@@ -892,6 +893,57 @@ export const BUILTIN_PROFILES = [
       "LinkedIn",
       "Roblox",
       "Beijing MengShiZi Technology"
+    ]
+  },
+  {
+    id: "seth-poynter",
+    label: "Seth Poynter",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Poynter_Resume",
+    sheetTabName: "Seth-DE",
+    outputDir: "Seth-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Seth Martin Poynter",
+    email: "s.poynter1994@outlook.com",
+    phone: "+1 (954) 998-3459",
+    linkedin: "https://www.linkedin.com/in/seth-poynter/",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "Little Rock, Arkansas, United States",
+    address: "46 Flag Rd",
+    zip: "72205",
+    gender: "",
+    ethnicity: "",
+    disability: "No, I do not have a disability",
+    veteran: "I am not a protected veteran",
+    citizenship: "US Citizen",
+    workAuthorized: "Yes",
+    sponsorship: "No",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | AI and ML practitioner",
+    masterResume: SETH_POYNTER_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {
+      "date of birth": "08/01/1994",
+      birthday: "08/01/1994",
+      dob: "08/01/1994",
+      "current employer": "CoreTrust",
+      "current job title": "Senior Data Engineer",
+      "years of experience": "10",
+      "school name": "The University of Texas at Austin",
+      "highest degree": "Master of Science - MS, Artificial Intelligence",
+      "field of study": "Artificial Intelligence",
+      "graduation date": "2028-05"
+    },
+    requiredExperience: [
+      "CoreTrust",
+      "Built Technologies",
+      "ABC Fitness",
+      "Insight Enterprises",
+      "ArcBest"
     ]
   },
   {
