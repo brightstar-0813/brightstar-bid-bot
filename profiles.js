@@ -19,7 +19,8 @@ import {
   DUZUKAZ_MOGUS_DE_MASTER,
   LEZURA_KUBODUF_DE_MASTER,
   LEZURA_KUBODUF_SF_MASTER,
-  SABE_FOZU_MASTER
+  SABE_FOZU_MASTER,
+  ZODO_PAZELOF_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/nedut-de.js";
@@ -766,6 +767,40 @@ export const BUILTIN_PROFILES = [
     hispanicLatino: "",
     signatureTitle: "Senior Data Engineer | Big Data Engineering | Data Analytics & Machine Learning",
     masterResume: SABE_FOZU_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "malasoz",
+    label: "Zodo Pazelof",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Pazelof_Resume",
+    sheetTabName: "Zodo-DE",
+    outputDir: "Zodo-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Zodo Padobo Pazelof",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | AI and ML practitioner",
+    masterResume: ZODO_PAZELOF_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
