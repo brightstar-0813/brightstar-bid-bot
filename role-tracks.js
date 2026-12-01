@@ -356,6 +356,7 @@ export function resolveRoleTrackForPerson(person) {
     id === "ewerton-luis" ||
     id === "patrick-clerveaux" ||
     id === "xuan-zhao" ||
+    id === "seth-poynter" ||
     id === "david-oliveira-de" ||
     id === "victor-holanda-de" ||
     id === "everton-julio-de"

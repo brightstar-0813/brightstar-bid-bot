@@ -19,7 +19,8 @@ import {
   THAYANNE_LOPES_DE_MASTER,
   VICTOR_HOLANDA_DE_MASTER,
   VICTOR_HOLANDA_SF_MASTER,
-  XUAN_ZHAO_MASTER
+  XUAN_ZHAO_MASTER,
+  SETH_POYNTER_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
@@ -766,6 +767,40 @@ export const BUILTIN_PROFILES = [
     hispanicLatino: "",
     signatureTitle: "Senior Data Engineer | Big Data Engineering | Data Analytics & Machine Learning",
     masterResume: XUAN_ZHAO_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "seth-poynter",
+    label: "Seth Poynter",
+    roleTrack: "de",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Poynter_Resume",
+    sheetTabName: "Seth-DE",
+    outputDir: "Seth-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Seth Martin Poynter",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | AI and ML practitioner",
+    masterResume: SETH_POYNTER_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []
