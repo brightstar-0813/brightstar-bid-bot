@@ -8351,6 +8351,36 @@
   }
   // @pure-end search-label
 
+  // @pure-begin non-form-action (tests/autofill-non-form-action.test.js runs this block alone)
+  /**
+   * Labels that look like Submit but are never the application's Submit:
+   * - notification / feed items with a relative time ("Your profile is complete! 3 months ago",
+   *   Himalayas header dropdown → false "Reached Submit", #11/#57/#82/#85, 2026-12-01);
+   * - referral links ("Submit a Referral", iCIMS job page, #124, 2026-12-01).
+   */
+  function isNonFormActionLabel(text) {
+    const t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t) return false;
+    if (/\b(\d+|an?|one)\s+(second|minute|hour|day|week|month|year)s?\s+ago\b/i.test(t)) return true;
+    if (/\b(just now|yesterday)\s*$/i.test(t) && t.split(" ").length > 2) return true;
+    if (/\brefer(ral|rals|\s+a\s+friend|\s+someone)?\b/i.test(t) && !/\bappl(y|ication)\b/i.test(t)) return true;
+    return false;
+  }
+  // @pure-end non-form-action
+
+  /** Control inside a notification panel, dropdown menu or alert feed (never a form step). */
+  function isNotificationOrMenuControl(el) {
+    try {
+      return Boolean(
+        el?.closest?.(
+          '[role="menu"], [role="menuitem"], [role="feed"], [aria-label*="notification" i]'
+        )
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /** Button inside a site search box (role=search, or a form whose only text fields are search queries). */
   function isSiteSearchControl(el) {
     try {
@@ -8638,6 +8668,7 @@
         }
         if (!autoCls && isBookmarkSaveLabel(text)) continue;
         if (!autoCls && (isSiteSearchLabel(text) || isSiteSearchControl(btn))) continue;
+        if (!autoCls && (isNonFormActionLabel(text) || isNotificationOrMenuControl(btn))) continue;
         const cls = autoCls || classifyActionButton(text);
         if (cls === "next" && !next) next = { type: "next", el: btn, text: text || "Next" };
         else if (cls === "review" && !review) review = { type: "review", el: btn, text };
