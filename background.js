@@ -29,9 +29,16 @@ import {
   addAppliedCompanies,
   findAppliedCompanyInHistory,
   appliedHistoryOfPerson,
-  sameJobAppliedVerdict
+  sameJobAppliedVerdict,
+  isPlaceholderCompany
 } from "./job-dedupe.js";
-import { canFetchJdFromLink, cleanJobPageText, isUsableJdText } from "./jd-from-page.js";
+import {
+  canFetchJdFromLink,
+  cleanJobPageText,
+  companyFromJdText,
+  isUsableJdText,
+  pickEmployerName
+} from "./jd-from-page.js";
 import {
   buildCoverLetterPrompt,
   buildPrompt,
@@ -262,6 +269,7 @@ import {
   stripWritingBlockFence,
   coverLetterCompleteness,
   coverLetterProblem,
+  coverSendRescueStep,
   extractCoverLetterText,
   isCompleteCoverLetter,
   looksLikeCoverLetterBody,
@@ -1481,13 +1489,20 @@ async function writeCoverLetterInChatGptTab(coverPrompt) {
   if (typeof tab?.id !== "number") return "";
   await focusTabForInput(tab.id).catch(() => {});
   await waitOutChatGptRateLimit(tab.id).catch(() => {});
-  const reply = await automateChatGpt(tab.id, coverPrompt, {
-    provider: AI_PROVIDERS.CHATGPT,
-    newChat: true,
-    expectResumeJson: false,
-    rememberGlobalChat: false,
-    statusLabel: "Codex letter incomplete — writing the cover letter in ChatGPT…"
-  });
+  let reply = "";
+  try {
+    reply = await automateChatGpt(tab.id, coverPrompt, {
+      provider: AI_PROVIDERS.CHATGPT,
+      newChat: true,
+      expectResumeJson: false,
+      rememberGlobalChat: false,
+      statusLabel: "Codex letter incomplete — writing the cover letter in ChatGPT…"
+    });
+  } catch (err) {
+    if (!/never started a reply/i.test(String(err?.message || err))) throw err;
+    reply = await rescueCoverLetterAfterSendFail(tab.id, AI_PROVIDERS.CHATGPT);
+    if (!reply) throw err;
+  }
   const fromReply = extractCoverLetterText(reply);
   if (fromReply && looksLikeCoverLetterBody(fromReply)) return fromReply;
   const latest = await readLatestAssistantPlainText(tab.id);
@@ -4018,26 +4033,91 @@ function readJobDescriptionInPage() {
   return best.length >= 400 ? best : String(body.innerText || "");
 }
 
-/** Open the job link in a background tab, read the posting text, close the tab. */
-async function fetchJdTextFromLink(url) {
-  if (!canFetchJdFromLink(url)) return "";
+/**
+ * Runs in the job page: employer-name candidates, best first (JSON-LD hiringOrganization,
+ * Indeed's company header "Pennant Solutions Group - Richmond, VA", itemprop, company-name
+ * classes). Self-contained (serialized by executeScript); pickEmployerName cleans them.
+ */
+function readJobEmployerCandidatesInPage() {
+  const out = [];
+  const push = (v) => {
+    const t = String(v || "").replace(/\s+/g, " ").trim();
+    if (t && t.length <= 200) out.push(t);
+  };
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== "object" || depth > 6) return;
+    if (Array.isArray(node)) {
+      node.forEach((n) => walk(n, depth + 1));
+      return;
+    }
+    const org = node.hiringOrganization;
+    if (org) push(typeof org === "string" ? org : org.name);
+    if (node["@graph"]) walk(node["@graph"], depth + 1);
+  };
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      walk(JSON.parse(s.textContent || ""));
+    } catch {
+      /* bad JSON-LD */
+    }
+  }
+  const sels = [
+    '[data-testid="inlineHeader-companyName"]',
+    '[data-testid="jobsearch-CompanyInfoContainer"] [data-company-name]',
+    "[data-company-name]",
+    '[data-testid="jobsearch-CompanyInfoContainer"] a',
+    '[itemprop="hiringOrganization"] [itemprop="name"]',
+    '[class*="company-name" i]',
+    '[class*="companyName" i]'
+  ];
+  for (const sel of sels) {
+    for (const el of document.querySelectorAll(sel)) {
+      push(el.getAttribute?.("data-company-name") || el.innerText || el.textContent);
+      if (out.length > 12) return out;
+    }
+  }
+  return out;
+}
+
+/**
+ * Open the job link in a background tab, read the posting text (and, with wantCompany, the
+ * employer name), close the tab. → { text, company }.
+ */
+async function fetchJobPageFromLink(url, { wantText = true, wantCompany = false } = {}) {
+  const empty = { text: "", company: "" };
+  if (!canFetchJdFromLink(url)) return empty;
   let tabId = null;
   try {
     const tab = await chrome.tabs.create({ url, active: false });
     tabId = tab?.id ?? null;
-    if (typeof tabId !== "number") return "";
+    if (typeof tabId !== "number") return empty;
     await waitForTabComplete(tabId, 30000).catch(() => {});
     await sleep(2500); // JS-rendered boards fill the description after "complete"
-    const results = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: readJobDescriptionInPage
-    });
-    return cleanJobPageText(results?.[0]?.result || "");
+    let text = "";
+    let company = "";
+    if (wantText) {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: readJobDescriptionInPage
+      });
+      text = cleanJobPageText(results?.[0]?.result || "");
+    }
+    if (wantCompany) {
+      const res = await chrome.scripting
+        .executeScript({ target: { tabId }, func: readJobEmployerCandidatesInPage })
+        .catch(() => null);
+      company = pickEmployerName(res?.[0]?.result || []);
+    }
+    return { text, company };
   } catch {
-    return "";
+    return empty;
   } finally {
     if (typeof tabId === "number") await chrome.tabs.remove(tabId).catch(() => {});
   }
+}
+
+async function fetchJdTextFromLink(url) {
+  return (await fetchJobPageFromLink(url)).text;
 }
 
 function waitForTabComplete(tabId, timeoutMs = 15000) {
@@ -5561,6 +5641,42 @@ async function nudgeStuckAiComposerSend(tabId, provider) {
         if (typeof btn.click === "function") btn.click();
         else btn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
         await sleep(600);
+        // Click swallowed (prompt still in the box, nothing streaming): submit the composer
+        // form, then Enter — one at a time, same order as the résumé send path.
+        const stillThere = () => {
+          const el = findInput();
+          return String(el?.innerText || el?.textContent || el?.value || "").trim().length >= 80;
+        };
+        const streaming = () => {
+          const s =
+            document.querySelector("button[data-testid='stop-button']") ||
+            document.querySelector("button[aria-label='Stop streaming']") ||
+            document.querySelector("button[aria-label='Stop generating']");
+          return Boolean(s && s.offsetParent !== null);
+        };
+        if (stillThere() && !streaming()) await sleep(900); // slow UI: let a real send clear the box
+        if (stillThere() && !streaming()) {
+          const form = input.closest?.("form");
+          if (form && typeof form.requestSubmit === "function") {
+            try {
+              form.requestSubmit();
+            } catch {
+              /* no submit handler */
+            }
+            await sleep(600);
+          }
+          if (stillThere() && !streaming()) {
+            const el = findInput() || input;
+            el.focus();
+            const opts = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+            el.dispatchEvent(new KeyboardEvent("keydown", opts));
+            el.dispatchEvent(new KeyboardEvent("keypress", opts));
+            el.dispatchEvent(new KeyboardEvent("keyup", opts));
+            await sleep(600);
+            return { nudged: true, reason: stillThere() ? "clicked+enter-still-there" : "clicked+enter" };
+          }
+          return { nudged: true, reason: "clicked+submit" };
+        }
         return { nudged: true, reason: "clicked" };
       }
     });
@@ -5568,6 +5684,42 @@ async function nudgeStuckAiComposerSend(tabId, provider) {
   } catch (err) {
     return { nudged: false, reason: String(err?.message || err || "error") };
   }
+}
+
+/**
+ * Cover letter after "never started a reply": bring the AI tab to the front; if the prompt is
+ * still in the composer press Send once more (never re-paste), then wait up to `waitMs` for a
+ * finished letter. Returns the letter text or "" (2026-12-02, 3/3 send failures).
+ */
+async function rescueCoverLetterAfterSendFail(tabId, provider, { waitMs = 90000 } = {}) {
+  await focusTabForInput(tabId);
+  // An older letter already on the page is not this row's reply.
+  const before = extractCoverLetterText(await readLatestAssistantPlainText(tabId).catch(() => ""));
+  const composer = await readAiComposerSendState(tabId, provider);
+  const step = coverSendRescueStep(composer, { nudges: 3, finalRescueDone: false });
+  if (step === "final") {
+    await setStatus("Cover letter: prompt still in the composer — pressing Send once more…");
+    await nudgeStuckAiComposerSend(tabId, provider);
+  } else if (step === "empty") {
+    return ""; // nothing to press — the caller sends afresh
+  }
+  const started = Date.now();
+  let last = "";
+  let stable = 0;
+  while (Date.now() - started < waitMs) {
+    await sleep(3000);
+    await chrome.storage.local.set({ generation_heartbeat: Date.now() }).catch(() => {});
+    const state = await readAiComposerSendState(tabId, provider);
+    const plain = await readLatestAssistantPlainText(tabId).catch(() => "");
+    const letter = extractCoverLetterText(plain);
+    if (letter && letter !== before && looksLikeCoverLetterBody(letter) && !state.generating) {
+      stable = letter === last ? stable + 1 : 0;
+      last = letter;
+      if (stable >= 1) return letter;
+    }
+    if (!state.generating && state.stuck && Date.now() - started > 30000) return "";
+  }
+  return "";
 }
 
 /** True when the tab shows an empty composer and zero assistant messages. */
@@ -9197,6 +9349,10 @@ async function automateChatGpt(tabId, prompt, options = {}) {
   let qaStableHits = 0;
   /** Cover-letter / Q&A: how many times we re-clicked Send on a stuck composer. */
   let stuckSendNudges = 0;
+  /** Cover letter: one extra Send click before "never started a reply", even after 3 nudges. */
+  let finalRescueDone = false;
+  let sendFailExtraSec = 0;
+  let lastCoverFocusSec = 0;
   const pollHarvest = () => chatgptPollState(tabId, { harvestJson: expectResumeJson });
 
   function freshQaAnswer(text) {
@@ -9572,7 +9728,20 @@ async function automateChatGpt(tabId, prompt, options = {}) {
     // burning the whole timeout — the caller retries with a fresh chat.
     // Cover letters / Q&A: give Send more time, and re-click if the prompt is
     // still sitting in the composer (common after PDF focus steal).
-    const sendFailSec = expectResumeJson ? 120 : 90;
+    const sendFailSec = (expectResumeJson ? 120 : 90) + sendFailExtraSec;
+    // Cover letter, nothing started yet: keep the AI tab in front (a backgrounded tab swallowed
+    // Send 3/3 on 2026-12-02). Q&A answers run during autofill — never steal focus there.
+    if (
+      replyKind === "letter" &&
+      !expectResumeJson &&
+      !sawGeneration &&
+      !state.generating &&
+      elapsedSec >= 6 &&
+      elapsedSec - lastCoverFocusSec >= 10
+    ) {
+      lastCoverFocusSec = elapsedSec;
+      await focusTabForInput(tabId);
+    }
     if (!expectResumeJson && !sawGeneration && !state.generating && elapsedSec >= 12) {
       const nudgeAt = stuckSendNudges === 0 ? 12 : stuckSendNudges === 1 ? 28 : 50;
       if (elapsedSec >= nudgeAt && stuckSendNudges < 3) {
@@ -9612,10 +9781,17 @@ async function automateChatGpt(tabId, prompt, options = {}) {
         if (looksLikeCoverLetterBody(plain)) return plain;
         // Last chance: prompt may still be unsent in the box.
         const composer = await readAiComposerSendState(tabId, provider);
-        if (composer.stuck && stuckSendNudges < 3) {
-          stuckSendNudges += 1;
+        const rescue = coverSendRescueStep(composer, { nudges: stuckSendNudges, finalRescueDone });
+        if (rescue === "wait") continue; // composer shows a reply streaming — keep polling
+        if (rescue === "nudge" || rescue === "final") {
+          if (rescue === "final") finalRescueDone = true;
+          else stuckSendNudges += 1;
           await setStatus(`Last try: clicking ${providerLabel} Send before failing…`);
           await nudgeStuckAiComposerSend(tabId, provider);
+          if (rescue === "final") {
+            // Give the rescued Send its own window instead of failing on the next poll.
+            sendFailExtraSec += 45;
+          }
           continue;
         }
       }
@@ -10097,14 +10273,14 @@ async function saveResumeAndCoverLetter(
             await setStatus("Cover letter already on the page — saving it.");
             break;
           }
-          // Prior attempt may have left the prompt unsent — click Send before re-paste.
+          // Prior attempt may have left the prompt unsent — press Send again (tab in front) and
+          // wait for the reply instead of re-pasting the prompt.
           await focusTabForInput(tabId);
           const stuck = await readAiComposerSendState(tabId, provider);
-          if (stuck.stuck) {
+          if (stuck.stuck || stuck.generating) {
             await setStatus("Prior cover prompt still in composer — clicking Send…");
-            await nudgeStuckAiComposerSend(tabId, provider);
-            await sleep(2500);
-            const afterNudge = await pickCover("");
+            const rescued = await rescueCoverLetterAfterSendFail(tabId, provider, { waitMs: 60000 });
+            const afterNudge = finishedLetter(rescued) ? rescued : await pickCover("");
             if (finishedLetter(afterNudge)) {
               coverOutput = afterNudge;
               await setStatus("Cover letter arrived after Send nudge — saving it.");
@@ -10149,6 +10325,16 @@ async function saveResumeAndCoverLetter(
           // Skip/Stop must end the row, not count as a failed letter attempt.
           if (/__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
           coverTrail.push(`${aiProviderLabel(provider)} ${attempt}: ${String(attemptErr?.message || attemptErr)}`);
+          if (attempt === 3 && /never started a reply/i.test(String(attemptErr?.message || attemptErr))) {
+            // Last attempt: one more Send on a stuck composer before failing the letter.
+            const rescued = await rescueCoverLetterAfterSendFail(tabId, provider);
+            const picked = finishedLetter(rescued) ? rescued : await pickCover("");
+            if (finishedLetter(picked)) {
+              coverOutput = picked;
+              await setStatus("Cover letter arrived after the last Send rescue — saving it.");
+              break;
+            }
+          }
           // The account's message limit: another prompt in this chat would hit it too.
           if (attempt === 3 || attemptErr?.messageLimit) throw attemptErr;
           await setStatus(
@@ -11897,12 +12083,20 @@ async function runBatchLoop(outputDir) {
         return;
       }
 
+      // No employer on the row ("Company" placeholder): read it from the job page / JD before
+      // the precheck, the folder and the documents use the name (2026-12-02).
+      const needsEmployer = isPlaceholderCompany(next.company);
+      let pageEmployer = "";
       if (!String(next.jdText || "").trim()) {
         // Empty JD cell: read the posting from the job link before giving up.
         let pageJd = "";
         if (canFetchJdFromLink(next.jdLink)) {
           await setStatus(`Row ${next.csvRow}: job description empty — reading it from the job link…`);
-          pageJd = await fetchJdTextFromLink(next.jdLink).catch(() => "");
+          const page = await fetchJobPageFromLink(next.jdLink, { wantCompany: needsEmployer }).catch(
+            () => ({ text: "", company: "" })
+          );
+          pageJd = page.text;
+          pageEmployer = page.company;
         }
         if (!isUsableJdText(pageJd)) {
           await updateQueueJob(next.csvRow, {
@@ -11915,6 +12109,21 @@ async function runBatchLoop(outputDir) {
         }
         next.jdText = pageJd;
         await updateQueueJob(next.csvRow, { jdText: pageJd });
+      }
+      if (needsEmployer) {
+        let employer = pageEmployer || companyFromJdText(next.jdText);
+        if (!employer && canFetchJdFromLink(next.jdLink)) {
+          await setStatus(`Row ${next.csvRow}: employer missing — reading it from the job link…`);
+          const page = await fetchJobPageFromLink(next.jdLink, { wantText: false, wantCompany: true }).catch(
+            () => ({ text: "", company: "" })
+          );
+          employer = page.company;
+        }
+        if (employer) {
+          next.company = employer;
+          await updateQueueJob(next.csvRow, { company: employer });
+          await setStatus(`Row ${next.csvRow}: employer missing — read "${employer}" from the job page.`);
+        }
       }
 
       // Eligibility rules (residency, relocation, non-US, closed) BEFORE ChatGPT.

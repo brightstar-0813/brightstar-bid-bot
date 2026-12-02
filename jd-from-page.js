@@ -6,7 +6,47 @@
  * Pure helpers — no chrome.* — so tests can import them.
  */
 
+import { isPlaceholderCompany } from "./job-dedupe.js";
+
 const BLOCKED_JD_HOSTS = [/(^|\.)linkedin\.com$/i];
+
+// Job boards / aggregators whose name shows up where the employer should be.
+const JOB_BOARD_NAME_RE =
+  /^(?:indeed|linkedin|glassdoor|ziprecruiter|monster|careerbuilder|dice|simplyhired|skipthedrive|jobright|himalayas|builtin|built in|jobgether|google|talent\.com|adzuna|lensa|jooble)(?:\.com)?$/i;
+
+/**
+ * Real employer name from job-page candidates (JSON-LD hiringOrganization, Indeed company
+ * header, …), first usable one wins. Sheet rows with no company used to become "Company"
+ * in the folder, the documents and applied_companies (2026-12-02).
+ * "Pennant Solutions Group - Richmond, VA" → "Pennant Solutions Group". "" when none fits.
+ */
+export function pickEmployerName(candidates = []) {
+  for (const raw of Array.isArray(candidates) ? candidates : [candidates]) {
+    let name = String(raw || "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!name) continue;
+    name = name.split(/\s+[-–—·|•]\s+/)[0];
+    name = name
+      .replace(/\b\d(?:\.\d)?\s*(?:out of 5 stars?|stars?)\b.*$/i, "")
+      .replace(/\b[\d,]+\s+reviews?\b.*$/i, "")
+      .replace(/\s*\d(?:\.\d)\s*★?\s*$/, "")
+      .replace(/[\s,;:|·•]+$/, "")
+      .trim();
+    if (name.length < 2 || name.length > 80) continue;
+    if (JOB_BOARD_NAME_RE.test(name) || isPlaceholderCompany(name)) continue;
+    return name;
+  }
+  return "";
+}
+
+/** Employer from an explicit "Company: X" / "Employer: X" line of the JD text, else "". */
+export function companyFromJdText(text) {
+  const m = String(text || "").match(
+    /^[ \t]*(?:company(?: name)?|employer|hiring (?:company|organization)|organization)[ \t]*:[ \t]*([^\n]{2,80})$/im
+  );
+  return m ? pickEmployerName([m[1]]) : "";
+}
 
 /** http(s) link we may open to read the JD (never LinkedIn — user rule 2026-11-14). */
 export function canFetchJdFromLink(url) {
