@@ -315,6 +315,23 @@ export function extractCoverLetterText(text) {
 }
 
 /**
+ * Cover-letter Send rescue (2026-12-02: "never started a reply" 3/3 with the prompt left in
+ * the composer). From the composer state ({ composerChars, generating, stuck }):
+ * - "wait"    — a reply is streaming: keep polling, never re-paste;
+ * - "nudge"   — prompt still in the box, nudges left (< maxNudges): press Send again;
+ * - "final"   — prompt still in the box, nudges used up: one last Send click before failing;
+ * - "give-up" — prompt still in the box after the final click;
+ * - "empty"   — box empty and nothing streaming: no Send to press (re-paste is the caller's call).
+ */
+export function coverSendRescueStep(composer = {}, { nudges = 0, finalRescueDone = false, maxNudges = 3 } = {}) {
+  if (composer?.generating) return "wait";
+  const stuck = Boolean(composer?.stuck) || Number(composer?.composerChars || 0) >= 80;
+  if (!stuck) return "empty";
+  if (nudges < maxNudges) return "nudge";
+  return finalRescueDone ? "give-up" : "final";
+}
+
+/**
  * Newest assistant prose on a ChatGPT/Claude page.
  * Delegates to chatgpt-dom-harvest.js (injected in the isolated world) so a
  * conversation turn that also contains the user prompt is still readable.
