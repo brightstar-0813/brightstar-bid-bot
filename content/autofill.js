@@ -538,7 +538,15 @@
       "employed by",
       "previously employed",
       "worked in the past",
-      "any subsidiary"
+      "any subsidiary",
+      // Standard answer "applied / worked here before = No" (Paylocity "Have you applied with us before?").
+      "applied with us before",
+      "applied with us",
+      "applied here before",
+      "applied to this company",
+      "applied for a job with us",
+      "applied before",
+      "previously applied to"
     ],
     relatedToEmployee: [
       "closely related",
@@ -642,6 +650,7 @@
       "hourly rate for this job"
     ],
     hourlyRate: ["hourly rate", "hourly pay", "pay rate", "rate per hour"],
+    salaryType: ["salary type", "desired salary type", "pay type", "compensation type", "salary basis", "pay basis"],
     earliestStartDate: [
       "start date",
       "earliest start",
@@ -772,6 +781,7 @@
     "schoolName",
     "fieldOfStudy",
     "graduationDate",
+    "salaryType",
     "salaryExpectation",
     "hourlyRate",
     "earliestStartDate",
@@ -891,7 +901,8 @@
     "workedForCompanyBefore",
     "relatedToEmployee",
     "governmentEmployee",
-    "governmentEthicsRecusal"
+    "governmentEthicsRecusal",
+    "salaryType"
   ]);
 
   const VALUE_LABELS = {
@@ -929,6 +940,10 @@
     termsConsent: { yes: ["Yes"], no: ["No"] },
     postEmploymentRestrictions: { yes: ["Yes"], no: ["No"] },
     workedForCompanyBefore: { yes: ["Yes"], no: ["No"] },
+    salaryType: {
+      yearly: ["Yearly", "Annual", "Annually", "Annual Salary", "Salary", "Per Year", "Year"],
+      hourly: ["Hourly", "Per Hour", "Hour"]
+    },
     relatedToEmployee: { yes: ["Yes"], no: ["No"] },
     governmentEmployee: { yes: ["Yes"], no: ["No"] },
     governmentEthicsRecusal: { yes: ["Yes"], no: ["No"] },
@@ -1091,6 +1106,33 @@
     return expandValueCandidatesRaw(key, raw);
   }
 
+  // @pure-begin degree-level (tests/autofill-degree-level.test.js runs this block alone)
+  const DEGREE_LEVEL_LABELS = {
+    doctorate: ["Doctorate", "Doctoral Degree", "Doctorate Degree", "PhD", "Ph.D.", "Doctor of Philosophy"],
+    master: ["Master's Degree", "Masters Degree", "Master's", "Masters", "Master", "Graduate Degree"],
+    bachelor: ["Bachelor's Degree", "Bachelors Degree", "Bachelor's", "Bachelors", "Bachelor", "Bachelor Degree", "4 Year Degree", "Undergraduate Degree"],
+    associate: ["Associate's Degree", "Associates Degree", "Associate's", "Associates", "Associate", "Associate Degree", "2 Year Degree"]
+  };
+
+  /** Degree-level option labels for a free-text degree ("B.S. in Computer Science" → Bachelor's …). */
+  function degreeLevelCandidates(text) {
+    const t = String(text || "")
+      .toLowerCase()
+      .replace(/[‘’`]/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return [];
+    const compact = t.replace(/\./g, "");
+    let level = "";
+    if (/\b(doctor(ate|al)?|ph ?d)\b/.test(compact) || /^(dsc|edd|dba)\b/.test(compact)) level = "doctorate";
+    else if (/\bmaster'?s?\b/.test(t) || /^(ms|msc|ma|mba|meng|mtech|mca|mfa|mpa|mph|mis)\b/.test(compact)) level = "master";
+    else if (/\bbachelor'?s?\b/.test(t) || /\bundergraduate degree\b/.test(t) || /^(bs|bsc|ba|be|btech|beng|bba|bca|bfa|bcom|bas)\b/.test(compact)) {
+      level = "bachelor";
+    } else if (/\bassociate'?s?\b/.test(t) || /^(aa|as|aas)\b/.test(compact)) level = "associate";
+    return level ? [...DEGREE_LEVEL_LABELS[level]] : [];
+  }
+  // @pure-end degree-level
+
   function expandValueCandidatesRaw(key, raw) {
     const out = [raw];
     const map = VALUE_LABELS[key];
@@ -1126,6 +1168,21 @@
         ([, label]) => normalize(label) === normalize(raw)
       );
       if (byName && !out.includes(byName[0])) out.push(byName[0]);
+    }
+    if (key === "earliestStartDate" && /^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
+      // A start-date picker with choices ("Immediately", "2 weeks") takes the "immediately" option.
+      for (const label of ["Immediately", "Immediate", "ASAP", "As soon as possible", "Now"]) {
+        if (!out.includes(label)) out.push(label);
+      }
+    }
+    if (key === "highestDegree") {
+      // Level labels first: a degree picker matched "Other" for "Bachelor of Science in …".
+      const levels = degreeLevelCandidates(raw);
+      if (levels.length) {
+        const rest = out.filter((c) => !levels.includes(c));
+        out.length = 0;
+        out.push(...levels, ...rest);
+      }
     }
     if (key === "phoneCountryCode") {
       if (/united states|usa|\bus\b/i.test(raw)) {
@@ -1699,7 +1756,10 @@
       .replace(/[\[\]_.-]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-    if (nameId && isTrackingNoiseLabel(nameId)) return true;
+    // Breezy names its placeholder-only Full Name input "cName" (a short token that reads as a
+    // tracker id). A placeholder that names an identity field wins over the name/id check.
+    const identityPlaceholder = placeholderIdentityKey(el?.getAttribute?.("placeholder") || "");
+    if (nameId && !identityPlaceholder && isTrackingNoiseLabel(nameId)) return true;
     if (el?.getAttribute?.("aria-hidden") === "true") return true;
     if (el?.closest?.('[aria-hidden="true"], [hidden], noscript, template')) return true;
     // React-Select keeps a tiny absolute input inside a visible control — never drop those.
@@ -2055,7 +2115,7 @@
           continue;
         }
         if (key === "portfolioUrl" && /\blinkedin\b/.test(primary)) continue;
-        if (key === "workedForCompanyBefore" && !/\b(worked|employed|subsidiary|past|before)\b/.test(primary)) {
+        if (key === "workedForCompanyBefore" && !/\b(worked|employed|subsidiary|past|before|applied)\b/.test(primary)) {
           continue;
         }
         if (key === "relatedToEmployee" && !/\b(related|relationship)\b/.test(primary)) continue;
@@ -5182,6 +5242,10 @@
       const labelNorm = labelTextForControl(el);
       const questionLabel = displayQuestionLabel(el) || questionTextForAi(el);
       if (!labelNorm && !questionLabel) continue;
+      // Employer / school facts the profile lacks (reason for leaving, GPA, supervisor,
+      // employer address, graduation) stay blank — never AI text.
+      if (isInsideFilledHistoryBlock(el)) continue;
+      if (isHistoryFactLabel(questionLabel, { text: true }) || isHistoryFactLabel(labelNorm, { text: true })) continue;
       if (isTrackingNoiseLabel(questionLabel) || isTrackingNoiseControl(el, questionLabel)) continue;
       if (isBareChoiceOptionLabel(questionLabel)) continue;
       if (isPlaceholderFieldLabel(questionLabel) || isDomChromeQuestionLabel(questionLabel)) continue;
@@ -5308,6 +5372,7 @@
       const label = sanitizeFieldLabel(captureQuestionText(el));
       if (!label) continue;
       if (LEARN_SENSITIVE_RE.test(label)) continue;
+      if (isHistoryFactLabel(label)) continue;
       if (isPlaceholderFieldLabel(label) || isDomChromeQuestionLabel(label) || isInstructionalFieldLabel(label)) continue;
       const labelNorm = normalize(label);
       if (!labelNorm || labelNorm.length < 6) continue;
@@ -5912,27 +5977,81 @@
       const last = String(applicantInfo?.lastName || "").trim();
       return [first, last].filter(Boolean).join(" ");
     }
-    if (key === "signatureDate") {
+    if (key === "signatureDate" || key === "earliestStartDate") {
+      // Standard answer (all profiles): start date = immediately (today).
       const d = new Date();
       return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}/${d.getFullYear()}`;
     }
+    // Standard answers (all profiles): applied / worked here before = No; salary is asked per year.
+    if (key === "workedForCompanyBefore") return "no";
+    if (key === "salaryType") return "yearly";
     // Do NOT invent compliance / EEO / how-heard answers when the profile is blank.
     // Those specific questions are answered by the Q&A bank or OpenAI leftovers instead.
     return "";
   }
 
+  // @pure-begin select-placeholder (tests/autofill-select-placeholder.test.js runs this block alone)
+  /**
+   * Placeholder wording of a native <select>'s "nothing chosen" option. Breezy 2026-12-02
+   * (`section_*_question_N` selects) shows "Select an option…": the old short lists
+   * (select one / please select / choose) read it as an answer, so the select was neither
+   * filled nor reported as a blank required field.
+   */
+  function isSelectPlaceholderText(text) {
+    const t = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[\s*:.…]+$/u, "")
+      .trim()
+      .toLowerCase();
+    if (!t) return true;
+    if (/^[-–—_\s]+$/.test(t)) return true;
+    if (/^[-–—\s]*(select|choose|pick)[-–—\s]*$/.test(t)) return true;
+    return /^(please |click to )?(select|choose|pick)( (one|an? (option|answer|response|value|item|choice)|your (answer|response|option|choice)|from (the )?list|below|here|all that apply|one option))?$/.test(
+      t
+    ) ||
+      /^(none selected|no selection|nothing selected|not selected|make a selection|-- ?select ?--)$/.test(t);
+  }
+
+  /** True when a native <select> option is its empty / placeholder choice. */
+  function selectOptionIsEmpty(option) {
+    if (!option) return true;
+    const text = String(option.text ?? option.textContent ?? "").trim();
+    const value = String(option.value ?? "");
+    if (isSelectPlaceholderText(text)) return true;
+    // A blank-valued first option whose text trails off ("Select…") is the prompt row.
+    return option.index === 0 && value === "" && /(\.\.\.|…)\s*$/u.test(text);
+  }
+
+  /** Visible text of a custom select's value box counts as a choice (not a prompt, not long help text). */
+  function customSelectChoiceText(text) {
+    const t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 80) return false;
+    if (isSelectPlaceholderText(t)) return false;
+    return !/^(no results( found)?|loading|required|this field is required)\b/i.test(t);
+  }
+  // @pure-end select-placeholder
+
+  function selectedOptionIsEmpty(select) {
+    const opt = select?.options?.[select.selectedIndex];
+    if (!opt) return true;
+    return selectOptionIsEmpty({
+      text: cleanLabelText(opt.textContent || opt.value || ""),
+      value: opt.value,
+      index: select.selectedIndex
+    });
+  }
+
   function isPlaceholderChoiceValue(text) {
     const t = cleanLabelText(text);
-    return !t || /^(select one|please select|choose|--|-)$/i.test(t);
+    return !t || /^(select one|please select|choose|--|-)$/i.test(t) || isSelectPlaceholderText(t);
   }
 
   function isChoiceControlEmpty(el) {
     if (!el) return false;
     const tag = el.tagName.toLowerCase();
     if (tag === "select") {
-      const opt = el.options?.[el.selectedIndex];
-      const t = cleanLabelText(opt?.textContent || opt?.value || "");
-      return isPlaceholderChoiceValue(t);
+      return selectedOptionIsEmpty(el);
     }
     if (el.type === "radio" && el.name) {
       const checked = document.querySelector(
@@ -6104,6 +6223,7 @@
       if (!isChoiceControlEmpty(el)) continue;
       const key = matchApplicantKeyFromControl(el);
       if (!key) continue;
+      if (HISTORY_BLOCK_SKIP_KEYS.has(key) && isInsideFilledHistoryBlock(el)) continue;
       const value = resolveApplicantValue(applicantInfo, key);
       if (!value) continue;
       if (await fillControl(el, value, key)) {
@@ -6122,6 +6242,128 @@
   function isHistoryFilled(el) {
     return el?.getAttribute?.("data-resume-bot-history") === "1";
   }
+
+  // @pure-begin history-block (tests/autofill-history-block.test.js runs this block alone)
+  /** name / id of a control that belongs to a work / education history entry (Paylocity: workHistory.companyPhone.0). */
+  function isHistoryBlockId(text) {
+    return /(work|employment|education|job|employer)[-_ .]?(history|experience)/i.test(String(text || ""));
+  }
+
+  /**
+   * Fields inside a history entry that the profile does not hold: reason for leaving,
+   * supervisor, employer address / phone, GPA. They are left blank (a Paylocity run put the
+   * HOME address in every employer block and AI text in "Reason for Leaving", 2026-11-18).
+   * opts.text: also count free-text graduation fields (filled by the history step or left blank).
+   */
+  function isHistoryFactLabel(label, opts = {}) {
+    const t = String(label || "")
+      .toLowerCase()
+      .replace(/[‘’`]/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return false;
+    if (/\breasons? (for|of) (leaving|departure|separation)\b|\bwhy did you leave\b|\breason you left\b|\bleaving reason\b/.test(t)) return true;
+    if (/\bgpa\b|\bgrade point\b|\bcumulative grade\b/.test(t)) return true;
+    if (/\bsupervisor\b|\bmanager'?s? (name|phone|title|email)\b|\breports? to\b|\bmay we contact\b|\bcontact (this|your) (employer|supervisor)\b/.test(t)) return true;
+    if (/\b(employer|company)('s)? (address|street|phone|telephone|city|state|zip|postal|county)\b/.test(t)) return true;
+    if (opts.text && /\bgraduat/.test(t)) return true;
+    return false;
+  }
+
+  /**
+   * Values for a single "Start date" / "End date" box (text MM/YYYY first; Paylocity's
+   * txt-workHistory-startDate-0 got "April" when month names led the list). Month names come
+   * last for a month-only picker that is labelled "Start date".
+   */
+  function historyFullDateValues(bundle = {}, opts = {}) {
+    const mmYyyy = bundle.monthNum && bundle.year ? `${bundle.monthNum}/${bundle.year}` : "";
+    const ordered = opts.native
+      ? [bundle.isoMonth, bundle.isoDate, mmYyyy]
+      : [mmYyyy, bundle.isoMonth, bundle.isoDate];
+    const out = [];
+    for (const v of [
+      ...ordered,
+      bundle.display,
+      bundle.year,
+      ...(Array.isArray(bundle.candidates) ? bundle.candidates : [])
+    ]) {
+      const s = String(v || "").trim();
+      if (s && !out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+
+  /** "Graduation date" / "Year graduated" style labels → "year" | "date" | "". */
+  function graduationFieldKind(label) {
+    const t = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    const grad =
+      /\b(graduation|completion) (date|year|month)\b|\b(date|year|month) (of )?(graduation|completion|graduated|completed)\b|\b(expected|anticipated) graduation\b|\bgraduated on\b|\bgraduation\b$/.test(
+        t
+      );
+    if (!grad) return "";
+    return /\byear\b/.test(t) && !/\bdate\b/.test(t) ? "year" : "date";
+  }
+  // @pure-end history-block
+
+  /**
+   * True for a control inside a work / education entry the history step filled (or whose
+   * name / id says history), never for the person's own contact block.
+   */
+  function isInsideFilledHistoryBlock(el) {
+    if (!el) return false;
+    if (isHistoryBlockId(`${el.name || ""} ${el.id || ""}`)) return true;
+    let node = el.parentElement;
+    for (let i = 0; i < 6 && node; i += 1, node = node.parentElement) {
+      if (!node.querySelector?.('[data-resume-bot-history="1"]')) continue;
+      if (node.querySelectorAll("input, select, textarea, [role='combobox']").length > 25) return false;
+      if (
+        node.querySelector(
+          'input[type="email"], input[autocomplete="email"], input[autocomplete="given-name"], input[name*="email" i], input[id*="email" i]'
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Standard yes/no defaults (applied / worked here before = No, salary type = Yearly) are
+   * choice answers: never typed into a free-text box ("Which companies have you worked for?").
+   */
+  const STANDARD_CHOICE_DEFAULT_KEYS = new Set(["workedForCompanyBefore", "salaryType"]);
+  function standardChoiceDefaultBlocked(el, key, applicantInfo = {}) {
+    if (!STANDARD_CHOICE_DEFAULT_KEYS.has(key)) return false;
+    if (String(applicantInfo?.[key] ?? "").trim()) return false;
+    const tag = String(el?.tagName || "").toLowerCase();
+    if (tag === "select") return false;
+    const type = String(el?.type || "").toLowerCase();
+    if (type === "radio" || type === "checkbox") return false;
+    if (String(el?.getAttribute?.("role") || "").toLowerCase() === "combobox" || looksLikeCombobox(el)) return false;
+    return true;
+  }
+
+  /** Applicant keys that belong to the person, never to an employer / school block. */
+  const HISTORY_BLOCK_SKIP_KEYS = new Set([
+    "addressLine1",
+    "addressLine2",
+    "city",
+    "state",
+    "zipCode",
+    "country",
+    "cityState",
+    "cityCountryOfResidence",
+    "phone",
+    "email",
+    "phoneDeviceType",
+    "phoneCountryCode",
+    "salaryExpectation",
+    "hourlyRate",
+    "earliestStartDate",
+    "graduationDate"
+  ]);
 
   function historyContext(el) {
     const parts = [
@@ -6218,6 +6460,9 @@
     }
 
     if (sectionKind === "education") {
+      // Graduation date / year: the entry's end (a year or a full date, never free text).
+      const grad = graduationFieldKind(label);
+      if (grad && !isCheck) return grad === "year" ? "gradYear" : "gradDate";
       if (/\b(school|university|college|institution)\b/.test(ctx) && !/\b(email|phone)\b/.test(ctx)) {
         return "school";
       }
@@ -6417,10 +6662,24 @@
       if (await fillHistoryValue(el, values)) filled.push(kind);
     };
 
+    const isNativeDate = (el) => /^(month|date)$/i.test(String(el?.type || ""));
+    const fullDate = (kind, bundle) => historyFullDateValues(bundle, { native: isNativeDate(slot[kind]) });
+
     if (sectionKind === "education") {
       await tryFill("school", [entry.school]);
-      await tryFill("degree", [entry.degree]);
+      // Degree pickers list levels ("Bachelor's Degree"); "Other" matched the free-text degree.
+      const degreeEl = slot.degree;
+      const degreeIsPicker =
+        degreeEl &&
+        (degreeEl.tagName === "SELECT" ||
+          String(degreeEl.getAttribute?.("role") || "").toLowerCase() === "combobox" ||
+          looksLikeCombobox(degreeEl));
+      const levels = degreeLevelCandidates(entry.degree);
+      await tryFill("degree", degreeIsPicker ? [...levels, entry.degree] : [entry.degree]);
       await tryFill("fieldOfStudy", [entry.fieldOfStudy, entry.degree]);
+      // Graduation: year only, or a full date only when the month is real (not the May default).
+      await tryFill("gradYear", [entry.end?.year]);
+      if (entry.endMonthKnown !== false) await tryFill("gradDate", fullDate("gradDate", entry.end));
     } else {
       await tryFill("company", [entry.company]);
       await tryFill("title", [entry.title]);
@@ -6430,7 +6689,7 @@
 
     await tryFill("startMonth", historyDateValues(entry.start));
     await tryFill("startYear", [entry.start?.year, entry.start?.display]);
-    await tryFill("startDate", historyDateValues(entry.start));
+    await tryFill("startDate", fullDate("startDate", entry.start));
     await tryFill("month", historyDateValues(entry.start));
     await tryFill("year", [entry.start?.year]);
 
@@ -6444,7 +6703,7 @@
     } else {
       await tryFill("endMonth", historyDateValues(entry.end));
       await tryFill("endYear", [entry.end?.year, entry.end?.display]);
-      await tryFill("endDate", historyDateValues(entry.end));
+      await tryFill("endDate", fullDate("endDate", entry.end));
     }
 
     return filled;
@@ -6674,6 +6933,153 @@
     return out;
   }
 
+  // @pure-begin contact-reassert (tests/autofill-contact-reassert.test.js runs this block alone)
+  /**
+   * Resume parsers (Paylocity, Breezy, Workable, …) overwrite email / phone / name with what
+   * they read from the PDF text layer — sometimes split words ("Jane Do e",
+   * "jane@ex ample.com"). After an upload, a contact field is refilled from the profile
+   * unless it already holds exactly the profile value (phone: same digits). A value that only
+   * matches once whitespace is removed is exactly the split-word case, so it is refilled.
+   */
+  function contactNeedsReassert(key, current, want) {
+    const w = String(want ?? "").trim();
+    if (!w) return false;
+    const c = String(current ?? "").trim();
+    if (!c) return true;
+    if (key === "phone") {
+      const cd = c.replace(/\D/g, "");
+      const wd = w.replace(/\D/g, "");
+      if (!wd) return false;
+      if (cd === wd) return false;
+      // Country code on one side only: "+1 (231) 555-0100" vs "2315550100".
+      if (cd.length >= 10 && wd.length >= 10 && (cd.endsWith(wd) || wd.endsWith(cd))) return false;
+      return true;
+    }
+    if (key === "email") return c.toLowerCase() !== w.toLowerCase();
+    return c.replace(/\s+/g, " ") !== w.replace(/\s+/g, " ");
+  }
+  // @pure-end contact-reassert
+
+  const CONTACT_REASSERT_KEYS = new Set(["email", "phone", "firstName", "lastName", "fullName"]);
+
+  /** Refill contact inputs a resume parser changed after the upload (see contactNeedsReassert). */
+  async function reassertContactFieldsAfterUpload(applicantInfo = {}) {
+    const out = [];
+    await sleep(1500);
+    for (const el of collectFillableControls()) {
+      const tag = String(el.tagName || "").toLowerCase();
+      if (tag !== "input") continue;
+      const type = String(el.type || "text").toLowerCase();
+      if (!["text", "email", "tel", ""].includes(type)) continue;
+      if (isHistoryFilled(el) || isInsideFilledHistoryBlock(el)) continue;
+      const key = matchApplicantKeyFromControl(el);
+      if (!CONTACT_REASSERT_KEYS.has(key)) continue;
+      const want = resolveApplicantValue(applicantInfo, key);
+      if (!contactNeedsReassert(key, el.value, want)) continue;
+      if (await fillControl(el, want, key)) {
+        out.push({ key, label: labelTextForControl(el), reassertedAfterUpload: true });
+      }
+    }
+    return out;
+  }
+
+  // @pure-begin address-suggestion (tests/autofill-address-suggestion.test.js runs this block alone)
+  /** Street-number + first street word of an address line ("123 Main St" → ["123", "main"]). */
+  function addressSuggestionTokens(street) {
+    const words = String(street || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+    return words.slice(0, 2);
+  }
+
+  /** Does a suggestion row ("123 Main St, Springfield, IL, USA") belong to this street? */
+  function addressSuggestionMatches(optionText, street) {
+    const tokens = addressSuggestionTokens(street);
+    if (!tokens.length) return false;
+    const text = ` ${String(optionText || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ")} `;
+    // House numbers match whole; street words may be abbreviated ("Main" in "Mainview" is fine).
+    return tokens.every((t) => text.includes(` ${t} `) || (!/^\d+$/.test(t) && text.includes(` ${t}`)));
+  }
+  // @pure-end address-suggestion
+
+  /** Type one character with real key events (address autocompletes ignore a value write). */
+  function typeCharWithKeyEvents(el, ch) {
+    const opts = { key: ch, bubbles: true, cancelable: true };
+    el.dispatchEvent(new KeyboardEvent("keydown", opts));
+    el.dispatchEvent(new KeyboardEvent("keypress", opts));
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+    const next = `${el.value || ""}${ch}`;
+    if (descriptor?.set) descriptor.set.call(el, next);
+    else el.value = next;
+    try {
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, data: ch, inputType: "insertText" }));
+    } catch {
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    el.dispatchEvent(new KeyboardEvent("keyup", opts));
+  }
+
+  /** Paylocity "Available to Start" keeps only typed text (a value write does not persist). */
+  function retypeWithKeyEventsOnPaylocity(el, value) {
+    if (!/(^|\.)paylocity\.com$/i.test(location.hostname)) return false;
+    if (String(el?.tagName || "").toLowerCase() !== "input") return false;
+    try {
+      el.focus?.();
+    } catch {
+      /* ignore */
+    }
+    setNativeValue(el, "");
+    for (const ch of String(value)) typeCharWithKeyEvents(el, ch);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new FocusEvent("blur", { bubbles: false }));
+    el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    return true;
+  }
+
+  function isAddressAutocompleteInput(el) {
+    if (!el) return false;
+    if (/(^|\.)paylocity\.com$/i.test(location.hostname)) return true;
+    // Google Places inputs; other comboboxes already went through fillCustomDropdown.
+    return Boolean(el.classList?.contains("pac-target-input"));
+  }
+
+  /**
+   * Address Line 1 with a suggestion list (Paylocity: "Address is required" until a suggestion is
+   * picked; the pick also fills City / State / ZIP): retype with key events and click the
+   * suggestion that matches the street. No match → the typed value stays.
+   */
+  async function pickAddressSuggestion(el, street, applicantInfo = {}) {
+    if (!isAddressAutocompleteInput(el) || !String(street || "").trim()) return false;
+    const city = String(applicantInfo.city || "").trim();
+    const attempts = [String(street).trim()];
+    if (city) attempts.push(`${String(street).trim()} ${city}`);
+    for (const text of attempts) {
+      try {
+        el.focus?.();
+      } catch {
+        /* ignore */
+      }
+      setNativeValue(el, "");
+      for (const ch of text) typeCharWithKeyEvents(el, ch);
+      await sleep(900);
+      const options = queryAllDeep(
+        "[role='option'], .pac-item, [role='listbox'] li, [role='listitem'], [class*='suggestion' i] li, [class*='autocomplete' i] li"
+      ).filter((node) => isElVisible(node) && !el.contains(node));
+      const hit = options.find((node) => addressSuggestionMatches(node.textContent || "", street));
+      if (hit) {
+        safeClick(hit);
+        await sleep(500);
+        return true;
+      }
+    }
+    // Leave the plain street in the box (the form shows its own error if a pick is required).
+    if (String(el.value || "") !== String(street)) setNativeValue(el, String(street));
+    return false;
+  }
+
   async function autofillApplication(
     applicantInfo = {},
     uploadFiles = {},
@@ -6703,9 +7109,16 @@
       const label = labelTextForControl(el);
       const key = matchApplicantKeyFromControl(el);
       if (!key) continue;
+      // The person's own address / phone / salary never go into an employer or school block.
+      if (HISTORY_BLOCK_SKIP_KEYS.has(key) && isInsideFilledHistoryBlock(el)) continue;
+      if (standardChoiceDefaultBlocked(el, key, applicantInfo)) continue;
       const value = resolveApplicantValue(applicantInfo, key);
       if (!value) continue;
-      if (await fillControl(el, value, key)) filled.push({ key, label });
+      if (await fillControl(el, value, key)) {
+        filled.push({ key, label });
+        if (key === "addressLine1") await pickAddressSuggestion(el, value, applicantInfo);
+        if (key === "earliestStartDate") retypeWithKeyEventsOnPaylocity(el, value);
+      }
     }
 
     const choicePass = await fillRemainingChoiceControls(applicantInfo);
@@ -6735,6 +7148,9 @@
       wd?.isReview && !collectFileInputs().length && !findUploadCards().length
         ? { uploadedCount: 0, uploaded: [], skipped: [] }
         : await uploadApplicationFiles(uploadFiles);
+    if (uploadResult.uploadedCount > 0) {
+      for (const row of await reassertContactFieldsAfterUpload(applicantInfo)) filled.push(row);
+    }
     const unmatchedQuestions = collectUnmatchedQuestions(applicantInfo);
     const unmatchedChoiceQuestions = await collectUnmatchedChoiceQuestions();
 
@@ -7280,15 +7696,41 @@
     }
     if (el.tagName?.toLowerCase() === "select") {
       const value = cleanLabelText(el.value || "");
-      return !value || /^(select|choose|please select|--)$/i.test(value);
+      return !value || /^(select|choose|please select|--)$/i.test(value) || selectedOptionIsEmpty(el);
     }
     return !String(el.value || "").trim();
+  }
+
+  /**
+   * An empty inner <input required> of a custom select whose wrapper already shows a choice
+   * (Paylocity Country: the box shows "United States" while the input stays "" → input:invalid,
+   * paused as "countryunited states", 2026-11-18). Not a real gap.
+   */
+  function isCustomSelectShowingChoice(el) {
+    if (!el || String(el.tagName || "").toLowerCase() !== "input") return false;
+    if (String(el.value || "").trim()) return false;
+    const type = String(el.type || "text").toLowerCase();
+    if (!["text", "search", "hidden", ""].includes(type)) return false;
+    const wrapper =
+      el.closest?.(
+        "[role='combobox'], [aria-haspopup], [class*='select' i], [class*='dropdown' i], [class*='combobox' i]"
+      ) || null;
+    if (!wrapper || wrapper === document.body) return false;
+    const sel = wrapper.querySelector?.("select");
+    if (sel && sel !== el && !selectedOptionIsEmpty(sel) && String(sel.value || "").trim()) return true;
+    for (const node of wrapper.querySelectorAll?.(
+      "[class*='selected' i], [class*='value' i], [class*='single' i], [aria-selected='true']"
+    ) || []) {
+      if (node === el || node.contains?.(el)) continue;
+      if (customSelectChoiceText(node.textContent || "")) return true;
+    }
+    return false;
   }
 
   function detectValidationIssue() {
     const invalid = queryAllDeep(
       'input:invalid, textarea:invalid, select:invalid, [aria-invalid="true"]'
-    ).find((el) => isElVisible(el));
+    ).find((el) => isElVisible(el) && !isCustomSelectShowingChoice(el));
     if (invalid) {
       const label = cleanLabelText(labelTextForControl(invalid) || questionTextForAi(invalid));
       return label
@@ -7297,7 +7739,7 @@
     }
 
     const required = collectFillableControls().find(
-      (el) => isControlRequired(el) && requiredControlIsEmpty(el)
+      (el) => isControlRequired(el) && requiredControlIsEmpty(el) && !isCustomSelectShowingChoice(el)
     );
     if (required) {
       const label = cleanLabelText(labelTextForControl(required) || questionTextForAi(required));
@@ -7417,7 +7859,7 @@
     if (tag === "select") {
       const opt = el.options?.[el.selectedIndex];
       const t = cleanLabelText(opt?.textContent || opt?.value || "");
-      return /^(select\.\.\.?|please select|choose|--)$/i.test(t) ? "" : t;
+      return /^(select\.\.\.?|please select|choose|--)$/i.test(t) || selectedOptionIsEmpty(el) ? "" : t;
     }
     const type = (el.type || "text").toLowerCase();
     if (type === "checkbox") return el.checked ? "Yes" : "";
@@ -9135,6 +9577,15 @@
       if (docWide.submit) return docWide.submit;
     }
 
+    // Indeed SmartApply review-module: the "Submit your application" control can be missing
+    // from the button / role=button set (absent from the a11y tree, 2026-12-02), so the step
+    // loop kept clicking other controls until "Reached the step limit". Find it by its text and
+    // take it before any Next / Continue on that page.
+    if (isIndeedSmartApplyReviewPage(location.hostname, location.pathname)) {
+      const byText = primary.submit || docWide.submit || findSubmitApplicationByText(document);
+      if (byText) return byText;
+    }
+
     // Prefer scoped Next/Continue, but never miss a document-level Submit on Dice.
     if (primary.next) return primary.next;
     if (docWide.next) return docWide.next;
@@ -9142,7 +9593,45 @@
     if (docWide.review) return docWide.review;
     if (primary.submit) return primary.submit;
     if (docWide.submit) return docWide.submit;
-    return null;
+    return findSubmitApplicationByText(document);
+  }
+
+  // @pure-begin indeed-review-submit (tests/autofill-indeed-review-submit.test.js runs this block alone)
+  /** smartapply.indeed.com …/review-module… (the last SmartApply step before submit). */
+  function isIndeedSmartApplyReviewPage(hostname, pathname) {
+    const host = String(hostname || "").toLowerCase();
+    const path = String(pathname || "").toLowerCase();
+    return /(^|\.)smartapply\.indeed\.com$/.test(host) && /\/review-module(\/|$)/.test(path);
+  }
+
+  /** Exact final-submit wording ("Submit your application", "Submit application"). */
+  function isSubmitApplicationText(text) {
+    const t = String(text || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    return /^submit( your| my)? application$/.test(t);
+  }
+  // @pure-end indeed-review-submit
+
+  /**
+   * Last resort for a final Submit that is not a button / role=button / input (plain div or
+   * span with a click handler): the deepest visible element whose own text is exactly
+   * "Submit your application", lifted to its nearest clickable ancestor.
+   */
+  function findSubmitApplicationByText(root = document) {
+    let best = null;
+    for (const el of queryAllDeep("div, span, [tabindex], button, a, [role='button']", root)) {
+      const text = cleanLabelText(el.innerText || el.textContent || "");
+      if (!isSubmitApplicationText(text)) continue;
+      if (!isElVisible(el)) continue;
+      // Keep the deepest match (an outer wrapper repeats the same text).
+      if (!best || best.contains(el)) best = el;
+    }
+    if (!best) return null;
+    const target =
+      best.closest?.("button, a, [role='button'], [tabindex]:not([tabindex='-1']), [onclick]") || best;
+    return { type: "submit", el: target, text: cleanLabelText(best.textContent || "") || "Submit your application" };
   }
 
   function describeAction(action) {
@@ -10437,7 +10926,7 @@
     if (tag === "select") {
       const opt = el.options?.[el.selectedIndex];
       const t = cleanLabelText(opt?.textContent || opt?.value || "");
-      return /^(select\.\.\.?|please select|choose|--)$/i.test(t) ? "" : t;
+      return /^(select\.\.\.?|please select|choose|--)$/i.test(t) || selectedOptionIsEmpty(el) ? "" : t;
     }
     const type = (el.type || "text").toLowerCase();
     if (type === "checkbox") return el.checked ? "Yes" : "No";
