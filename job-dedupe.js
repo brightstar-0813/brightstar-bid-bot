@@ -48,6 +48,8 @@ export function isSameJobByCompanyTitle(a = {}, b = {}) {
   const ca = normalizeCompanyName(a.company ?? a.companyName);
   const cb = normalizeCompanyName(b.company ?? b.companyName);
   if (!ca || !cb || ca !== cb) return false;
+  // Placeholder employers ("Company", "Confidential") never identify a job.
+  if (isPlaceholderCompany(a.company ?? a.companyName)) return false;
   return titlesMatch(a.title ?? a.jobTitle, b.title ?? b.jobTitle);
 }
 
@@ -82,7 +84,7 @@ export function extractRequisitionIds({ jdLink = "", jdText = "" } = {}) {
 
 function companyNamedInText(company, text) {
   const c = normalizeCompanyName(company);
-  if (!c || c.length < 4) return false;
+  if (!c || c.length < 4 || isPlaceholderCompany(company)) return false;
   const hay = ` ${String(text || "")
     .toLowerCase()
     .replace(/<[^>]+>/g, " ")
@@ -98,7 +100,9 @@ function companyNamedInText(company, text) {
 export function isSameEmployer(a = {}, b = {}) {
   const ca = normalizeCompanyName(a.company ?? a.companyName);
   const cb = normalizeCompanyName(b.company ?? b.companyName);
-  if (ca && cb && ca === cb) return true;
+  // Placeholder names ("Company", "Confidential") never match each other; a real employer named
+  // in a placeholder row's JD still does (companyNamedInText skips placeholder names itself).
+  if (ca && cb && ca === cb && !isPlaceholderCompany(a.company ?? a.companyName)) return true;
   return (
     companyNamedInText(a.company ?? a.companyName, b.jdText) ||
     companyNamedInText(b.company ?? b.companyName, a.jdText)
