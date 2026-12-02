@@ -82,6 +82,69 @@ test("lossless resume keeps awards and languages as their own titled sections", 
   ]);
 });
 
+test("TECHNICAL PROJECTS is its own section, not dumped into certifications", () => {
+  const source = `${PASTE}
+
+## TECHNICAL PROJECTS
+1. Enterprise Salesforce Architecture & Apex Engineering
+Technologies: Apex, LWC, Visualforce
+• Architected enterprise Salesforce solutions.
+• Designed SOQL queries.
+
+2. Enterprise Middleware Integration
+Technologies: MuleSoft, REST APIs
+• Designed bi-directional integrations.
+`;
+  const { data, missing } = resolveLosslessResume(source);
+  assert.deepEqual(missing, []);
+  assert.ok(
+    (data.certifications || []).every((c) => !/technical projects|enterprise salesforce|mulesoft/i.test(c)),
+    "project lines must not land in certifications"
+  );
+  const projects = (data.additionalSections || []).find((s) => /technical\s+projects/i.test(s.title));
+  assert.ok(projects, "expected a TECHNICAL PROJECTS additional section");
+  assert.ok(projects.lines.some((l) => /Enterprise Salesforce Architecture/i.test(l)));
+  assert.ok(projects.lines.some((l) => /^Technologies:/i.test(l)));
+  assert.ok(projects.lines.some((l) => /Architected enterprise Salesforce/i.test(l)));
+  for (const id of getAllTemplates().map((t) => t.id)) {
+    const out = html(data, id);
+    assert.ok(out.includes("TECHNICAL PROJECTS"), `${id} missing projects heading`);
+    assert.ok(out.includes("Enterprise Salesforce Architecture"), `${id} missing project body`);
+  }
+});
+
+test("open-source and licence-style extras keep their source titles", () => {
+  const source = `Jane Doe
+jane@example.com
+
+SUMMARY
+Builds reliable systems for many years and many teams.
+
+EXPERIENCE
+Acme
+Engineer
+2020 – Present
+- Shipped features.
+
+## OPEN SOURCE CONTRIBUTIONS
+- Maintainer of resume-tools.
+
+LICENCES
+State Insurance License — NY
+`;
+  const { data } = resolveLosslessResume(source);
+  const titles = (data.additionalSections || []).map((s) => s.title);
+  assert.ok(
+    titles.some((t) => /open\s+source\s+contributions/i.test(t)),
+    `expected open-source extra, got ${JSON.stringify(titles)}`
+  );
+  // British "LICENCES" is a certifications alias (same as Licenses).
+  assert.ok(
+    (data.certifications || []).some((c) => /State Insurance License/i.test(c)),
+    "LICENCES body should parse as certifications"
+  );
+});
+
 test("verbatim output is not rewritten by the bot's sanitizers", () => {
   const { data } = resolveLosslessResume(PASTE);
   assert.equal(data.verbatim, true);
