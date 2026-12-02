@@ -7,6 +7,7 @@ import {
   NO_COVER_RESUME_ONLY_NOTE,
   RESUME_ONLY_STATUS,
   buildCoverNote,
+  coverFailureReason,
   finalizeResumeOnlyResult,
   isApplyWithoutCoverEnabled,
   isCoverRequiredBlock,
@@ -136,4 +137,69 @@ test("skippedCoverFields keeps only empty cover-letter upload fields", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].required, true);
   assert.deepEqual(skippedCoverFields(undefined), []);
+});
+
+const RETRY_HINT = "Resume PDF was saved — use Retry on this row for the letter.";
+
+test("coverFailureReason lists what each cover attempt returned", () => {
+  // The closing "incomplete" error only sums up the attempts; the retry hint is dropped.
+  assert.equal(
+    coverFailureReason(new Error(`Cover letter incomplete (no closing line, 212 words). ${RETRY_HINT}`), [
+      "Codex 1: no closing line",
+      "Codex 2: only 84 words",
+      "ChatGPT fallback: no closing line"
+    ]),
+    "Codex 1: no closing line; Codex 2: only 84 words; ChatGPT fallback: no closing line"
+  );
+  assert.equal(
+    coverFailureReason(new Error(`Cover letter response was unusable. ${RETRY_HINT}`), ["ChatGPT 3: resume JSON"]),
+    "ChatGPT 3: resume JSON"
+  );
+  // The last error is already the last attempt: not repeated.
+  assert.equal(
+    coverFailureReason(new Error("Codex returned no stream."), [
+      "Codex 1: only 84 words",
+      "Codex 3: Codex returned no stream."
+    ]),
+    "Codex 1: only 84 words; Codex 3: Codex returned no stream."
+  );
+  // Another error after the attempts is added.
+  assert.equal(
+    coverFailureReason(new Error("Cover letter PDF was not downloaded"), ["Codex 1: only 84 words"]),
+    "Codex 1: only 84 words; Cover letter PDF was not downloaded"
+  );
+});
+
+test("coverFailureReason without attempts keeps the error text; Skip / Stop give no reason", () => {
+  assert.equal(
+    coverFailureReason(new Error(`Cover letter incomplete (ends mid-sentence, 190 words). ${RETRY_HINT}`)),
+    "Cover letter incomplete (ends mid-sentence, 190 words)."
+  );
+  assert.equal(coverFailureReason("Timed out\n  waiting for the reply"), "Timed out waiting for the reply");
+  assert.equal(coverFailureReason(null), "");
+  assert.equal(coverFailureReason(undefined, ["Codex 1: empty reply"]), "Codex 1: empty reply");
+  assert.equal(coverFailureReason(new Error("__SKIP__"), ["Codex 1: only 84 words"]), "");
+  assert.equal(coverFailureReason(new Error("__STOP__")), "");
+});
+
+test("coverFailureReason is capped for the row note", () => {
+  const trail = Array.from({ length: 12 }, (_, i) => `Codex ${i + 1}: Codex request failed: network error while reading the stream`);
+  const out = coverFailureReason(new Error("Codex request failed: network error while reading the stream"), trail);
+  assert.equal(out.length <= 240, true);
+  assert.equal(out.endsWith("…"), true);
+  assert.equal(out.startsWith("Codex 1: Codex request failed"), true);
+  assert.equal(coverFailureReason(new Error("abcdefghij"), [], 6), "abcde…");
+});
+
+test("build note carries the reason no cover letter was created", () => {
+  const reason = "Codex 1: no closing line; Codex 2: only 84 words";
+  assert.equal(buildCoverNote(false, true, reason), `${NO_COVER_RESUME_ONLY_NOTE} (${reason})`);
+  assert.equal(buildCoverNote(false, false, reason), `${NO_COVER_DEFERRED_NOTE} (${reason})`);
+  // A saved letter, or no known reason: the note is unchanged.
+  assert.equal(buildCoverNote(true, true, reason), "");
+  assert.equal(buildCoverNote(false, true, ""), NO_COVER_RESUME_ONLY_NOTE);
+  assert.equal(buildCoverNote(false, true, "  "), NO_COVER_RESUME_ONLY_NOTE);
+  assert.equal(buildCoverNote(false, false, undefined), NO_COVER_DEFERRED_NOTE);
+  assert.equal(buildCoverNote(false, true, `Cover letter incomplete (empty, 0 words). ${RETRY_HINT}`),
+    `${NO_COVER_RESUME_ONLY_NOTE} (Cover letter incomplete (empty, 0 words).)`);
 });

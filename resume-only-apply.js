@@ -60,10 +60,34 @@ export function uploadDocsApplyDecision(docs, { allowWithoutCover = true } = {})
   };
 }
 
-/** Queue note right after a build (row error column). */
-export function buildCoverNote(coverLetterSaved, allowWithoutCover = true) {
+const COVER_RETRY_HINT_RE = /\s*Resume PDF was saved — use Retry on this row for the letter\.?/g;
+const COVER_SUMMARY_RE = /^Cover letter (?:incomplete|response was unusable)\b/i;
+
+function coverReasonLine(text) {
+  return String(text || "").replace(COVER_RETRY_HINT_RE, "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Why a build ended without a cover letter, for the row note: what each attempt returned
+ * (`trail`, "Codex 1: no closing line") plus the final error. Skip / Stop sentinels → "".
+ */
+export function coverFailureReason(err, trail = [], max = 240) {
+  const last = coverReasonLine(err?.message ?? err);
+  if (/^__[A-Z_]+__/.test(last)) return "";
+  const parts = (Array.isArray(trail) ? trail : []).map(coverReasonLine).filter(Boolean);
+  // The closing "Cover letter incomplete / unusable" error only sums up the attempts.
+  const summary = parts.length > 0 && COVER_SUMMARY_RE.test(last);
+  if (last && !summary && !parts.some((p) => p.includes(last))) parts.push(last);
+  const text = parts.join("; ");
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/** Queue note right after a build (row error column); `reason` says why no letter was created. */
+export function buildCoverNote(coverLetterSaved, allowWithoutCover = true, reason = "") {
   if (coverLetterSaved) return "";
-  return allowWithoutCover ? NO_COVER_RESUME_ONLY_NOTE : NO_COVER_DEFERRED_NOTE;
+  const note = allowWithoutCover ? NO_COVER_RESUME_ONLY_NOTE : NO_COVER_DEFERRED_NOTE;
+  const why = coverReasonLine(reason);
+  return why ? `${note} (${why})` : note;
 }
 
 /** Apply right after the build (Generate + Apply) — with or without a cover PDF. */

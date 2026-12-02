@@ -3536,11 +3536,14 @@ export async function startMultiStepApplyOnTab(
    * SimplyHired listing (the row's own — the wrong-listing guard runs on every URL seen here):
    * click Quick Apply, pass the "Sign In or Sign Up" modal once (silent Indeed-session sign-in;
    * a real login form stops the row), click Quick Apply again. Never navigates to a stored /out
-   * URL. @returns {{handoff?: boolean, navigated?: boolean, status?: string, detail?: string,
+   * URL. Landing on the Indeed job page: its hosted "Apply with Indeed" link is opened once
+   * (content open_indeed_smartapply); without that link the row pauses as before.
+   * @returns {{handoff?: boolean, navigated?: boolean, status?: string, detail?: string,
    *   pauseKind?: string, url?: string}}
    */
   async function runSimplyHiredQuickApply(tabIdToUse) {
     let signInClicked = false;
+    let indeedEntryOpened = false;
     let clicks = 0;
     for (let round = 0; round < 6; round += 1) {
       const url = (await chrome.tabs.get(tabIdToUse).catch(() => null))?.url || "";
@@ -3570,11 +3573,43 @@ export async function startMultiStepApplyOnTab(
         };
       }
       if (where === "indeed") {
-        return {
-          status: "needs_review",
-          detail: "SimplyHired Quick Apply opened an Indeed page that is not Indeed Apply — review the tab.",
-          url
-        };
+        // Indeed job page instead of the form (#150, 2026-12-01): its hosted "Apply with Indeed"
+        // link (smartapply anchor, no button role) is opened once, in this tab; the next look
+        // hands over at smartapply. No such link (external apply, block page, search) → pause.
+        let opened = null;
+        if (!indeedEntryOpened) {
+          await ensureAutofillScript(tabIdToUse);
+          for (let tries = 0; tries < 3 && !opened?.clicked; tries += 1) {
+            if (tries) await sleep(1500);
+            opened = await sendMessageToTab(
+              tabIdToUse,
+              { type: "open_indeed_smartapply" },
+              { attempts: 2, frameId: 0 }
+            ).catch(() => null);
+          }
+        }
+        if (!opened?.clicked) {
+          return {
+            status: "needs_review",
+            detail: "SimplyHired Quick Apply opened an Indeed page that is not Indeed Apply — review the tab.",
+            url
+          };
+        }
+        indeedEntryOpened = true;
+        await setApplyStatus("Apply: SimplyHired → Apply with Indeed…");
+        const openedBy = Date.now() + 15000;
+        while (Date.now() < openedBy) {
+          await sleep(600);
+          const live = await chrome.tabs.get(tabIdToUse).catch(() => null);
+          const now = live?.pendingUrl || live?.url || "";
+          if (now && now !== url) {
+            await waitForTabComplete(tabIdToUse, 20000).catch(() => {});
+            await sleep(1200);
+            break;
+          }
+        }
+        round -= 1; // opening the Indeed entry is not a Quick Apply round (done once)
+        continue;
       }
       if (where === "other") return { navigated: true, url };
       if (where !== "simplyhired") return {};

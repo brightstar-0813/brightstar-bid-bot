@@ -4,7 +4,7 @@
  */
 
 import { chatCompletion as openAiChatCompletion, DEFAULT_OPENAI_MODEL } from "./openai.js";
-import { isAiServiceNoticeAnswer, isPageScriptAnswer } from "./autofill-junk.js";
+import { isAiMessageLimitText, isAiServiceNoticeAnswer, isPageScriptAnswer } from "./autofill-junk.js";
 import { extractMasterCertifications } from "./resume-text.js";
 
 /** Default completer; callers may pass Anthropic chatCompletion via `complete`. */
@@ -1006,6 +1006,39 @@ export function extractAiServiceNotice(raw, { prompt = "" } = {}) {
   }
   t = stripCustomQaWrappers(t.replace(/ChatGPT can make mistakes[\s\S]*$/i, "")).replace(/\s+/g, " ").trim();
   return isAiServiceNoticeAnswer(t) ? t : "";
+}
+
+/** "Too many requests" / "sending messages too quickly": short-term, the rate-limit wait handles it. */
+const AI_SHORT_TERM_LIMIT_RE = /^too many requests\b|\btoo (?:quickly|fast)\b/i;
+
+/**
+ * Build path (resume JSON / cover letter): the provider's message-limit notice the chat shows
+ * where the reply to `prompt` should be, else "". An outage notice or a short-term "too many
+ * requests" is not this limit, and a real reply (resume JSON, a letter) is never matched.
+ */
+export function extractAiMessageLimitNotice(raw, { prompt = "" } = {}) {
+  const notice = extractAiServiceNotice(raw, { prompt });
+  return notice && isAiMessageLimitText(notice) && !AI_SHORT_TERM_LIMIT_RE.test(notice) ? notice : "";
+}
+
+/**
+ * Error for a build stopped by a message limit: `text` is the notice, the engine's whole reply
+ * or its error text ("Codex error (HTTP 403): You've reached our limit…"). Null for anything
+ * else. The message names a rate limit, so the batch keeps the row pending and counts the hit.
+ */
+export function aiMessageLimitError(providerLabel, text) {
+  const raw = stripInvisibleChars(text).replace(/\s+/g, " ").trim();
+  if (!isAiMessageLimitText(raw)) return null;
+  const notice = raw
+    .replace(/^(?:Codex|ChatGPT|Claude) (?:error \(HTTP \d+\)|request failed): /i, "")
+    .replace(/^rate limit: /i, "");
+  if (AI_SHORT_TERM_LIMIT_RE.test(notice)) return null;
+  const err = new Error(
+    `${String(providerLabel || "AI").trim() || "AI"} message limit (rate limit): "${notice.slice(0, 160)}"`
+  );
+  err.code = "ai_service_notice";
+  err.messageLimit = true;
+  return err;
 }
 
 /**

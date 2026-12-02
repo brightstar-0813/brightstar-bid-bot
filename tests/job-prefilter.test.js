@@ -6,6 +6,10 @@ import {
   detectRelocationRequired,
   detectNonUsListing,
   detectNonUsPayOrLocation,
+  detectGermanPosting,
+  detectActiveClearanceRequired,
+  profileListsClearance,
+  qaBankListsClearance,
   detectHybridOrOnsite,
   hybridOnsiteVerdict,
   detectClosedListing,
@@ -365,4 +369,228 @@ test("prefilterJob never applies the opt-in hybrid rule by itself", () => {
     code: "",
     reason: ""
   });
+});
+
+// ---- 2026-12-02: clearance held today, "remote now, hybrid later", German-language posting ----
+
+test("clearance: fires only when the posting requires a clearance that is already held", () => {
+  for (const [title, jdText] of [
+    // The reported miss: the JD opens with this line.
+    [SF, "Looking for candidates with active/past Security Clearance only\nBuild Apex and LWC."],
+    [SF, "Requirements:\nActive Secret security clearance required\n5+ years of Salesforce."],
+    [SF, "An active Public Trust clearance is required."],
+    [SF, "Candidates must currently hold a Top Secret clearance."],
+    [SF, "Must have a current TS/SCI clearance."],
+    [SF, "US Citizenship and an active DoD Secret clearance are required."],
+    [SF, "Active Secret clearance required. Ability to obtain TS/SCI preferred."],
+    [SF, "Active clearance required:\nSecret"],
+    [`${SF} (Active Secret Clearance)`, "Build Apex."]
+  ]) {
+    assert.notEqual(detectActiveClearanceRequired({ title, jdText }), "", `${title} | ${jdText}`);
+  }
+  for (const [title, jdText] of [
+    // Able / eligible / willing to obtain one after hire.
+    [SF, "Clearance Required: Ability to Obtain Public Trust"],
+    [SF, "Clearance Level Must Be Able to Obtain: Public Trust"],
+    [SF, "Must be able to obtain and maintain a Public Trust clearance."],
+    [SF, "Must be able to maintain a U.S. Government security clearance"],
+    [SF, "Eligible to obtain and maintain a Government Public Trust Clearance"],
+    [SF, "Security clearance: Public trust (able to obtain and maintain a Public Trust clearance.)"],
+    [SF, "Ability and willingness to obtain Public Trust security clearance after hire"],
+    [SF, "Candidates will need to obtain Security Clearance of Public Trust once hired."],
+    [SF, "Must be eligible for a Secret clearance."],
+    [SF, "Active Top Secret clearance, or the ability to obtain one, is required."],
+    // Preferred / a plus.
+    [SF, "Active security clearance (Secret, Top Secret, or TS/SCI), active and current clearance is strongly preferred and will accelerate onboarding"],
+    [SF, "Current or previous DHS CBP Clearance is preferred"],
+    [SF, "Active Secret clearance preferred."],
+    [SF, "An active clearance is a plus."],
+    [SF, "Government security clearance or eligibility to obtain one is a plus."],
+    // Not required / no value.
+    [SF, "ACTIVE CLEARANCE\n N/A\nBuild Apex."],
+    [SF, "Minimum Clearance Required: None"],
+    [SF, "A security clearance is not required."],
+    [SF, "No active clearance required."],
+    [SF, "Client: Federal (No Security Clearance needed )"],
+    [SF, "Does this role require an active security clearance? No"],
+    // No active / current / past wording: job boards carry this on similar-job cards.
+    [SF, "Forward Deployed Engineer (Secret Clearance Required)"],
+    [SF, "SECURITY CLEARANCE REQUIREMENTS:\nBuild Apex."],
+    [SF, "Clearance: MBI (Must) or Public Trust or Top secret are accepted (candidate needs to take MBI later)."],
+    [SF, "May be subject to a government background check or security clearance, depending on the contract"],
+    [SF, "This opportunity requires U.S. Citizenship to support federal security clearance requirements."],
+    [SF, "Must meet current security clearance requirements of the program."],
+    // Not a security clearance.
+    [SF, "Background Screening: Fingerprint-based background clearance required"],
+    [SF, "Current employees must get clearance from HR before applying."],
+    // A list bullet without a requirement word.
+    [SF, "Nice to have:\n- Active Secret clearance\n- Copado"],
+    [`${SF} (Clearance Preferred)`, "Build Apex."],
+    [SF, ""]
+  ]) {
+    assert.equal(detectActiveClearanceRequired({ title, jdText }), "", `${title} | ${jdText}`);
+  }
+});
+
+test("clearance: prefilterJob skips only for a candidate known to hold none", () => {
+  const job = {
+    title: SF,
+    jdText: "Looking for candidates with active/past Security Clearance only\nBuild Apex and LWC."
+  };
+  assert.deepEqual(prefilterJob(job, { ...MI, holdsClearance: false }), {
+    skip: true,
+    code: "clearance_required",
+    reason:
+      'requires an active security clearance ("Looking for candidates with active/past Security Clearance only")'
+  });
+  const keep = { skip: false, code: "", reason: "" };
+  assert.deepEqual(prefilterJob(job, { ...MI, holdsClearance: true }), keep);
+  assert.deepEqual(prefilterJob(job, { ...MI, holdsClearance: null }), keep);
+  assert.deepEqual(prefilterJob(job, MI), keep);
+  assert.deepEqual(prefilterJob(job), keep);
+  // "Able to obtain" stays in even for a candidate without a clearance.
+  assert.deepEqual(
+    prefilterJob(
+      { title: SF, jdText: "Must be able to obtain and maintain a Public Trust clearance." },
+      { ...MI, holdsClearance: false }
+    ),
+    keep
+  );
+});
+
+test("clearance: what counts as a clearance listed in the profile or the Q&A bank", () => {
+  for (const person of [
+    { autofillExtras: { "Security clearance": "Public Trust" } },
+    { autofillExtras: { "Do you hold an active security clearance?": "Yes" } },
+    { autofillExtras: { "Additional information": "Active Secret clearance (DoD)" } },
+    { securityClearance: "Secret" },
+    { masterResume: "Salesforce Developer\nActive Public Trust clearance\nApex, LWC" }
+  ]) {
+    assert.equal(profileListsClearance(person), true, JSON.stringify(person));
+  }
+  for (const person of [
+    {},
+    null,
+    { clearance: "" },
+    { securityClearance: "None" },
+    { autofillExtras: { "Security clearance": "None" } },
+    { autofillExtras: { "Security clearance": "N/A" } },
+    { autofillExtras: { "Do you hold an active security clearance?": "No" } },
+    { autofillExtras: { "Security clearance": "I do not hold a clearance" } },
+    { autofillExtras: { "Are you able to obtain a security clearance?": "Yes" } },
+    { autofillExtras: { "Additional information": "Willing to obtain a clearance" } },
+    { autofillExtras: { "Work authorization": "US Citizen" } },
+    { masterResume: "Salesforce Developer with 8 years of Apex and LWC." }
+  ]) {
+    assert.equal(profileListsClearance(person), false, JSON.stringify(person));
+  }
+  assert.equal(
+    qaBankListsClearance([{ question: "Do you currently hold a security clearance?", answer: "Yes" }]),
+    true
+  );
+  assert.equal(qaBankListsClearance([{ question: "Clearance level", answer: "Public Trust" }]), true);
+  for (const records of [
+    [],
+    undefined,
+    [null],
+    [{ question: "Do you currently hold a security clearance?", answer: "No" }],
+    [{ question: "Are you willing to obtain a security clearance?", answer: "Yes" }],
+    [{ question: "Security clearance", answer: "" }],
+    [{ question: "Work authorization", answer: "US Citizen" }]
+  ]) {
+    assert.equal(qaBankListsClearance(records), false, JSON.stringify(records));
+  }
+});
+
+const REMOTE_THEN_HYBRID =
+  "Location: Austin, TX\nPosition is located in Austin, TX.\nThe position will start as a remote role, but is seeking people who must be able to work hybrid from our Austin, Texas facility in the future. This role may require up to 15% travel.";
+
+test("hybrid / on-site: remote at the start, hybrid or on-site later", () => {
+  for (const [title, jdText] of [
+    // The reported miss: the clause sits deep in the JD.
+    [SF, `Administer the org.\n${"Maintain flows and reports.\n".repeat(40)}${REMOTE_THEN_HYBRID}`],
+    [SF, "This role starts remote and then moves on-site at our Dallas office after six months."],
+    [SF, "Initially remote, then hybrid (3 days a week) in Chicago, IL."],
+    [SF, "Remote to start, but the team will be in-office in Denver once the new site opens."]
+  ]) {
+    assert.notEqual(detectHybridOrOnsite({ title, jdText }), "", `${title} | ${jdText.slice(-160)}`);
+  }
+  for (const [title, jdText] of [
+    [SF, "The role will start as remote and may become hybrid later."],
+    [SF, "You start remote, and then stay remote: there is no on-site requirement."],
+    [SF, "You will start remote, but on-site onboarding in Austin takes one week."],
+    [SF, "Starts as a remote contract, then optional in-office days for people near Austin."],
+    [SF, "Remote for the first 90 days and then remote for good."],
+    [SF, "This is a fully remote role. Starting salary is $120k."]
+  ]) {
+    assert.equal(detectHybridOrOnsite({ title, jdText }), "", `${title} | ${jdText}`);
+  }
+});
+
+test("hybrid later: only through the opt-in hybrid verdict, never through prefilterJob", () => {
+  const job = { title: SF, jdText: REMOTE_THEN_HYBRID };
+  const verdict = hybridOnsiteVerdict(job);
+  assert.equal(verdict.code, "hybrid_onsite");
+  assert.match(verdict.reason, /start as a remote role, but is seeking people who must be able to work hybrid/);
+  assert.deepEqual(prefilterJob(job, { ...MI, holdsClearance: false }), { skip: false, code: "", reason: "" });
+});
+
+const GERMAN_JD = [
+  "Hallo,",
+  "für eines der führenden Tech-Unternehmen Europas suchen wir ab sofort mehrere Salesforce Agentforce Developer",
+  "- Freiberuflich/Freelance",
+  "- Dauer: langfristig, Verlängerung möglich",
+  "- Kapazität: Vollzeit oder Teilzeit, beides möglich",
+  "- 100% remote",
+  "- Sprache: Deutsch",
+  "- Deutsche Geschäftszeiten",
+  "ANFORDERUNGEN:",
+  "- Fließende Deutschkenntnisse und Wohnsitz in Deutschland.",
+  "Wir freuen uns auf deine Antwort"
+].join("\n");
+const GERMAN_TITLE = "Salesforce Agentforce Developer - 100% remote, Vollzeit/Teilzeit, langfristiges Projekt";
+
+test("German posting: residence in Germany, or a posting written in German", () => {
+  assert.match(
+    detectGermanPosting({ title: GERMAN_TITLE, jdText: GERMAN_JD }),
+    /residence in Germany required: "Wohnsitz in Deutschland"/
+  );
+  // Without the residence line the language itself decides.
+  assert.match(
+    detectGermanPosting({ title: GERMAN_TITLE, jdText: GERMAN_JD.replace("und Wohnsitz in Deutschland", "") }),
+    /^non-US posting \(written in German: /
+  );
+  for (const jdText of [
+    "You must be resident in Germany to apply.",
+    "Candidates must be based in Germany.",
+    "Residence in Germany is required for this contract."
+  ]) {
+    assert.match(detectGermanPosting({ title: SF, jdText }), /residence in Germany required/, jdText);
+  }
+  // No location on the row: the non-US rules did not catch it before.
+  assert.equal(prefilterJob({ title: GERMAN_TITLE, jdText: GERMAN_JD }, MI).code, "non_us");
+});
+
+test("German posting: an English JD with German words, names or offices stays in", () => {
+  const english =
+    "We are hiring a Salesforce Developer for our US team. You will build Apex and LWC with the product team and our customers, and you own the release process for the org.";
+  for (const [title, jdText] of [
+    // One German word.
+    [SF, `${english}\nEmployment type: Vollzeit`],
+    [`${SF} (Vollzeit)`, english],
+    // German company name / parent.
+    [SF, `Deutsche Systemhaus GmbH und Partner is growing in the United States.\n${english}`],
+    // German as a language skill.
+    [SF, `${english}\nGerman is a plus. Deutschkenntnisse are welcome but not needed.`],
+    // An office in Germany.
+    [SF, `${english}\nOur engineering hub is in Munich; this role is remote in the US.`],
+    [SF, `${english}\nOur founders live in Germany.`],
+    // Residence wording that leaves the US open, or is only a preference.
+    [SF, `${english}\nCandidates must be based in Germany or the US.`],
+    [SF, `${english}\nIdeally you live in Germany, but we hire worldwide.`],
+    [SF, ""]
+  ]) {
+    assert.equal(detectGermanPosting({ title, jdText }), "", `${title} | ${jdText.slice(-90)}`);
+    assert.equal(prefilterJob({ title, jdText }, MI).code, "", `${title} | ${jdText.slice(-90)}`);
+  }
 });

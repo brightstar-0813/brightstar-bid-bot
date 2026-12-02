@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  aiMessageLimitError,
   answerCertificationQuestion,
   bankAnswerFitsQuestion,
   buildCustomQaAgentPrompt,
@@ -12,12 +13,14 @@ import {
   compactApplicantContext,
   buildCustomQaPayload,
   enforceMasterCertifications,
+  extractAiMessageLimitNotice,
   extractAiServiceNotice,
   extractFreshCustomQaAnswer,
   isCertificationQuestion,
   normalizeSkillList,
   normalizeRecentRoles
 } from "../ai-answers.js";
+import { shouldFallbackCodexToChatgpt } from "../codex-fallback.js";
 import { AVASH_CHAPAGAIN_MASTER } from "../prompts/builtin-master-resumes.js";
 
 const CERTS = [
@@ -398,4 +401,99 @@ test("normalizeSkillList and normalizeRecentRoles flatten resume shapes", () => 
       .company,
     "Capgemini"
   );
+});
+
+const BUILD_LIMIT_NOTICE = "You've reached our limit of messages per 24 hours. Please try again later.";
+const BUILD_COVER_PROMPT =
+  "Write a cover letter for the job below. Return PLAIN TEXT only. Start with: Dear Hiring Manager,\n\nJD\nSalesforce administration, Flow, reports and dashboards for a remote team.";
+const BUILD_SAMPLE_LETTER = [
+  "Dear Hiring Manager,",
+  "I am applying for the administrator role because the work described in the posting matches the platform work I do every day.",
+  "In my current role I keep the usage of every integration under its daily request limit and I document each change for the support team.",
+  "Thank you for your consideration."
+].join("\n\n");
+const BUILD_SAMPLE_JSON = JSON.stringify({
+  name: "Sample Person",
+  profile: "Administrator who has reached every delivery target.",
+  experience: [{ company: "Acme", title: "Administrator", bullets: ["Kept API usage under the daily limit."] }]
+});
+
+test("build path: the message-limit notice is found where the resume / cover reply should be", () => {
+  const prompt = BUILD_COVER_PROMPT;
+  const notice = BUILD_LIMIT_NOTICE;
+  const page = `${prompt}\n\nShow more\n\n${notice}\nChatGPT can make mistakes. Check important info.`;
+  assert.equal(extractAiMessageLimitNotice(notice, { prompt }), notice);
+  assert.equal(extractAiMessageLimitNotice(page, { prompt }), notice);
+  assert.equal(extractAiMessageLimitNotice(`ChatGPT said:\n${notice}`), notice);
+  const usage = "You have reached your usage limit. Try again after 4:15 PM.";
+  assert.equal(extractAiMessageLimitNotice(usage, { prompt }), usage);
+});
+
+test("build path: a real reply, an outage notice and a short-term slow-down are not the message limit", () => {
+  const prompt = BUILD_COVER_PROMPT;
+  // Real replies, also right after the prompt echo.
+  assert.equal(extractAiMessageLimitNotice(BUILD_SAMPLE_LETTER, { prompt }), "");
+  assert.equal(extractAiMessageLimitNotice(`${prompt}\n\n${BUILD_SAMPLE_LETTER}`, { prompt }), "");
+  assert.equal(extractAiMessageLimitNotice(BUILD_SAMPLE_JSON, { prompt }), "");
+  assert.equal(
+    extractAiMessageLimitNotice("I kept every integration under its daily request limit.", { prompt }),
+    ""
+  );
+  // Nothing after the prompt yet.
+  assert.equal(extractAiMessageLimitNotice("", { prompt }), "");
+  assert.equal(extractAiMessageLimitNotice(prompt, { prompt }), "");
+  // An outage notice is a notice, but not this limit.
+  const outage = "Something went wrong. Please try again.";
+  assert.equal(extractAiServiceNotice(outage, { prompt }), outage);
+  assert.equal(extractAiMessageLimitNotice(outage, { prompt }), "");
+  // Short-term limits stay with the existing rate-limit wait.
+  assert.equal(
+    extractAiMessageLimitNotice("Too many requests. Please wait a few minutes before trying again.", { prompt }),
+    ""
+  );
+  assert.equal(extractAiMessageLimitNotice("You're sending messages too quickly. Please slow down.", { prompt }), "");
+});
+
+test("build path: a message limit becomes a rate-limit error for the batch", () => {
+  // Same test the batch loop and the Codex fallback use to recognise a rate limit.
+  const batchRateLimit = /rate limit|too many requests|requests too quickly|temporarily limited/i;
+  const err = aiMessageLimitError("ChatGPT", BUILD_LIMIT_NOTICE);
+  assert.ok(err instanceof Error);
+  assert.equal(err.messageLimit, true);
+  assert.equal(err.code, "ai_service_notice");
+  assert.equal(err.message, `ChatGPT message limit (rate limit): "${BUILD_LIMIT_NOTICE}"`);
+  assert.match(err.message, batchRateLimit);
+
+  // Codex: the limit as the HTTP error text, and as the whole reply.
+  const codexText = `Codex message limit (rate limit): "${BUILD_LIMIT_NOTICE}"`;
+  assert.equal(aiMessageLimitError("Codex", `Codex error (HTTP 403): ${BUILD_LIMIT_NOTICE}`).message, codexText);
+  assert.equal(
+    aiMessageLimitError("Codex", `Codex error (HTTP 429): rate limit: ${BUILD_LIMIT_NOTICE}`).message,
+    codexText
+  );
+  assert.equal(aiMessageLimitError("Codex", `  ${BUILD_LIMIT_NOTICE}\n`).message, codexText);
+
+  // At the limit the row is not rebuilt in the ChatGPT tab (same account).
+  const codex = { aiProvider: "codex", label: "Codex", session: true };
+  const idle = { stop: false, skipCurrent: false };
+  assert.equal(shouldFallbackCodexToChatgpt(aiMessageLimitError("Codex", BUILD_LIMIT_NOTICE), codex, idle), false);
+});
+
+test("build path: other errors and real replies are not turned into a message-limit error", () => {
+  for (const text of [
+    "",
+    "Codex returned an empty answer. Try again.",
+    "Codex returned no stream.",
+    "Codex error (HTTP 500): upstream error",
+    "Codex error (HTTP 429): rate limit: ChatGPT asked us to slow down.",
+    "Codex request failed: Too many requests",
+    "Too many requests. Please wait a few minutes before trying again.",
+    "You're sending messages too quickly. Please slow down.",
+    "Something went wrong. Please try again.",
+    "Codex cover letter incomplete after a retry (only 84 words, 84 words)",
+    BUILD_SAMPLE_LETTER,
+    BUILD_SAMPLE_JSON
+  ]) {
+    assert.equal(aiMessageLimitError("Codex", text), null, text.slice(0, 60));
+  }
 });

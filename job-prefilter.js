@@ -380,6 +380,29 @@ function lineAt(text, index) {
   return text.slice(start, end < 0 ? text.length : end);
 }
 
+const SENTENCE_END_RE = /(?:[;!?]|(?<!\b[A-Za-z])\.)(?=\s|$)/g;
+
+/**
+ * The sentence around `index`: cut at line breaks and at "." / ";" / "!" / "?" before a space
+ * (not inside "U.S. Government"), and never more than `span` characters either side.
+ */
+function sentenceAt(text, index, span = 220) {
+  const lineStart = text.lastIndexOf("\n", index - 1) + 1;
+  const line = lineAt(text, index);
+  const at = index - lineStart;
+  let start = 0;
+  let end = line.length;
+  for (const m of line.matchAll(SENTENCE_END_RE)) {
+    const stop = m.index + m[0].length;
+    if (stop <= at) start = stop;
+    else {
+      end = stop;
+      break;
+    }
+  }
+  return line.slice(Math.max(start, at - span), Math.min(end, at + span)).trim();
+}
+
 /**
  * Reason text when pay currency / location wording says the listing is not for a US-based
  * candidate, else "". Runs after `detectNonUsListing` in the queue pre-check.
@@ -410,6 +433,58 @@ export function detectNonUsPayOrLocation({ title = "", jdText = "" } = {}) {
     if (pay) return `non-US posting (${pay})`;
   }
   return "";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Posting written in German (2026-12-02: title "… 100% remote, Vollzeit/Teilzeit, langfristiges
+ * Projekt", JD "Fließende Deutschkenntnisse und Wohnsitz in Deutschland", no location on the
+ * row, so no other non-US rule saw it). Fires on
+ *  - an explicit residence-in-Germany requirement ("Wohnsitz in Deutschland"; English "must
+ *    reside / be based in Germany" in a sentence with a requirement word and no US mention), or
+ *  - text that reads as German: 4+ different German function words AND 2+ different German
+ *    job-ad words, and more German than English function words.
+ * One German word, a German company name ("Müller und Söhne GmbH"), a Munich office or a
+ * "German is a plus" line in an English posting never trip it.
+ * ---------------------------------------------------------------------------------------- */
+const DE_RESIDENCE_RE =
+  /\bWohnsitz\s+in\s+(?:Deutschland|der\s+Bundesrepublik|der\s+DACH[-\s]Region)/i;
+const EN_DE_RESIDENCE_RE =
+  /\b(?:residen(?:ce|cy|t)|resid(?:e|ing)|(?:be|are|is)\s+(?:based|located|domiciled)|live|living)\s+in\s+Germany\b/i;
+const EN_DE_REQUIRED_RE = /\b(?:must|required|requirement|mandatory|only|have\s+to|has\s+to|needs?\s+to)\b/i;
+const EN_DE_SOFT_RE = /\b(?:prefer\w*|ideally|a\s+plus|anywhere|worldwide|global(?:ly)?|america\w*)\b/i;
+const wordListRe = (words) =>
+  new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${words})(?![\p{L}\p{N}])`, "giu");
+const DE_FUNCTION_RE = wordListRe(
+  "und|oder|für|wir|sind|nicht|eine|einer|eines|einem|einen|sowie|auch|werden|wird|unser|unsere|unserer|unserem|dein|deine|deinen|deiner|ihre|ihren|haben|zum|zur|möglich|auf|sich|dich|nach|wie|durch|wenn|dass|bzw|bist|kannst|hast"
+);
+const DE_JOB_AD_RE = wordListRe(
+  "Vollzeit|Teilzeit|Deutschkenntnisse|Anforderungen|Aufgaben|Aufgabengebiet|Erfahrung|Erfahrungen|Berufserfahrung|Kenntnisse|Bewerbung|Unternehmen|Festanstellung|Freiberuflich|Wohnsitz|Sprache|Standort|Arbeitsort|Einsatzort|Gehalt|Studium|Ausbildung|Arbeitszeit|Verlängerung|Dauer|Projektdauer|Kapazität|Geschäftszeiten|Stellenbeschreibung|Voraussetzungen|Tätigkeiten|Zusammenarbeit|Mitarbeiter|Homeoffice|freuen"
+);
+const EN_FUNCTION_RE = wordListRe("the|and|of|with|for|you|your|our|are|this|that|we|to");
+
+function distinctMatches(text, re) {
+  const all = text.match(re) || [];
+  return { count: all.length, distinct: [...new Set(all.map((w) => w.toLowerCase()))] };
+}
+
+/** Reason text when the posting is written in German or requires residence in Germany, else "". */
+export function detectGermanPosting({ title = "", jdText = "" } = {}) {
+  const text = `${String(title || "")}\n${String(jdText || "")}`.normalize("NFC");
+  const home = text.match(DE_RESIDENCE_RE);
+  if (home) return `non-US posting (residence in Germany required: ${quoteEvidence(home[0], 50)})`;
+  for (const m of text.matchAll(new RegExp(EN_DE_RESIDENCE_RE.source, "gi"))) {
+    const sentence = sentenceAt(text, m.index);
+    if (!EN_DE_REQUIRED_RE.test(sentence)) continue;
+    if (EN_DE_SOFT_RE.test(sentence) || US_MENTION_RE.test(sentence)) continue;
+    return `non-US posting (residence in Germany required: ${quoteEvidence(sentence, 70)})`;
+  }
+  const fn = distinctMatches(text, DE_FUNCTION_RE);
+  if (fn.distinct.length < 4) return "";
+  const ad = distinctMatches(text, DE_JOB_AD_RE);
+  if (ad.distinct.length < 2) return "";
+  if (fn.count <= (text.match(EN_FUNCTION_RE) || []).length) return "";
+  const shown = [...new Set((text.match(DE_JOB_AD_RE) || []))].slice(0, 3).join(", ");
+  return `non-US posting (written in German: ${shown})`;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -568,6 +643,33 @@ function firstHybridEvidence(text, list, opts) {
 }
 
 /**
+ * Remote now, hybrid / on-site later (2026-12-02): "The position will start as a remote role,
+ * but is seeking people who must be able to work hybrid from our Austin, Texas facility in the
+ * future." — deep in a JD whose header only names the city. One sentence must hold a "starts
+ * remote" phrase, a turn (but / then / until / before / and will …) and a workplace word that
+ * is not negated. "may / might / could become hybrid", "no on-site requirement" and "on-site
+ * onboarding" stay in; so does everything `hybridMatchCounts` drops (optional, occasional).
+ */
+const REMOTE_FIRST = String.raw`(?:(?:start(?:s|ing)?|begins?|beginning)\s+(?:out\s+|off\s+)?(?:as\s+)?(?:an?\s+)?(?:fully\s+)?remote\b|(?:initially|temporarily)\s+(?:be\s+)?(?:an?\s+)?(?:fully\s+)?remote\b|remote\s+(?:initially|at\s+first|to\s+(?:start|begin)|for\s+now|for\s+the\s+(?:first|initial)\b))`;
+const HYBRID_LATER_RES = [
+  new RegExp(
+    String.raw`\b${REMOTE_FIRST}[^.\n]{0,140}?\b(?:but|then|until|before|after\s+which|followed\s+by|and\s+(?:will|then|later|eventually))\b[^.\n]{0,110}?(?<!\b(?:no|not|never|without)\s+(?:[\w-]+\s+){0,2})\b(?:hybrid|${ONSITE}|in[-\s]office)(?!\s+(?:onboarding|training|orientation|meetings?|events?|visits?|travel|workshops?|kick-?offs?|interviews?)\b)`,
+    "gi"
+  )
+];
+const HYBRID_LATER_UNSURE_RE = /\b(?:may|might|could|possibl[ey]|potential(?:ly)?|optional(?:ly)?)\b/i;
+
+function hybridLaterEvidence(text) {
+  for (const re of HYBRID_LATER_RES) {
+    for (const m of text.matchAll(re)) {
+      if (HYBRID_LATER_UNSURE_RE.test(m[0])) continue;
+      if (hybridMatchCounts(text, m, { remoteBeforeOk: true })) return quoteEvidence(m[0], 110);
+    }
+  }
+  return "";
+}
+
+/**
  * Evidence text when the posting is clearly hybrid or on-site (not a remote job), else "".
  * @param {{ title?: string, jdText?: string }} job
  */
@@ -577,6 +679,9 @@ export function detectHybridOrOnsite({ title = "", jdText = "" } = {}) {
   const text = `${t}\n${jd}`;
   const always = firstHybridEvidence(text, HYBRID_ALWAYS_RES, { remoteBeforeOk: true });
   if (always) return always;
+  // "Starts remote, hybrid from our <city> office later" — the remote part is temporary.
+  const later = hybridLaterEvidence(text);
+  if (later) return later;
   // A posting that calls itself remote stays.
   if (REMOTE_ANY_RE.test(t)) return "";
   // A title that states the office rhythm ("… (Onsite 4x week)") and never says remote is an
@@ -606,6 +711,101 @@ export function hybridOnsiteVerdict(job = {}) {
   return { skip: true, code: "hybrid_onsite", reason: `hybrid / on-site posting (${evidence})` };
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Clearance the candidate must hold today (2026-12-02): "Looking for candidates with
+ * active/past Security Clearance only" was built and sent to apply for a person without one.
+ * Fires only when ONE sentence names a clearance as active / current / existing / past /
+ * previous / prior (or "currently hold …") AND carries a requirement word (required, requires,
+ * must, only, mandatory), and nothing in it softens that; in the title the wording alone counts.
+ * Deliberately not: "ability / able / eligible / willing to obtain (and maintain)", "preferred",
+ * "a plus", "desired", "not required", "N/A", "None"; a bare "Secret Clearance Required" (job
+ * boards carry it on similar-job cards); a list bullet with no requirement word; a "clearance"
+ * that is not a security clearance ("fingerprint clearance", "current employees need clearance
+ * from HR"). The rule runs only for a candidate who lists no clearance
+ * (`holdsClearance === false`; see `profileListsClearance` / `qaBankListsClearance`).
+ * ---------------------------------------------------------------------------------------- */
+const CL_HELD = String.raw`(?:active|current|existing|past|previous|prior)`;
+// Only level / agency words may sit between the qualifier and "clearance".
+const CL_LEVEL = String.raw`(?:U\.S\.|\b(?:US|DoD|DOE|DHS|CBP|FBI|NATO|government|federal|national|secret|top|TS|SCI|public|trust|security|level|interim|final|confidential|polygraph|poly|full[-\s]scope|CI|FS|Q|L|or|and|with|higher|above)\b)`;
+const CLEARANCE_HELD_SRC = String.raw`\b(?:${CL_HELD}(?:\s*(?:\/|,|or|and)\s*${CL_HELD})*\s+|currently\s+(?:hold|holds|holding|have|has|possess|possesses|maintain|maintains)\s+(?:an?\s+)?(?:${CL_HELD}\s+)?)(?:${CL_LEVEL}[\s,/()-]*){0,6}?(?:clearances?\b|public\s+trust\b)(?!\s+(?:denials?|investigations?|revocations?|process|paperwork|forms?|applications?|requirements?|polic(?:y|ies)|guidelines|standards|procedures)\b)`;
+const CLEARANCE_REQUIRED_RE = /\b(?:required|requires?|must|only|mandatory|is\s+a\s+must|needed|necessary)\b/i;
+const CLEARANCE_SOFT_RE =
+  /\b(?:prefer\w*|desir(?:ed|able)|a\s+(?:\w+\s+)?plus|nice[-\s]to[-\s]have|bonus|advantage\w*|beneficial|helpful|ideal(?:ly)?|optional|obtain\w*|eligib\w+|(?:able|ability|willing|willingness)\s+to\s+(?:get|acquire|secure|receive|attain|undergo|qualify|apply|be\s+cleared)|not\s+(?:be\s+)?(?:required|needed|necessary|mandatory|a\s+requirement)|no\s+(?:[\w/-]+\s+){0,3}clearances?|n\/a|none|if\s+(?:applicable|required|needed))\b/i;
+const CLEARANCE_NO_VALUE_RE = /^\W*(?:n\/?a|none|no|not\s+(?:required|applicable|needed))\b/i;
+const CLEARANCE_NO_VALUE_LINE_RE = /^\W*(?:n\/?a|none|no|not\s+(?:required|applicable|needed))\W*$/i;
+
+/** Evidence text when the posting requires a clearance the candidate must already hold, else "". */
+export function detectActiveClearanceRequired({ title = "", jdText = "" } = {}) {
+  const t = String(title || "");
+  if (new RegExp(CLEARANCE_HELD_SRC, "i").test(t) && !CLEARANCE_SOFT_RE.test(t)) {
+    return `title ${quoteEvidence(t, 90)}`;
+  }
+  const jd = String(jdText || "");
+  for (const m of jd.matchAll(new RegExp(CLEARANCE_HELD_SRC, "gi"))) {
+    const sentence = sentenceAt(jd, m.index);
+    if (!CLEARANCE_REQUIRED_RE.test(sentence) || CLEARANCE_SOFT_RE.test(sentence)) continue;
+    // A label ("Active clearance required:", "…?") or a bare header: the value follows it.
+    const from = jd.indexOf(sentence, Math.max(0, m.index - 230));
+    const rest =
+      from < 0 ? "" : jd.slice(from + sentence.length, from + sentence.length + 120).trimStart().split("\n")[0];
+    if (/[:?]$/.test(sentence)) {
+      if (CLEARANCE_NO_VALUE_RE.test(rest) || CLEARANCE_SOFT_RE.test(rest)) continue;
+    } else if (!/[.!;]$/.test(sentence) && CLEARANCE_NO_VALUE_LINE_RE.test(rest)) {
+      continue;
+    }
+    return quoteEvidence(sentence, 90);
+  }
+  return "";
+}
+
+const CLEARANCE_TERM_RE = /\bclearances?\b|\bpublic\s+trust\b|\btop\s+secret\b|\bTS\s?\/\s?SCI\b/i;
+const CLEARANCE_ANSWER_NO_RE =
+  /^\W*(?:no|none|n\/?a|not|never|false|0)\b|\b(?:do(?:es)?\s+not|don['’]?t|never\s+(?:held|had)|no\s+(?:[\w/-]+\s+){0,3}clearances?|not\s+(?:currently\s+)?(?:hold|have|possess)|without\s+(?:an?\s+)?(?:[\w/-]+\s+){0,2}clearances?)\b/i;
+const CLEARANCE_OBTAIN_RE = /\b(?:obtain\w*|eligib\w+|willing\w*|able\s+to|ability|undergo|apply\s+for|comfortable)\b/i;
+
+/** One label → value pair (profile extra, Q&A bank record) says the person holds a clearance. */
+function pairStatesClearance(label, value) {
+  const k = String(label || "");
+  const v = String(value ?? "").trim();
+  if (!v) return false;
+  if (CLEARANCE_TERM_RE.test(k)) {
+    // "Are you able / willing to obtain a clearance?" → "Yes" is not a clearance held.
+    if (CLEARANCE_OBTAIN_RE.test(k)) return false;
+    return !CLEARANCE_ANSWER_NO_RE.test(v);
+  }
+  return CLEARANCE_TERM_RE.test(v) && !CLEARANCE_ANSWER_NO_RE.test(v) && !CLEARANCE_OBTAIN_RE.test(v);
+}
+
+/**
+ * True when the person record lists a clearance: a field named "…clearance…", an autofill extra
+ * whose label or value names one, or the master resume text. "None" / "No" / "N/A" values and
+ * "able / willing to obtain" questions do not count. The bot profile has no clearance field of
+ * its own, so "lists none" is read as "holds none" — any mention keeps every row.
+ */
+export function profileListsClearance(person = {}) {
+  const p = person && typeof person === "object" ? person : {};
+  for (const [key, value] of Object.entries(p)) {
+    if (!/clearance/i.test(key) || (value && typeof value === "object")) continue;
+    // camelCase / snake_case key → words ("securityClearance" → "security Clearance").
+    if (pairStatesClearance(key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " "), value)) return true;
+  }
+  const extras =
+    p.autofillExtras && typeof p.autofillExtras === "object" && !Array.isArray(p.autofillExtras)
+      ? p.autofillExtras
+      : {};
+  for (const [label, value] of Object.entries(extras)) {
+    if (pairStatesClearance(label, value)) return true;
+  }
+  return CLEARANCE_TERM_RE.test(String(p.masterResume || ""));
+}
+
+/** True when a Q&A bank record (`{ question, answer }`) says the person holds a clearance. */
+export function qaBankListsClearance(records = []) {
+  return (Array.isArray(records) ? records : []).some(
+    (r) => r && pairStatesClearance(r.question, r.answer)
+  );
+}
+
 /** "Yes"/"true" → true, "No"/"false" → false, blank → null. */
 export function parseYesNo(value) {
   const s = String(value ?? "").trim().toLowerCase();
@@ -618,11 +818,16 @@ export function parseYesNo(value) {
 /**
  * Run every text rule for one queue row.
  * @param {{title?:string,jdText?:string,jdLink?:string}} job
- * @param {{ candidateState?: string, willingToRelocate?: boolean|null }} candidate
+ * @param {{ candidateState?: string, willingToRelocate?: boolean|null, holdsClearance?: boolean|null }} candidate
  *   willingToRelocate null/undefined = not permitted (standard answer "willing to relocate → No").
+ *   holdsClearance: false = the profile and Q&A bank list no clearance (the clearance rule runs);
+ *   true / null (unknown) = the clearance rule never skips.
  * @returns {{ skip: boolean, code: string, reason: string }}
  */
-export function prefilterJob(job = {}, { candidateState = "", willingToRelocate = null } = {}) {
+export function prefilterJob(
+  job = {},
+  { candidateState = "", willingToRelocate = null, holdsClearance = null } = {}
+) {
   const title = String(job.title ?? job.jobTitle ?? "");
   const jdText = String(job.jdText || "");
   const keep = { skip: false, code: "", reason: "" };
@@ -630,7 +835,10 @@ export function prefilterJob(job = {}, { candidateState = "", willingToRelocate 
   const closed = detectClosedListing({ jdText });
   if (closed) return { skip: true, code: "closed", reason: closed };
 
-  const nonUs = detectNonUsListing({ title, jdText }) || detectNonUsPayOrLocation({ title, jdText });
+  const nonUs =
+    detectNonUsListing({ title, jdText }) ||
+    detectNonUsPayOrLocation({ title, jdText }) ||
+    detectGermanPosting({ title, jdText });
   if (nonUs) return { skip: true, code: "non_us", reason: nonUs };
 
   const home = normalizeUsState(candidateState);
@@ -651,6 +859,17 @@ export function prefilterJob(job = {}, { candidateState = "", willingToRelocate 
         skip: true,
         code: "relocation_required",
         reason: "requires relocation (candidate not willing to relocate)"
+      };
+    }
+  }
+
+  if (holdsClearance === false) {
+    const clearance = detectActiveClearanceRequired({ title, jdText });
+    if (clearance) {
+      return {
+        skip: true,
+        code: "clearance_required",
+        reason: `requires an active security clearance (${clearance})`
       };
     }
   }
