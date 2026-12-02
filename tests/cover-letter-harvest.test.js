@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { fileURLToPath } from "node:url";
-import { extractCoverLetterText, looksLikeCoverLetterBody } from "../cover-letter-harvest.js";
+import {
+  coverLetterBodyProblem,
+  coverLetterProblem,
+  extractCoverLetterText,
+  looksLikeCoverLetterBody
+} from "../cover-letter-harvest.js";
 
 const harvestCode = readFileSync(fileURLToPath(new URL("../chatgpt-dom-harvest.js", import.meta.url)), "utf8");
 const harvestSandbox = {};
@@ -298,4 +303,68 @@ test("ChatGPT UI 2026-11: drops the Writing widget label before the salutation",
     const out = extractCoverLetterText(raw);
     assert.ok(out.startsWith("Dear Hiring Team,"), out.slice(0, 40));
   }
+});
+
+// Synthetic letter text (no real letter): reasons shown on the row when no cover letter is created.
+const sampleLetterBody = [
+  "I am applying for the platform administrator role because the work in the posting matches what I do every day: keeping a shared system dependable for the teams that rely on it and turning requests into small, tested changes.",
+  "In my current role I own the release calendar, review each change with the people who asked for it, and write the notes that the support desk uses after go-live. I have learned that a short checklist and a clear rollback plan prevent most of the late surprises, so I build both before any work starts.",
+  "I also enjoy the unglamorous parts of the job. I clean up unused fields, document the reasons behind each automation, and keep the reports that leaders read each week accurate, because trust in the numbers is what lets a team move quickly.",
+  "The posting asks for someone who can work across departments without much supervision. That is how I have worked for years, with a habit of writing things down so that a decision made on Monday is still understood on Friday."
+];
+const sampleLetter = [
+  "Dear Hiring Manager,",
+  ...sampleLetterBody,
+  "I would welcome the chance to talk about how this experience fits your team. Thank you for your time and consideration."
+].join("\n\n");
+
+const coverProblemCases = [
+  ["resume JSON", JSON.stringify({ experience: [{ company: "Acme", bullets: ["Reports"] }], technicalSummary: ["Flow"] })],
+  ["resume JSON", JSON.stringify({ name: "Sample Person", summary: "Administrator" })],
+  // Footer text with odd spacing survives the chrome strip.
+  ["page footer text", `${sampleLetter}\n\nChatGPT  can make mistakes.`],
+  ["job posting text", `${sampleLetter}\n\nBy submitting your application you agree to the privacy notice.`],
+  [
+    "no first-person text",
+    "The administrator keeps the shared system dependable for every team that relies on it.\n\nThe role reviews each change with the requesting team before release.\n\nThank you for your consideration."
+  ],
+  ["too little body text", "Dear Hiring Manager,\n\nI am interested in this role.\n\nThank you."],
+  // A letter that closes without one of the expected closing phrases.
+  ["no closing line", ["Dear Hiring Manager,", ...sampleLetterBody, "I look forward to speaking with you."].join("\n\n")],
+  [
+    "ends mid-sentence",
+    [
+      "Dear Hiring Manager,",
+      ...sampleLetterBody,
+      "Thank you for reading this far; I want to add one more example of the automation work I delivered for the support and billing"
+    ].join("\n\n")
+  ]
+];
+
+test("coverLetterBodyProblem names why a reply is not a letter body", () => {
+  for (const [reason, text] of coverProblemCases) {
+    assert.equal(coverLetterBodyProblem(text), reason, reason);
+    assert.equal(looksLikeCoverLetterBody(text), false, reason);
+    assert.equal(coverLetterProblem(text), reason, reason);
+  }
+});
+
+test("a finished letter has no problem; an empty or short reply is named", () => {
+  assert.equal(coverLetterBodyProblem(sampleLetter), "");
+  assert.equal(looksLikeCoverLetterBody(sampleLetter), true);
+  assert.equal(coverLetterProblem(sampleLetter), "");
+  // A sign-off under the closing line is still a finished letter.
+  assert.equal(coverLetterProblem(`${sampleLetter}\n\nSincerely,\nSample Person`), "");
+  assert.equal(coverLetterProblem(""), "empty reply");
+  assert.equal(coverLetterProblem(" \n\t"), "empty reply");
+  assert.equal(coverLetterProblem(null), "empty reply");
+  // Passes the body check (first person, two paragraphs, closing) but is far too short.
+  const shortLetter = [
+    "Dear Hiring Manager,",
+    "I am writing to apply for the administrator role and to outline how my delivery work maps to the team's reporting and integration needs.",
+    "In my current role I keep the release calendar and document each change for the support desk.",
+    "Thank you for your time and consideration."
+  ].join("\n\n");
+  assert.equal(coverLetterBodyProblem(shortLetter), "");
+  assert.match(coverLetterProblem(shortLetter), /^only \d+ words$/);
 });

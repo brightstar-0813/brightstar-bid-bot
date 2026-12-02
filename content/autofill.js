@@ -8017,7 +8017,11 @@
   // @pure-end job-gone-url
 
   // @pure-begin indeed-smartapply (tests/autofill-indeed-smartapply.test.js runs this block alone)
-  /** Indeed job page (viewjob), not the hosted smartapply form itself. */
+  /**
+   * Indeed page of ONE job — /viewjob, /m/viewjob or /job/<slug> (2026-12-02: the anchor was
+   * missed there) — not the hosted smartapply form itself, and never a search, company or
+   * account page (those show other jobs).
+   */
   function isIndeedViewJobUrl(href) {
     let u;
     try {
@@ -8027,8 +8031,8 @@
     }
     if (!/^https?:$/i.test(u.protocol)) return false;
     if (!/(^|\.)indeed\.com$/i.test(u.hostname)) return false;
-    if (/^(smartapply|apply|m\.apply)\./i.test(u.hostname)) return false;
-    return /^\/(m\/)?viewjob\/?$/i.test(u.pathname);
+    if (/^(smartapply|apply|m\.apply|secure|employers)\./i.test(u.hostname)) return false;
+    return /^\/(m\/)?viewjob\/?$/i.test(u.pathname) || /^\/job\/[^/]+\/?$/i.test(u.pathname);
   }
 
   /**
@@ -8109,7 +8113,8 @@
   }
   // @pure-end form-opener
 
-  /** Visible "Apply with Indeed" smartapply anchor on an Indeed viewjob page, else null. */
+  // @pure-begin indeed-apply-entry (tests/autofill-indeed-smartapply.test.js runs this block on a stubbed page)
+  /** Visible "Apply with Indeed" smartapply anchor on an Indeed job page, else null. */
   function findIndeedSmartApplyAnchor() {
     if (!isIndeedViewJobUrl(location.href)) return null;
     const anchors = queryAllDeep('a[href*="smartapply.indeed.com"]').filter((el) => isElVisible(el));
@@ -8119,6 +8124,20 @@
     }
     return null;
   }
+
+  /**
+   * Open that anchor's smartapply href in this same tab: first step of clickEasyApplyEntry and
+   * the runner message open_indeed_smartapply (SimplyHired Quick Apply landing on the Indeed
+   * job page, #150, 2026-12-01). Clicks nothing else; no hosted anchor → clicked: false.
+   */
+  function openIndeedSmartApply() {
+    const smartApply = findIndeedSmartApplyAnchor();
+    if (!smartApply) return { ok: false, clicked: false };
+    const text = elActionText(smartApply.el) || "Apply with Indeed";
+    setTimeout(() => location.assign(smartApply.href), 150);
+    return { ok: true, clicked: true, text, navigateUrl: smartApply.href };
+  }
+  // @pure-end indeed-apply-entry
 
   /** @returns {string} a short reason when the job is gone, else "" */
   function detectJobUnavailable() {
@@ -9757,12 +9776,8 @@
   async function clickEasyApplyEntry() {
     // Hosted "Apply with Indeed" on viewjob (React Native Web anchor, no button role): open its
     // smartapply href in this same tab, before any generic apply-host matching.
-    const smartApply = findIndeedSmartApplyAnchor();
-    if (smartApply) {
-      const text = elActionText(smartApply.el) || "Apply with Indeed";
-      setTimeout(() => location.assign(smartApply.href), 150);
-      return { ok: true, clicked: true, text, navigateUrl: smartApply.href };
-    }
+    const smartApply = openIndeedSmartApply();
+    if (smartApply.clicked) return smartApply;
     if (isWorkdayPage()) {
       return clickWorkdayApplyEntry();
     }
@@ -14296,6 +14311,14 @@
         sendResponse(simplyHiredQuickApplyStep({ allowSignIn: message.allowSignIn !== false }));
       } catch (err) {
         sendResponse({ ok: false, action: "error", error: String(err?.message || err) });
+      }
+      return false;
+    }
+    if (message?.type === "open_indeed_smartapply") {
+      try {
+        sendResponse(openIndeedSmartApply());
+      } catch (err) {
+        sendResponse({ ok: false, clicked: false, error: String(err?.message || err) });
       }
       return false;
     }
