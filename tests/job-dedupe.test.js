@@ -171,8 +171,40 @@ test("applied history: Gaggle matches Gaggle Net, Inc. (trailing domain word), b
   const other = addAppliedCompanies({}, ["Gaggle"]).map;
   assert.ok(findAppliedCompanyInHistory({ company: "Gaggle Net, Inc." }, other));
   // Short names keep the word: "Blue Net" is not "Blue", "Box.com" is not "Box".
-  assert.equal(companyHistoryKey("Blue Net"), "blue net");
-  assert.equal(companyHistoryKey("Box.com"), "box com");
+  assert.equal(companyHistoryKey("Blue Net"), "bluenet");
+  assert.equal(companyHistoryKey("Box.com"), "boxcom");
+});
+
+test("applied history: spaces inside the name do not matter, a trailing .org is cut", () => {
+  assert.equal(companyHistoryKey("Infoorigin Inc"), "infoorigin");
+  assert.equal(companyHistoryKey("INFO ORIGIN INC"), "infoorigin");
+  assert.equal(companyHistoryKey("Kiva.org"), "kiva");
+  assert.equal(companyHistoryKey("Kiva"), "kiva");
+  assert.equal(companyHistoryKey("Kiva.org, Inc."), "kiva");
+  assert.equal(companyHistoryKey("Acme Health Org"), "acmehealth");
+  // Written as a word, a short name keeps it: "Kiva Org" is not cut, "Blue Org" is not "Blue".
+  assert.equal(companyHistoryKey("Blue Org"), "blueorg");
+  const { map } = addAppliedCompanies({}, ["Infoorigin Inc", "Kiva.org"]);
+  assert.ok(findAppliedCompanyInHistory({ company: "INFO ORIGIN INC" }, map));
+  assert.ok(findAppliedCompanyInHistory({ company: "Kiva" }, map));
+  // Still no prefix / partial matching.
+  const katmai = addAppliedCompanies({}, ["Katmai"]).map;
+  assert.equal(findAppliedCompanyInHistory({ company: "Katmai Government Services" }, katmai), null);
+  assert.equal(findAppliedCompanyInHistory({ company: "Info Origin Labs" }, map), null);
+});
+
+test("applied history: maps saved with the earlier key form (spaces, uncut .org) still match", () => {
+  const stored = {
+    "growth acceleration partners": { name: "Growth Acceleration Partners", at: "t0", src: "queue", link: "jobs.example.com/gap/1" },
+    "kiva org": { name: "Kiva.org", at: "t0", src: "sheet", link: "jobs.example.com/kiva/1" },
+    acme: { name: "Acme Corp", at: "t0", src: "mark", link: "jobs.example.com/acme/1" }
+  };
+  assert.ok(findAppliedCompanyInHistory({ company: "Growth Acceleration Partners, LLC" }, stored));
+  assert.ok(findAppliedCompanyInHistory({ company: "Kiva" }, stored));
+  assert.ok(findAppliedCompanyInHistory({ company: "ACME" }, stored));
+  const res = addAppliedCompanies(stored, ["Growth Acceleration Partners", "Kiva", "Acme Corp", "Peraton"]);
+  assert.equal(res.added, 1);
+  assert.deepEqual(Object.keys(res.map).sort(), ["acme", "growth acceleration partners", "kiva org", "peraton"]);
 });
 
 test("applied history: a different company with a similar name never matches", () => {
@@ -233,7 +265,7 @@ test("applied history: case, punctuation, legal suffixes and a leading The do no
   assert.equal(companyHistoryKey("Acme L.L.C."), "acme");
   assert.equal(companyHistoryKey("The Hartford"), "hartford");
   assert.equal(companyHistoryKey("Johnson & Johnson"), companyHistoryKey("Johnson and Johnson"));
-  assert.equal(companyHistoryKey("Northwind Intl Svcs"), "northwind international services");
+  assert.equal(companyHistoryKey("Northwind Intl Svcs"), "northwindinternationalservices");
 });
 
 test("applied history: first entry wins, the input map is not changed, the row's own link is exempt", () => {
@@ -243,12 +275,122 @@ test("applied history: first entry wins, the input map is not changed, the row's
     src: "queue"
   });
   assert.equal(second.added, 1);
-  assert.deepEqual(second.map.veeam, { name: "Veeam", at: "t1", src: "mark", link: "careers.veeam.com/vacancies/1" });
+  // Name / date / source of the first entry stay; the later application's link is kept too.
+  assert.equal(second.links, 1);
+  assert.deepEqual(second.map.veeam, {
+    name: "Veeam",
+    at: "t1",
+    src: "mark",
+    link: "careers.veeam.com/vacancies/1",
+    links: ["other.link/2"]
+  });
+  assert.deepEqual(first.map.veeam, { name: "Veeam", at: "t1", src: "mark", link: "careers.veeam.com/vacancies/1" });
   assert.equal(second.map.peraton.src, "queue");
   assert.equal(first.map.peraton, undefined);
-  // The recorded application is this very row (its Applied mark was undone) → not "another title".
+  // A link that is already recorded is not added twice.
+  const third = addAppliedCompanies(second.map, [{ company: "Veeam", link: "OTHER.link/2/" }, { company: "Veeam" }]);
+  assert.equal(third.added + third.links, 0);
+  // A recorded application is this very job → not "another title" (sameJobAppliedVerdict has it).
   const job = { company: "Veeam", title: "Salesforce Developer" };
   assert.equal(findAppliedCompanyInHistory(job, second.map, { linkKey: "careers.veeam.com/vacancies/1" }), null);
+  assert.equal(findAppliedCompanyInHistory(job, second.map, { linkKey: "other.link/2" }), null);
   assert.ok(findAppliedCompanyInHistory(job, second.map, { linkKey: "careers.veeam.com/vacancies/9" }));
   assert.ok(findAppliedCompanyInHistory(job, second.map));
+});
+
+/* Same job, earlier run (2026-12-01): 28 pending rows carried the link of an applied-history
+ * entry after a fresh Load from sheet; the same-company check exempts the job's own link and no
+ * other check looked at history links, so the dry-run pre-check reported 0. */
+import {
+  sameJobAppliedVerdict,
+  findAppliedSameJobInHistory,
+  appliedHistoryOfPerson,
+  SAME_JOB_APPLIED_CODE
+} from "../job-dedupe.js";
+import { normalizeJobLink } from "../sheets.js";
+import { readFileSync } from "node:fs";
+
+const ACME_LINK = "https://jobs.example.com/Acme/JobBoard/Opportunity/OpportunityDetail?opportunityId=AB12-cd34";
+const STORED_HISTORY = {
+  p1: addAppliedCompanies(
+    {},
+    [
+      { company: "Acme Corp", link: normalizeJobLink(ACME_LINK) },
+      { company: "Acme Corp", link: normalizeJobLink("https://jobs.example.com/acme/2") },
+      { company: "Northwind", link: normalizeJobLink("https://boards.example.com/northwind/jobs/77") }
+    ],
+    { at: "2026-12-01T10:00:00Z", src: "queue" }
+  ).map,
+  p2: addAppliedCompanies({}, [{ company: "Globex", link: normalizeJobLink("https://globex.example.com/jobs/5") }]).map
+};
+const verdictFor = (job, profileId = "p1") =>
+  sameJobAppliedVerdict(job, appliedHistoryOfPerson(STORED_HISTORY, profileId), {
+    linkKey: normalizeJobLink(job.jdLink || "")
+  });
+
+test("same job: a pending row with the link of a recorded application is skipped with its own code", () => {
+  const verdict = verdictFor({ csvRow: 12, status: "pending", company: "Acme Corp", title: "Salesforce Developer", jdLink: ACME_LINK });
+  assert.deepEqual(verdict, {
+    skip: true,
+    code: "same_job_applied",
+    reason: "already applied (same job, earlier run)"
+  });
+  assert.equal(SAME_JOB_APPLIED_CODE, "same_job_applied");
+  // Second applied job at the same employer (kept in `links`), and a company name that changed.
+  assert.equal(verdictFor({ company: "Acme", jdLink: "https://jobs.example.com/acme/2?utm_source=x" }).skip, true);
+  assert.equal(verdictFor({ company: "Acme Holdings (new name)", jdLink: ACME_LINK }).skip, true);
+  // Another job at that employer, no link, no history → nothing from this check.
+  assert.equal(verdictFor({ company: "Acme Corp", jdLink: "https://jobs.example.com/acme/3" }).skip, false);
+  assert.equal(verdictFor({ company: "Acme Corp", jdLink: "" }).skip, false);
+  assert.equal(sameJobAppliedVerdict({ jdLink: ACME_LINK }, null).skip, false);
+  assert.equal(sameJobAppliedVerdict(null, STORED_HISTORY.p1).skip, false);
+});
+
+test("same job: an Applied row, a restored row and a forced rebuild are not flagged", () => {
+  const row = { csvRow: 12, company: "Acme Corp", jdLink: ACME_LINK };
+  assert.equal(verdictFor({ ...row, status: "done", applied: true }).skip, false);
+  assert.equal(verdictFor({ ...row, status: "pending", precheckOverride: true }).skip, false);
+  assert.equal(verdictFor({ ...row, status: "pending", forceRebuild: true }).skip, false);
+  assert.equal(verdictFor({ ...row, status: "pending" }).skip, true);
+});
+
+test("same job: links are compared without case", () => {
+  const upper = ACME_LINK.replace("/Acme/JobBoard/", "/ACME/JOBBOARD/").replace("AB12-cd34", "ab12-CD34");
+  assert.equal(verdictFor({ company: "Acme Corp", jdLink: upper }).skip, true);
+  // Also when the caller hands over links that were not lower-cased, or a trailing slash.
+  const map = { acme: { name: "Acme Corp", at: "t", src: "mark", link: "https://Jobs.Example.com/Acme/Job/9" } };
+  assert.ok(findAppliedSameJobInHistory(map, "https://jobs.example.com/acme/job/9/"));
+  assert.equal(sameJobAppliedVerdict({ jdLink: "HTTPS://JOBS.EXAMPLE.COM/ACME/JOB/9" }, map).skip, true);
+  assert.equal(findAppliedSameJobInHistory(map, "https://jobs.example.com/acme/job/90"), null);
+});
+
+test("same job: another person's history bucket never flags the row", () => {
+  const row = { csvRow: 12, status: "pending", company: "Acme Corp", jdLink: ACME_LINK };
+  assert.equal(verdictFor(row, "p1").skip, true);
+  assert.equal(verdictFor(row, "p2").skip, false);
+  assert.equal(verdictFor(row, "p3").skip, false);
+  assert.equal(verdictFor(row, "").skip, false);
+  assert.deepEqual(appliedHistoryOfPerson(STORED_HISTORY, "constructor"), {});
+  assert.deepEqual(appliedHistoryOfPerson(null, "p1"), {});
+  assert.equal(appliedHistoryOfPerson({ _: STORED_HISTORY.p1 }, "").acme.name, "Acme Corp");
+});
+
+test("same job: the check has no toggle — it runs with the same-company skip off", () => {
+  // The verdict takes no setting at all …
+  const row = { csvRow: 12, status: "pending", company: "Acme Corp", jdLink: ACME_LINK };
+  assert.equal(verdictFor(row).code, "same_job_applied");
+  // … and the same-company helper (the opt-in one) stays silent for the job's own link.
+  assert.equal(
+    findAppliedCompanyInHistory(row, STORED_HISTORY.p1, { linkKey: normalizeJobLink(ACME_LINK) }),
+    null
+  );
+  // background.js: the history is always loaded and the same-job verdict is taken before, and
+  // outside of, the toggle-gated checks in all three places.
+  const src = readFileSync(new URL("../background.js", import.meta.url), "utf8");
+  const precheck = src.slice(src.indexOf("async function precheckPendingQueue("), src.indexOf("async function getBatchPriorityOrder("));
+  assert.match(precheck, /const history = await getAppliedCompanyHistory\(person\);/);
+  assert.match(precheck, /let verdict = sameJobVerdictForJob\(j, history\);\s+if \(!verdict\.skip && runRules\)/);
+  assert.equal((src.match(/let verdict = sameJobVerdictForJob\(/g) || []).length, 3);
+  assert.doesNotMatch(src, /if \(precheckRulesOn \|\| sameCompanyOn \|\| hybridOn\) \{/);
+  assert.match(src, /same_job_applied: "same job already applied"/);
 });

@@ -27,7 +27,9 @@ import {
   findAppliedSameCompany,
   companyHistoryKey,
   addAppliedCompanies,
-  findAppliedCompanyInHistory
+  findAppliedCompanyInHistory,
+  appliedHistoryOfPerson,
+  sameJobAppliedVerdict
 } from "./job-dedupe.js";
 import { canFetchJdFromLink, cleanJobPageText, isUsableJdText } from "./jd-from-page.js";
 import {
@@ -2642,9 +2644,7 @@ let appliedCompaniesWriteChain = Promise.resolve(0);
 async function getAppliedCompanyHistory(person) {
   try {
     const data = await chrome.storage.local.get([APPLIED_COMPANIES_KEY]);
-    const all = data[APPLIED_COMPANIES_KEY];
-    const map = all && typeof all === "object" ? all[person?.id || "_"] : null;
-    return map && typeof map === "object" ? map : {};
+    return appliedHistoryOfPerson(data[APPLIED_COMPANIES_KEY], person?.id);
   } catch {
     return {};
   }
@@ -2671,13 +2671,16 @@ function rememberAppliedCompanies(rows = [], src = "") {
     const all = prev && typeof prev === "object" && !Array.isArray(prev) ? { ...prev } : {};
     const at = new Date().toISOString();
     let added = 0;
+    let changed = false;
     for (const [bucket, items] of byBucket) {
       const res = addAppliedCompanies(all[bucket], items, { at, src });
-      if (!res.added) continue;
+      // `links`: another applied job link at an employer that is already in the history.
+      if (!res.added && !res.links) continue;
       all[bucket] = res.map;
       added += res.added;
+      changed = true;
     }
-    if (added) await chrome.storage.local.set({ [APPLIED_COMPANIES_KEY]: all });
+    if (changed) await chrome.storage.local.set({ [APPLIED_COMPANIES_KEY]: all });
     return added;
   };
   appliedCompaniesWriteChain = appliedCompaniesWriteChain.then(run, run).catch(() => 0);
@@ -2761,6 +2764,16 @@ function sameCompanyVerdictForJob(job, queue, person, history = null) {
   return { skip: true, code: "same_company_applied", reason: hit.reason };
 }
 
+/**
+ * Same job, earlier run: the row is not Applied but its link is a recorded application in the
+ * person's applied history (code `same_job_applied`). Not a toggle — runs in every pre-check,
+ * in the per-row check before generate and before a backlog apply; restored / forced rows are
+ * exempt (job-dedupe.js sameJobAppliedVerdict).
+ */
+function sameJobVerdictForJob(job, history = null) {
+  return sameJobAppliedVerdict(job, history, { linkKey: normalizeJobLink(job?.jdLink || "") });
+}
+
 /** Candidate facts the rules need: home state + relocation answer (blank = not permitted). */
 function precheckCandidateContext(person) {
   if (!person) return { candidateState: "", willingToRelocate: null };
@@ -2827,7 +2840,8 @@ async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid
   const runSameCompany = sameCompany ?? (await isSkipSameCompanyEnabled());
   const runHybrid = hybrid ?? (await isSkipHybridOnsiteEnabled());
   // Read only — the history is written at marks / sheet checks, so a dry run changes nothing.
-  const history = runSameCompany ? await getAppliedCompanyHistory(person) : null;
+  // Always loaded: the same-job check below does not depend on any toggle.
+  const history = await getAppliedCompanyHistory(person);
   const isOpen = (j) =>
     j &&
     !isJobMarkedInactive(j) &&
@@ -2840,7 +2854,9 @@ async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid
   for (const j of queue) {
     if (!isOpen(j)) continue;
     checked += 1;
-    let verdict = runRules ? precheckVerdictForJob(j, ctx) : { skip: false };
+    // Already applied to this very job in an earlier run — first, and whatever the toggles say.
+    let verdict = sameJobVerdictForJob(j, history);
+    if (!verdict.skip && runRules) verdict = precheckVerdictForJob(j, ctx);
     if (!verdict.skip && runHybrid) verdict = hybridVerdictForJob(j);
     if (!verdict.skip && runSameCompany) {
       verdict = sameCompanyVerdictForJob(j, queue, person, history);
@@ -2935,7 +2951,8 @@ function formatPrecheckSummary(result = {}) {
     state_residency: "state residency",
     relocation_required: "relocation",
     hybrid_onsite: "hybrid / on-site",
-    same_company_applied: "company already applied"
+    same_company_applied: "company already applied",
+    same_job_applied: "same job already applied"
   };
   const parts = Object.entries(result.byCode || {}).map(
     ([code, count]) => `${count} ${labels[code] || code}`
@@ -2977,8 +2994,7 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
     return { status: "unavailable", detail, tabId: null, needsPause: false };
   }
 
-  if (!skipDuplicateCheck && (await isSkipSameCompanyEnabled())) {
-    // Built earlier, but another row at this employer was Applied since: skip it at its turn.
+  if (!skipDuplicateCheck) {
     const person = await getActivePerson().catch(() => null);
     const rowForCheck = {
       ...(prior || {}),
@@ -2987,12 +3003,13 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
       title: jobMeta.jobTitle || jobMeta.title || prior?.title || "",
       jdLink: jdLink || prior?.jdLink || ""
     };
-    const verdict = sameCompanyVerdictForJob(
-      rowForCheck,
-      queueSnap || [],
-      person,
-      await getAppliedCompanyHistory(person)
-    );
+    const history = await getAppliedCompanyHistory(person);
+    // Built earlier, but this very job is a recorded application of an earlier run (always
+    // checked), or another row at this employer was Applied since (opt-in toggle).
+    let verdict = sameJobVerdictForJob(rowForCheck, history);
+    if (!verdict.skip && (await isSkipSameCompanyEnabled())) {
+      verdict = sameCompanyVerdictForJob(rowForCheck, queueSnap || [], person, history);
+    }
     if (verdict.skip) {
       await markJobSkippedByPrecheck(rowForCheck, verdict, person);
       if (prior?.jobDir || prior?.hasFiles) {
@@ -11606,15 +11623,18 @@ async function runBatchLoop(outputDir) {
       );
     }
 
-    // Text-only eligibility rules over the whole open queue, before any AI build.
-    if (
-      (await isPrecheckEnabled()) ||
-      (await isSkipSameCompanyEnabled()) ||
-      (await isSkipHybridOnsiteEnabled())
-    ) {
+    // Text-only eligibility rules over the whole open queue, before any AI build. Runs with
+    // every toggle off too: the same-job-already-applied check is not a toggle.
+    {
+      const precheckAnyRuleOn =
+        (await isPrecheckEnabled()) ||
+        (await isSkipSameCompanyEnabled()) ||
+        (await isSkipHybridOnsiteEnabled());
       try {
         const pre = await precheckPendingQueue({ dryRun: false });
-        await setStatus(formatPrecheckSummary(pre));
+        if (precheckAnyRuleOn || (pre.skipped || []).length) {
+          await setStatus(formatPrecheckSummary(pre));
+        }
       } catch (preErr) {
         await setStatus(
           `Pre-check failed (${String(preErr?.message || preErr)}). Continuing; rows are still checked one by one…`
@@ -11763,20 +11783,18 @@ async function runBatchLoop(outputDir) {
       const precheckRulesOn = await isPrecheckEnabled();
       const sameCompanyOn = await isSkipSameCompanyEnabled();
       const hybridOn = await isSkipHybridOnsiteEnabled();
-      if (precheckRulesOn || sameCompanyOn || hybridOn) {
-        let verdict = precheckRulesOn
-          ? precheckVerdictForJob(next, precheckCandidateContext(activePerson))
-          : { skip: false };
+      {
+        const appliedHistory = await getAppliedCompanyHistory(activePerson);
+        // Not a toggle: this very job is a recorded application of an earlier run.
+        let verdict = sameJobVerdictForJob(next, appliedHistory);
+        if (!verdict.skip && precheckRulesOn) {
+          verdict = precheckVerdictForJob(next, precheckCandidateContext(activePerson));
+        }
         // Opt-in remote-only: the posting is clearly hybrid / on-site.
         if (!verdict.skip && hybridOn) verdict = hybridVerdictForJob(next);
         // Fresh queue: another row at this employer may have been Applied since Start.
         if (!verdict.skip && sameCompanyOn) {
-          verdict = sameCompanyVerdictForJob(
-            next,
-            await getQueue(),
-            activePerson,
-            await getAppliedCompanyHistory(activePerson)
-          );
+          verdict = sameCompanyVerdictForJob(next, await getQueue(), activePerson, appliedHistory);
         }
         if (verdict.skip) {
           await markJobSkippedByPrecheck(next, verdict, activePerson);

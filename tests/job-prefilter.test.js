@@ -299,6 +299,47 @@ test("hybrid / on-site: remote postings, 'hybrid cloud', optional or occasional 
   }
 });
 
+test("hybrid / on-site: office rhythm 'N x a week' / 'N days onsite' in the title and the body", () => {
+  for (const [title, jdText] of [
+    // The reported miss: rhythm only in the title tag.
+    ["Salesforce Developer - NYC (Onsite 4x week)", "Build Apex and LWC."],
+    ["Salesforce Developer - NYC (Onsite 4x week)", ""],
+    ["Salesforce Developer - NYC (On-site 4x a week)", "Build Apex and LWC."],
+    ["Salesforce Developer (In-office 3x/week)", "Build Apex and LWC."],
+    ["Salesforce Developer (4 days onsite)", "Build Apex and LWC."],
+    ["Salesforce Administrator - 3 days in office", "Administer the org."],
+    ["Salesforce Administrator - 3 days/week in office", "Administer the org."],
+    ["Salesforce Administrator - Onsite 3 days", "Administer the org."],
+    ["Salesforce Developer (2-3 days a week onsite)", "Build Apex and LWC."],
+    // The title rhythm outweighs remote boilerplate in the body.
+    ["Salesforce Developer - NYC (Onsite 4x week)", "We are a remote-first company."],
+    // Body / location text.
+    [SF, "Location: New York, NY (Onsite 4x week)\nBuild Apex."],
+    [SF, "You will be on-site 4x a week with the delivery team."],
+    [SF, "The team is in-office 3 times per week."],
+    [SF, "Expect to be onsite 3 days/week."],
+    [SF, "We meet 4x a week in the office."],
+    [SF, "You will work 3 times per week onsite."]
+  ]) {
+    assert.notEqual(detectHybridOrOnsite({ title, jdText }), "", `${title} | ${jdText}`);
+  }
+  for (const [title, jdText] of [
+    // Remote jobs that only mention occasional travel stay in.
+    [`${SF} (Remote)`, "Travel on-site 2x a year for planning."],
+    [`${SF} - Remote, onsite 2 days per quarter`, "Build Apex."],
+    [SF, "This is a fully remote role. Occasional travel: on-site 1x a week during go-live only."],
+    [SF, "Remote (US)\nTeam offsite: 3 days onsite once a year."],
+    [SF, "Work from home. Travel to the client on-site 2x per quarter."],
+    [SF, "Work from home. Onsite 2x a week is optional."],
+    [SF, "Remote role. You may be asked on-site 1x a week as needed."],
+    [SF, "On-site support 24x7 week coverage is handled by another team. Remote."],
+    ["Salesforce Developer (4+ years)", "Remote (US). Build Apex 5 days a week."],
+    ["Salesforce Developer - 5 days onboarding", "Fully remote."]
+  ]) {
+    assert.equal(detectHybridOrOnsite({ title, jdText }), "", `${title} | ${jdText}`);
+  }
+});
+
 test("hybridOnsiteVerdict: code, reason text, title fallbacks", () => {
   assert.deepEqual(hybridOnsiteVerdict({ title: SF, jdText: "Location Type: Hybrid" }), {
     skip: true,
