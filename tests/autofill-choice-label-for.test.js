@@ -6,7 +6,8 @@ import test from "node:test";
 import vm from "node:vm";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const src = readFileSync(join(root, "content/autofill.js"), "utf8");
+// LF on read: a Windows checkout (core.autocrlf) has CRLF and the wiring checks below match on LF.
+const src = readFileSync(join(root, "content/autofill.js"), "utf8").replace(/\r\n/g, "\n");
 const m = /\/\/ @pure-begin choice-label-for[^\n]*\n([\s\S]*?)\/\/ @pure-end choice-label-for/.exec(src);
 assert.ok(m, "choice-label-for block not found in content/autofill.js");
 
