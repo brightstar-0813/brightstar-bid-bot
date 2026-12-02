@@ -9,6 +9,7 @@ import {
   describeAtsGaps,
   buildMustProveBlock,
   buildProjectAssignmentBlock,
+  projectBankPatternTitles,
   recentRolesDepthGaps,
   enforceAtsTerms,
   restoreLockedResumeFields,
@@ -532,10 +533,39 @@ test("buildProjectAssignmentBlock maps bank projects onto three employers", () =
   });
   assert.match(block, /three most recent/i);
   assert.match(block, /10–12/);
-  assert.match(block, /Health Cloud|FHIR|MuleSoft/i);
+  assert.match(block, /person prompt sets per-employer bullet counts/i);
+  assert.match(block, /Health Cloud|FHIR|MuleSoft|Patient 360|Siemens|JetBlue|Assign these bank patterns/i);
+  assert.match(block, /opening project-bank library/i);
+  // Titles/order only — do not re-paste full case-study bodies (multi-JD look).
+  assert.ok(block.length < 2500, `assignment block too large (${block.length})`);
+  assert.doesNotMatch(block, /Reported outcomes:/i);
   const fs = buildProjectAssignmentBlock("React TypeScript Node.js", "fs");
   assert.match(fs, /10–12/);
   assert.doesNotMatch(fs, /Assign these bank patterns/i);
+});
+
+test("buildProjectAssignmentBlock DE prefers absolute metrics and title-only patterns", () => {
+  const block = buildProjectAssignmentBlock(
+    "Senior Data Engineer Snowflake dbt Apache Airflow AWS Glue",
+    "de",
+    { jobTitle: "Senior Data Engineer", companyName: "Acme" }
+  );
+  assert.match(block, /absolute metrics/i);
+  assert.match(block, /Never use percentage/i);
+  assert.match(block, /Assign these bank patterns/i);
+  assert.doesNotMatch(block, /Reported outcomes:/i);
+  assert.ok(block.length < 2500, `DE assignment block too large (${block.length})`);
+});
+
+test("projectBankPatternTitles keeps first lines only", () => {
+  const titles = projectBankPatternTitles(
+    "1. Siemens — Enterprise Data Cloud\nProblem and architecture: long body\n\n2. Symend — Modern Analytics\nMore body",
+    2
+  );
+  assert.deepEqual(titles, [
+    "1. Siemens — Enterprise Data Cloud",
+    "2. Symend — Modern Analytics"
+  ]);
 });
 
 test("enforceAtsTerms adds missing title words and products without renaming employers", () => {
