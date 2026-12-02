@@ -2213,6 +2213,22 @@ function genderToken(value) {
   return t;
 }
 
+const RACE_DETAIL_EXTRA_KEY_RE =
+  /\b(ethnic\w*|race|racial|nationality|national origin|country of origin|ancestry|heritage)\b/i;
+
+/**
+ * The person's own wider ethnicity wording: the profile's ethnicity text plus origin /
+ * nationality style extras. Only used to choose between sub-options of one category on a
+ * self-ID list ("East Asian" / "South Asian" / "Southeast Asian"); never typed into a form.
+ */
+function raceEthnicityDetail(person = {}, extras = {}) {
+  const parts = [String(person.ethnicity || "").trim()];
+  for (const [key, value] of Object.entries(extras || {})) {
+    if (RACE_DETAIL_EXTRA_KEY_RE.test(String(key))) parts.push(String(value ?? "").trim());
+  }
+  return parts.filter(Boolean).join("; ").slice(0, 200);
+}
+
 function raceToken(value) {
   const t = String(value || "").trim().toLowerCase();
   if (!t) return "";
@@ -2293,6 +2309,7 @@ function emptyApplicantInfo() {
     gender: "",
     hispanicLatino: "",
     raceEthnicity: "",
+    raceEthnicityDetail: "",
     veteranStatus: "",
     disabilityStatus: ""
   };
@@ -2359,6 +2376,7 @@ export function personToApplicantInfo(person = {}) {
   // Blank ethnicity stays blank (like gender): never auto-pick "Decline / Not specified".
   // A required race question then pauses the row so the real value can be asked for.
   info.raceEthnicity = raceToken(person.ethnicity);
+  info.raceEthnicityDetail = raceEthnicityDetail(person, extras);
   info.disabilityStatus = disabilityToken(person.disability);
   info.veteranStatus = veteranToken(person.veteran);
   info.hispanicLatino = yesNoToken(person.hispanicLatino) || String(person.hispanicLatino || "").trim();

@@ -112,6 +112,56 @@ export function isAiAnswerSource(source) {
   );
 }
 
+const MOTIVATION_QUESTION_RES = [
+  /\bwhat (drew|draws|attracted|attracts|brought|brings|interests|interested|excites|excited|appeals to|motivates|motivated|inspired|inspires|led) you\b/,
+  /\bwhy (are|were|do|did|would|have) you\b[^?.]{0,40}\b(interested in|appl(y|ying|ied)|want (to (work|join|be)|this|the)|like to (work|join)|joining|excited (about|to|by)|choos(e|ing)|chose)\b/,
+  /\bwhy you\b[^?.]{0,40}\b(want to (work|join)|are interested|would like to (work|join)|applied|are applying)\b/,
+  /\bwhy (this|our|the) (company|role|position|job|team|organi[sz]ation|opportunity|firm)\b/,
+  /\b(role|position|company|job|opportunity|team)\b[^?.]{0,30}\b(interests|excites|appeals to|attracts) you\b/,
+  /\byour interest in\b/,
+  /\byour motivation (for|to|behind)\b/
+];
+
+/**
+ * Open "why this company / what drew you here / why are you interested" questions. The answer
+ * is about one employer and one job, so it never comes from a look-alike Q&A-bank row, a model
+ * answer written for another job, a profile-extras key or a work-history summary: the AI
+ * custom-answer step writes it for this job, or the field stays empty and the row pauses as
+ * "required field unanswered". (A hosted-apply "What drew you to <company> and this role?" box
+ * once got a block of resume text, 2026-12-01.)
+ */
+export function isMotivationQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || ""))
+    .toLowerCase()
+    .replace(/[‘’`]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return false;
+  // "Why Acme?" / "Why us?"
+  if (/^why( [a-z0-9&.'-]+){1,2}\s*\?$/.test(t)) return true;
+  return MOTIVATION_QUESTION_RES.some((re) => re.test(t));
+}
+
+function motivationQuestionKey(text) {
+  return cleanAutofillLabelText(String(text || ""))
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * A Q&A-bank row may answer a motivation question only when it is that very question (same
+ * words — so the same employer when the question names one) and a person wrote the answer.
+ * Model answers were written for one job and are asked again for the next one.
+ * @param {string} questionLabel question on the form
+ * @param {{ question?: string, source?: string } | null} record bank row
+ */
+export function motivationBankRowAllowed(questionLabel, record) {
+  if (!record || isAiAnswerSource(record.source)) return false;
+  const want = motivationQuestionKey(questionLabel);
+  return Boolean(want) && want === motivationQuestionKey(record.question);
+}
+
 /**
  * AI-only gate: everything shouldExcludeFromAiAndBank keeps off AI, plus years-of-experience
  * questions (the Q&A bank may still answer those from a user/profile record).
