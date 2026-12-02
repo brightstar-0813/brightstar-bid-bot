@@ -208,9 +208,13 @@ test("Patrick uses his shipped resume prompt instead of the shared DE prompt", (
   assert.match(patrickDePrompt, /Return ONLY one complete, valid JSON object/);
   assert.match(patrickDePrompt, /Deloitte Manager/);
   assert.match(patrickDePrompt, /JPMorganChase/);
-  assert.match(patrickDePrompt, /absolute numbers only|NEVER use percentage/i);
+  assert.match(patrickDePrompt, /absolute numbers only|NEVER use (?:the )?%|Percentages are prohibited/i);
   assert.match(patrickDePrompt, /6 bullets/);
   assert.match(patrickDePrompt, /clear 95/);
+  assert.ok(
+    patrickDePrompt.length <= 14000,
+    `Patrick prompt too large for ChatGPT Send (${patrickDePrompt.length})`
+  );
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {
@@ -447,7 +451,28 @@ test("DE bank excerpt prefers warehouse projects for a Snowflake JD", async () =
   const excerpt = resolveDeProjectBankForJd(
     "Senior Data Engineer building Snowflake, dbt, and Apache Airflow pipelines."
   );
-  const first = excerpt.split(/(?=^\d+\.\s+)/m).map((part) => part.trim()).filter(Boolean)[0];
-  assert.match(first, /Siemens|WesTrac|JetBlue|Symend|SD Worx/);
-  assert.ok(excerpt.length <= 5500);
+  const parts = excerpt.split(/(?=^\d+\.\s+)/m).map((part) => part.trim()).filter(Boolean);
+  assert.match(parts[0], /Siemens|WesTrac|JetBlue|Symend|SD Worx/);
+  assert.ok(parts.length <= 3, `expected <=3 DE bank projects, got ${parts.length}`);
+  assert.ok(excerpt.length <= 3200, `DE bank excerpt too large (${excerpt.length})`);
+});
+
+test("Patrick assembled prompt stays under ChatGPT-safe budget", async () => {
+  const { buildPrompt } = await import("../profiles.js");
+  const prompt = await buildPrompt("patrick-clerveaux", "Senior Data Engineer Snowflake dbt Airflow AWS.", {
+    strongHumanizeMode: "off",
+    roleTrack: "de",
+    jobTitle: "Senior Data Engineer",
+    companyName: "Protos IT"
+  });
+  assert.match(prompt, /Protos IT|Senior Data Engineer/);
+  assert.match(prompt, /ENTERPRISE DATA ENGINEERING PROJECTS REFERENCE LIBRARY/);
+  assert.match(prompt, /opening project-bank library|Assign these bank patterns/i);
+  const assignAt = prompt.indexOf("RECENT ROLE DEPTH");
+  assert.ok(assignAt > 0);
+  const assignment = prompt.slice(assignAt, assignAt + 2500);
+  assert.doesNotMatch(assignment, /Reported outcomes:/i);
+  const bankBodies = prompt.slice(0, assignAt).split(/Reported outcomes:/i).length - 1;
+  assert.ok(bankBodies <= 3, `expected <=3 bank case studies, got ${bankBodies}`);
+  assert.ok(prompt.length < 42000, `Patrick assembled prompt too large (${prompt.length})`);
 });

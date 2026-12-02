@@ -1132,7 +1132,7 @@ export function ensureSfProjectBankInTemplate(template, roleTrack) {
 }
 
 /** Prefer a JD-scored DE bank excerpt over dumping the full library. */
-export function resolveDeProjectBankForJd(jdText = "", { maxChars = 5500, maxProjects = 5 } = {}) {
+export function resolveDeProjectBankForJd(jdText = "", { maxChars = 3200, maxProjects = 3 } = {}) {
   const products = jdRequiredSkills(jdText, "de").map((product) => product.name);
   const excerpt = selectProjectBankExcerpts({
     jdText,
@@ -1578,8 +1578,8 @@ export async function buildPrompt(profileId, jdText, extras = {}) {
   const deProjectBank =
     roleTrack === "de"
       ? resolveDeProjectBankForJd(jdText, {
-          maxChars: Number(extras.deBankMaxChars) > 0 ? Number(extras.deBankMaxChars) : 5500,
-          maxProjects: Number(extras.deBankMaxProjects) > 0 ? Number(extras.deBankMaxProjects) : 5
+          maxChars: Number(extras.deBankMaxChars) > 0 ? Number(extras.deBankMaxChars) : 3200,
+          maxProjects: Number(extras.deBankMaxProjects) > 0 ? Number(extras.deBankMaxProjects) : 3
         })
       : "";
   const body = applyPlaceholders(
