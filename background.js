@@ -939,8 +939,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   (async () => {
     try {
       if (!(await isAutofillEnabled())) return;
-      // Always show on ATS / apply URLs — do not wait for form probe (Greenhouse SPA lag).
-      await showAutofillPanelOnTab(tabId, { expand: true });
+      // Mount the green tab on ATS / apply URLs (collapsed) — do not wait for form probe.
+      await showAutofillPanelOnTab(tabId, { expand: false });
     } catch {
       /* ignore */
     }
@@ -12384,7 +12384,7 @@ async function autofillActiveTab(tabId = null) {
     throw new Error("Autofill is disabled. Turn it on in Apply assist.");
   }
   const tab = await resolveAssistTab(tabId);
-  if (tab?.id) await showAutofillPanelOnTab(tab.id, { expand: true });
+  if (tab?.id) await showAutofillPanelOnTab(tab.id, { expand: false });
   return startAutofillOnTab(tab?.id || tabId);
 }
 
@@ -14790,7 +14790,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         );
         const tab = await resolveAssistTab(message.tabId ?? senderTabId);
         const tabUrl = tab?.url || stored.last_apply_jd_link || "";
-        if (tab?.id) await showAutofillPanelOnTab(tab.id, { expand: true });
+        if (tab?.id) await showAutofillPanelOnTab(tab.id, { expand: false });
         const result = await startMultiStepApplyOnTab(tab?.id || null, {
           autoSubmit: allowSubmit,
           assistMode: !allowSubmit,
@@ -14994,7 +14994,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           });
           return;
         }
-        const shown = await showAutofillPanelOnTab(tab.id, { expand: message.expand !== false });
+        const shown = await showAutofillPanelOnTab(tab.id, { expand: message.expand === true });
         safeSendResponse(sendResponse, {
           ok: shown,
           tabId: tab.id,
