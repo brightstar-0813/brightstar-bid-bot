@@ -23,6 +23,7 @@ test("buildRows: running first, limit, safe links, actions", () => {
   assert.equal(rows[1].source, "dice.com");
   assert.deepEqual(rows[1].actions, ["apply"]);
   assert.equal(buildRows(q)[2].status, "applied");
+  assert.deepEqual(buildRows([{ csvRow: 1, status: "done", jobDir: "C:/x" }, { csvRow: 2, status: "pending" }]).map((r) => r.built), [true, false]);
   const order = buildRows([
     { csvRow: 1, status: "done", applied: true }, { csvRow: 2, status: "skipped" }, { csvRow: 3, status: "pending" },
     { csvRow: 4, status: "done" }, { csvRow: 5, status: "error" }
