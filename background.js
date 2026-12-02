@@ -22,7 +22,13 @@ import {
 } from "./sheet-sync.js";
 import { notifySlackBatchComplete, notifySlackAlert, notifySlackJobStatus, notifySlackDuplicates, slackKindAllowed } from "./slack.js";
 import { shouldExcludeFromAi } from "./autofill-junk.js";
-import { findCoveringJob, findAppliedSameCompany } from "./job-dedupe.js";
+import {
+  findCoveringJob,
+  findAppliedSameCompany,
+  companyHistoryKey,
+  addAppliedCompanies,
+  findAppliedCompanyInHistory
+} from "./job-dedupe.js";
 import { canFetchJdFromLink, cleanJobPageText, isUsableJdText } from "./jd-from-page.js";
 import {
   buildCoverLetterPrompt,
@@ -176,6 +182,7 @@ import {
 } from "./batch-apply-policy.js";
 import {
   prefilterJob,
+  hybridOnsiteVerdict,
   normalizeUsState,
   parseYesNo
 } from "./job-prefilter.js";
@@ -261,7 +268,13 @@ import {
   finalizeResumeOnlyResult,
   RESUME_ONLY_STATUS
 } from "./resume-only-apply.js";
-import { builtRowHasApplyAttemptsLeft, undoHandSkipPatch } from "./hand-skip.js";
+import {
+  builtRowHasApplyAttemptsLeft,
+  undoHandSkipPatch,
+  handSkipPatch,
+  HAND_SKIP_UNDONE_SHEET_STATUS,
+  dropRequeuedSheetLinks
+} from "./hand-skip.js";
 import {
   holdApplyTab,
   isTabHeld,
@@ -2507,7 +2520,10 @@ async function isJobLinkAlreadyCovered(
       webAppUrl,
       sheetName: sheetTabName
     });
-    const known = buildKnownLinkSet(keys.links || []);
+    // A link whose only sheet row says "Queued — skip undone" (hand skip undone) is not a duplicate.
+    const known = buildKnownLinkSet(
+      dropRequeuedSheetLinks(keys.links || [], keys.linkStatuses || [], normalizeJobLink)
+    );
     const applied = buildKnownLinkSet(keys.appliedLinks || []);
     if (forApply) {
       if (applied.has(linkKey)) {
@@ -2586,15 +2602,161 @@ async function isSkipSameCompanyEnabled() {
   }
 }
 
-/** Same-company verdict (pre-check shape) against `queue`; never for restored / forced rows. */
-function sameCompanyVerdictForJob(job, queue, person) {
+/**
+ * Opt-in (2026-12-01, popup "Skip hybrid / on-site postings (remote only)"): a row whose posting
+ * is clearly hybrid or on-site (job-prefilter.js hybridOnsiteVerdict) is skipped like a pre-check
+ * skip (code `hybrid_onsite`, precheck record + precheck_log, undo with precheck_restore).
+ * Independent of `precheck_enabled`. Default off.
+ */
+const SKIP_HYBRID_ONSITE_KEY = "skip_hybrid_onsite";
+
+async function isSkipHybridOnsiteEnabled() {
+  try {
+    const data = await chrome.storage.local.get([SKIP_HYBRID_ONSITE_KEY]);
+    return data[SKIP_HYBRID_ONSITE_KEY] === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Hybrid / on-site verdict (pre-check shape); never for Applied, restored or forced rows. */
+function hybridVerdictForJob(job) {
   if (!job || job.applied || job.forceRebuild || job.precheckOverride) {
     return { skip: false, code: "", reason: "" };
   }
-  const hit = findAppliedSameCompany(job, queue, {
-    excludeCsvRow: job.csvRow,
-    belongs: (j) => !isJobMarkedInactive(j) && (person ? jobBelongsToPerson(j, person) : true)
-  });
+  return hybridOnsiteVerdict(job);
+}
+
+/**
+ * Applied-company history (2026-12-01): employers each person has applied to, kept outside the
+ * queue so Load from sheet / CSV and Clear queue cannot forget them (job-dedupe.js helpers).
+ * Shape: { [profileId | "_"]: { [companyHistoryKey]: { name, at, src, link } } }.
+ * Written when a row is marked Applied, from Applied queue rows, and from the person's sheet tab
+ * (rows whose Status is Applied) at every sheet duplicate check. Only read by the same-company
+ * skip, which stays opt-in (SKIP_SAME_COMPANY_KEY). Nothing in the bot clears this key.
+ */
+const APPLIED_COMPANIES_KEY = "applied_companies";
+let appliedCompaniesWriteChain = Promise.resolve(0);
+
+/** One person's history map ({} when none). */
+async function getAppliedCompanyHistory(person) {
+  try {
+    const data = await chrome.storage.local.get([APPLIED_COMPANIES_KEY]);
+    const all = data[APPLIED_COMPANIES_KEY];
+    const map = all && typeof all === "object" ? all[person?.id || "_"] : null;
+    return map && typeof map === "object" ? map : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Add employers to the history (first entry per employer wins; placeholders are dropped).
+ * Writes run one after the other so two marks close together cannot lose each other.
+ * @param {Array<{ bucket: string, company: string, link?: string }>} rows
+ * @returns {Promise<number>} employers added — never rejects
+ */
+function rememberAppliedCompanies(rows = [], src = "") {
+  const byBucket = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const bucket = String(r?.bucket || "").trim();
+    if (!bucket || !companyHistoryKey(r.company)) continue;
+    if (!byBucket.has(bucket)) byBucket.set(bucket, []);
+    byBucket.get(bucket).push({ company: r.company, link: normalizeJobLink(r.link || "") });
+  }
+  if (!byBucket.size) return Promise.resolve(0);
+  const run = async () => {
+    const data = await chrome.storage.local.get([APPLIED_COMPANIES_KEY]);
+    const prev = data[APPLIED_COMPANIES_KEY];
+    const all = prev && typeof prev === "object" && !Array.isArray(prev) ? { ...prev } : {};
+    const at = new Date().toISOString();
+    let added = 0;
+    for (const [bucket, items] of byBucket) {
+      const res = addAppliedCompanies(all[bucket], items, { at, src });
+      if (!res.added) continue;
+      all[bucket] = res.map;
+      added += res.added;
+    }
+    if (added) await chrome.storage.local.set({ [APPLIED_COMPANIES_KEY]: all });
+    return added;
+  };
+  appliedCompaniesWriteChain = appliedCompaniesWriteChain.then(run, run).catch(() => 0);
+  return appliedCompaniesWriteChain;
+}
+
+/** History bucket of a queue row: its profileId, else the active person when the row is theirs. */
+function appliedCompanyBucketForJob(job, person) {
+  const pid = String(job?.profileId || "").trim();
+  if (pid) return pid;
+  if (!person?.id) return "_";
+  return jobBelongsToPerson(job, person) ? person.id : "";
+}
+
+/** Applied (not inactive) rows of `queue` as history rows. */
+function appliedCompanyRowsFromQueue(queue, person) {
+  const out = [];
+  for (const j of Array.isArray(queue) ? queue : []) {
+    if (!j || !j.applied || isJobMarkedInactive(j)) continue;
+    const bucket = appliedCompanyBucketForJob(j, person);
+    if (bucket) out.push({ bucket, company: j.company ?? j.companyName ?? "", link: j.jdLink || "" });
+  }
+  return out;
+}
+
+/** Employers of the person's sheet rows whose Status is Applied (listLinks reply). */
+function appliedCompanyRowsFromSheetKeys(keys, person) {
+  const applied = buildKnownLinkSet(keys?.appliedLinks || []);
+  if (!applied.size) return [];
+  const bucket = person?.id || "_";
+  const out = [];
+  for (const row of Array.isArray(keys?.companyRows) ? keys.companyRows : []) {
+    const linkKey = normalizeJobLink(row?.link || "");
+    if (linkKey && applied.has(linkKey)) out.push({ bucket, company: row.company || "", link: linkKey });
+  }
+  return out;
+}
+
+/** Keep the Applied rows of the stored queue in the history before the queue is replaced. */
+async function rememberAppliedCompaniesOfQueue(src = "queue") {
+  try {
+    const person = await getActivePerson().catch(() => null);
+    const data = await chrome.storage.local.get([QUEUE_KEY, ALL_US_JOBS_KEY]);
+    const rows = [
+      ...(Array.isArray(data[QUEUE_KEY]) ? data[QUEUE_KEY] : []),
+      ...(Array.isArray(data[ALL_US_JOBS_KEY]) ? data[ALL_US_JOBS_KEY] : [])
+    ];
+    return await rememberAppliedCompanies(appliedCompanyRowsFromQueue(rows, person), src);
+  } catch {
+    return 0;
+  }
+}
+
+/** A row was just marked Applied → its employer goes into the history. Never rejects. */
+async function rememberAppliedCompanyOfRow(row) {
+  try {
+    const person = String(row?.profileId || "").trim()
+      ? null
+      : await getActivePerson().catch(() => null);
+    return await rememberAppliedCompanies(appliedCompanyRowsFromQueue([row], person), "mark");
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Same-company verdict (pre-check shape) against `queue`, then against the applied-company
+ * `history` of the person (employers of past runs); never for restored / forced rows.
+ */
+function sameCompanyVerdictForJob(job, queue, person, history = null) {
+  if (!job || job.applied || job.forceRebuild || job.precheckOverride) {
+    return { skip: false, code: "", reason: "" };
+  }
+  const hit =
+    findAppliedSameCompany(job, queue, {
+      excludeCsvRow: job.csvRow,
+      belongs: (j) => !isJobMarkedInactive(j) && (person ? jobBelongsToPerson(j, person) : true)
+    }) ||
+    findAppliedCompanyInHistory(job, history, { linkKey: normalizeJobLink(job.jdLink || "") });
   if (!hit) return { skip: false, code: "", reason: "" };
   return { skip: true, code: "same_company_applied", reason: hit.reason };
 }
@@ -2657,12 +2819,15 @@ async function markJobSkippedByPrecheck(job, verdict, person = null) {
  * dryRun: report only, change nothing.
  * @returns {{ ok: true, checked: number, skipped: Array<object>, byCode: object, groups: object }}
  */
-async function precheckPendingQueue({ dryRun = false, rules, sameCompany } = {}) {
+async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid } = {}) {
   const person = await getActivePerson().catch(() => null);
   const ctx = precheckCandidateContext(person);
   const queue = await getQueue();
   const runRules = rules ?? (await isPrecheckEnabled());
   const runSameCompany = sameCompany ?? (await isSkipSameCompanyEnabled());
+  const runHybrid = hybrid ?? (await isSkipHybridOnsiteEnabled());
+  // Read only — the history is written at marks / sheet checks, so a dry run changes nothing.
+  const history = runSameCompany ? await getAppliedCompanyHistory(person) : null;
   const isOpen = (j) =>
     j &&
     !isJobMarkedInactive(j) &&
@@ -2676,7 +2841,10 @@ async function precheckPendingQueue({ dryRun = false, rules, sameCompany } = {})
     if (!isOpen(j)) continue;
     checked += 1;
     let verdict = runRules ? precheckVerdictForJob(j, ctx) : { skip: false };
-    if (!verdict.skip && runSameCompany) verdict = sameCompanyVerdictForJob(j, queue, person);
+    if (!verdict.skip && runHybrid) verdict = hybridVerdictForJob(j);
+    if (!verdict.skip && runSameCompany) {
+      verdict = sameCompanyVerdictForJob(j, queue, person, history);
+    }
     if (!verdict.skip) continue;
     byCode[verdict.code] = (byCode[verdict.code] || 0) + 1;
     skipped.push({
@@ -2766,6 +2934,7 @@ function formatPrecheckSummary(result = {}) {
     non_us: "non-US",
     state_residency: "state residency",
     relocation_required: "relocation",
+    hybrid_onsite: "hybrid / on-site",
     same_company_applied: "company already applied"
   };
   const parts = Object.entries(result.byCode || {}).map(
@@ -2818,7 +2987,12 @@ async function runHostedInterleavedApply(jobMeta = {}, board = "Dice", { skipDup
       title: jobMeta.jobTitle || jobMeta.title || prior?.title || "",
       jdLink: jdLink || prior?.jdLink || ""
     };
-    const verdict = sameCompanyVerdictForJob(rowForCheck, queueSnap || [], person);
+    const verdict = sameCompanyVerdictForJob(
+      rowForCheck,
+      queueSnap || [],
+      person,
+      await getAppliedCompanyHistory(person)
+    );
     if (verdict.skip) {
       await markJobSkippedByPrecheck(rowForCheck, verdict, person);
       if (prior?.jobDir || prior?.hasFiles) {
@@ -3212,6 +3386,7 @@ function hostedApplyAttemptCount(j) {
 function isRetriableReadyRowCompanySkip(j) {
   return (
     Boolean(j) &&
+    !j.skippedByHand &&
     !j.companySheetSkipLocked &&
     /^Skipped — same (company|job link) already on Google Sheet/i.test(String(j.error || ""))
   );
@@ -3228,7 +3403,8 @@ function resolveHostedApplyBoard(j = {}, opts = {}) {
 
 /** Older skips that matched the employer name, not the job URL. */
 function isCompanyOnlyDuplicateSkip(job) {
-  if (!job || job.applied || job.inactive) return false;
+  // A hand skip is the user's decision — never restored to pending by the duplicate check.
+  if (!job || job.applied || job.inactive || job.skippedByHand) return false;
   if (String(job.status || "") !== "skipped") return false;
   const text = String(job.error || "");
   if (!/company/i.test(text) || /job link/i.test(text)) return false;
@@ -3267,6 +3443,7 @@ function isHostedApplyBacklogJob(j, person = null, opts = {}) {
 async function dedupeQueueAgainstSheet({ notifySlack = true } = {}) {
   const { spreadsheetUrl, webAppUrl, sheetTabName } = await getSheetConfig();
   let links = [];
+  let sheetKeys = null;
   let sheetError = "";
   let sheetConfigured = Boolean(spreadsheetUrl && webAppUrl);
 
@@ -3278,6 +3455,7 @@ async function dedupeQueueAgainstSheet({ notifySlack = true } = {}) {
         webAppUrl,
         sheetName: sheetTabName
       });
+      sheetKeys = keys;
       links = keys.links || [];
     } catch (err) {
       sheetError = String(err?.message || err);
@@ -3289,9 +3467,19 @@ async function dedupeQueueAgainstSheet({ notifySlack = true } = {}) {
     await setStatus("Google Sheet not configured — deduping within this queue only…");
   }
 
-  const knownLinks = buildKnownLinkSet(links);
+  // A link whose only sheet row says "Queued — skip undone" (hand skip undone) is not a duplicate.
+  const knownLinks = buildKnownLinkSet(
+    dropRequeuedSheetLinks(links, sheetKeys?.linkStatuses || [], normalizeJobLink)
+  );
   const queue = await getQueue();
   const person = await getActivePerson().catch(() => null);
+  // Applied-company history: Applied queue rows + the sheet tab's Applied rows (employers of past
+  // runs that a fresh sheet load dropped from the queue). Awaited so the pre-check that follows
+  // at Start sees them; a failure only means a smaller history.
+  await rememberAppliedCompanies(appliedCompanyRowsFromQueue(queue, person), "queue");
+  if (sheetKeys) {
+    await rememberAppliedCompanies(appliedCompanyRowsFromSheetKeys(sheetKeys, person), "sheet");
+  }
   const duplicates = [];
   const restored = [];
   const seenLinks = new Set(knownLinks);
@@ -9955,7 +10143,10 @@ async function updateQueueJob(csvRow, patch) {
     Number(j.csvRow) === Number(csvRow) ? applyQueueJobTiming(j, patch, now) : j
   );
   await setQueue(next);
-  return next.find((j) => Number(j.csvRow) === Number(csvRow));
+  const updated = next.find((j) => Number(j.csvRow) === Number(csvRow));
+  // Marked Applied → employer into the applied-company history (never blocks or fails the update).
+  if (patch && patch.applied === true && updated) void rememberAppliedCompanyOfRow(updated);
+  return updated;
 }
 
 /** Persist sheet No / spreadsheet row onto queue + all_us_jobs (display badge + latest sort). */
@@ -10241,6 +10432,8 @@ async function syncQueueWithSheet() {
     [QUEUE_KEY]: result.queue,
     [ALL_US_JOBS_KEY]: result.allUsJobs
   });
+  // Rows the sheet says are Applied → applied-company history (non-fatal).
+  await rememberAppliedCompanies(appliedCompanyRowsFromQueue(result.queue, person), "queue");
   for (const job of result.queue) {
     if (job?.csvRow != null && job.jobDir) {
       await rememberApplyHistory(job.csvRow, {
@@ -11414,7 +11607,11 @@ async function runBatchLoop(outputDir) {
     }
 
     // Text-only eligibility rules over the whole open queue, before any AI build.
-    if ((await isPrecheckEnabled()) || (await isSkipSameCompanyEnabled())) {
+    if (
+      (await isPrecheckEnabled()) ||
+      (await isSkipSameCompanyEnabled()) ||
+      (await isSkipHybridOnsiteEnabled())
+    ) {
       try {
         const pre = await precheckPendingQueue({ dryRun: false });
         await setStatus(formatPrecheckSummary(pre));
@@ -11565,13 +11762,21 @@ async function runBatchLoop(outputDir) {
       // Eligibility rules (residency, relocation, non-US, closed) BEFORE ChatGPT.
       const precheckRulesOn = await isPrecheckEnabled();
       const sameCompanyOn = await isSkipSameCompanyEnabled();
-      if (precheckRulesOn || sameCompanyOn) {
+      const hybridOn = await isSkipHybridOnsiteEnabled();
+      if (precheckRulesOn || sameCompanyOn || hybridOn) {
         let verdict = precheckRulesOn
           ? precheckVerdictForJob(next, precheckCandidateContext(activePerson))
           : { skip: false };
+        // Opt-in remote-only: the posting is clearly hybrid / on-site.
+        if (!verdict.skip && hybridOn) verdict = hybridVerdictForJob(next);
         // Fresh queue: another row at this employer may have been Applied since Start.
         if (!verdict.skip && sameCompanyOn) {
-          verdict = sameCompanyVerdictForJob(next, await getQueue(), activePerson);
+          verdict = sameCompanyVerdictForJob(
+            next,
+            await getQueue(),
+            activePerson,
+            await getAppliedCompanyHistory(activePerson)
+          );
         }
         if (verdict.skip) {
           await markJobSkippedByPrecheck(next, verdict, activePerson);
@@ -13403,6 +13608,8 @@ async function ingestSheetJobs({
   );
   const filtered = filterJobsByChannel(allUsJobs, channel);
 
+  // The load replaces the queue: keep the employers of its Applied rows (applied-company history).
+  await rememberAppliedCompaniesOfQueue("queue");
   await chrome.storage.local.set({
     [ALL_US_JOBS_KEY]: allUsJobs,
     [QUEUE_KEY]: filtered,
@@ -13511,6 +13718,8 @@ async function ingestCsvText({
   const filtered = filterJobsByChannel(merged.allUsJobs, channel).map(tagProfile);
   const taggedAll = merged.allUsJobs.map(tagProfile);
 
+  // Keep the employers of the Applied rows before the stored queue is rewritten.
+  await rememberAppliedCompaniesOfQueue("queue");
   await chrome.storage.local.set({
     [ALL_US_JOBS_KEY]: taggedAll,
     [QUEUE_KEY]: filtered,
@@ -13970,7 +14179,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // User decided not to apply to this row (closed, hybrid, non-US, duplicate, …): write
   // "Skipped — <reason>" over "Ready" on the sheet and use up its apply attempts so Start
-  // never re-opens it. Never touches Applied rows.
+  // never re-opens it. Never touches Applied rows. Pending rows too (2026-12-01): they become
+  // `skipped` (hand-skip.js handSkipPatch), so Start neither builds nor opens them.
   if (type === "mark_queue_job_skipped") {
     (async () => {
       try {
@@ -13981,6 +14191,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!job) throw new Error(`Row ${csvRow} was not found.`);
         if (job.status === "running") throw new Error("Row is still running — pause first.");
         if (job.applied) throw new Error(`Row ${csvRow} is already Applied.`);
+        // A row the batch could pick at any moment is only skipped while the batch is not running.
+        if (isRunning && job.status !== "done" && job.status !== "skipped") {
+          throw new Error("Pause the batch before skipping a row that is not built yet.");
+        }
         const reason =
           String(message.reason || "").trim() || shortSkipReason(job.error) || "skipped by hand";
         const statusText = formatSkipStatus(reason);
@@ -13995,13 +14209,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           },
           statusText
         );
-        await updateQueueJob(csvRow, {
-          applied: false,
-          applyAttempted: true,
-          applyAttempts: MAX_HOSTED_APPLY_ATTEMPTS,
-          skippedByHand: true,
-          error: sheet?.error ? `${statusText} (sheet failed: ${sheet.error})` : statusText
-        });
+        await updateQueueJob(
+          csvRow,
+          handSkipPatch(job, statusText, MAX_HOSTED_APPLY_ATTEMPTS, {
+            sheetError: sheet?.error || ""
+          })
+        );
         await setStatus(
           sheet?.error
             ? `Row ${csvRow}: marked skipped (sheet failed: ${sheet.error}).`
@@ -14017,6 +14230,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Undo a row "Mark skipped" (popup row button "Undo skip"): back into the queue / apply
   // backlog with fresh apply attempts; built rows keep their files and sheet goes back to Ready.
+  // An unbuilt row goes back to pending and its sheet row to "Queued — skip undone", so the
+  // sheet duplicate check does not skip it again (dropRequeuedSheetLinks).
   if (type === "undo_queue_job_skip") {
     (async () => {
       try {
@@ -14026,9 +14241,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const job = (queue || []).find((j) => Number(j.csvRow) === csvRow);
         if (!job) throw new Error(`Row ${csvRow} was not found.`);
         const patch = undoHandSkipPatch(job);
-        await updateQueueJob(csvRow, patch);
+        const built = patch.status === "done";
         let sheetNote = "";
-        if (patch.status === "done") {
+        const writeSheetStatus = async (statusText) => {
           const sheet = await markQueueJobAppliedOnSheet(
             {
               csvRow,
@@ -14038,10 +14253,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               salary: job.salary || "",
               jobDir: job.jobDir || ""
             },
-            "Ready"
+            statusText
           ).catch((err) => ({ error: String(err?.message || err) }));
           if (sheet?.error) sheetNote = ` (sheet failed: ${sheet.error})`;
-        }
+        };
+        // Unbuilt row: sheet first, so the row is never pending beside its old "Skipped — …" row.
+        if (!built) await writeSheetStatus(HAND_SKIP_UNDONE_SHEET_STATUS);
+        await updateQueueJob(csvRow, patch);
+        if (built) await writeSheetStatus("Ready");
         const status =
           patch.status === "done"
             ? `Row ${csvRow}: skip undone — back in the auto-apply backlog${sheetNote}.`
@@ -14115,6 +14334,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 batchControl.stop = true;
         batchControl.skipCurrent = true;
         stopKeepAlive();
+        // Clearing the list must not forget where the person applied (applied-company history).
+        await rememberAppliedCompaniesOfQueue("queue");
         await chrome.storage.local.set({
           [QUEUE_KEY]: [],
           all_us_jobs: [],
@@ -15188,17 +15409,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       try {
                 const queue = await getQueue();
-        const targets = queue.filter(
-          (j) => j.status === "error" || j.status === "failed" || j.status === "skipped"
-        );
+        // Rows the user skipped by hand stay skipped ("Undo skip" brings one back).
+        const isRetryTarget = (j) =>
+          !j.skippedByHand &&
+          (j.status === "error" || j.status === "failed" || j.status === "skipped");
+        const targets = queue.filter(isRetryTarget);
         if (!targets.length) {
           safeSendResponse(sendResponse, { ok: false, error: "No error jobs to retry." });
           return;
         }
         const next = queue.map((j) =>
-          j.status === "error" || j.status === "failed" || j.status === "skipped"
-            ? { ...j, status: "pending", attempts: 0, error: "" }
-            : j
+          isRetryTarget(j) ? { ...j, status: "pending", attempts: 0, error: "" } : j
         );
         await setQueue(next);
         const outputDir = await resolveOutputDir(message.outputDir);

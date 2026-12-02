@@ -183,3 +183,78 @@ export function findAppliedSameCompany(job = {}, queue, { excludeCsvRow, belongs
   }
   return null;
 }
+
+/* ------------------------------------------------------------------------------------------
+ * Applied-company history (2026-12-01). A fresh Load from sheet replaces the queue, so Applied
+ * rows that are no longer on the capture sheet drop out and the same-company skip above forgot
+ * them (TechniPros, Saltbox Mgmt, Peraton, DaVita, Veeam, Codeforce 360, Growth Acceleration
+ * Partners came back as new rows). background.js keeps a per-person map in storage
+ * (`applied_companies`: { [profileId]: { [companyHistoryKey]: { name, at, src, link } } }) that
+ * no queue load or clear touches; these helpers build and read one person's map.
+ * ---------------------------------------------------------------------------------------- */
+
+/** Abbreviations that are the same word in a company name. */
+const HISTORY_WORD_ALIASES = new Map([
+  ["mgmt", "management"],
+  ["intl", "international"],
+  ["svcs", "services"]
+]);
+
+/** "Gaggle Net, Inc." / "Gaggle.Net" → "gaggle": a trailing domain word is not part of the name. */
+const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io)$/;
+
+/**
+ * Key for the applied-company history: normalizeCompanyName plus a few safe equivalences
+ * (leading "The", Mgmt / Intl / Svcs, a trailing Net / Com / io when at least 5 characters are
+ * left). Matching is by equal keys only — never by prefix or partial name, so "Delta" and
+ * "Delta Dental" stay different companies. "" for blank / placeholder employers.
+ */
+export function companyHistoryKey(name) {
+  if (isPlaceholderCompany(name)) return "";
+  let key = normalizeCompanyName(name)
+    .split(" ")
+    .map((w) => HISTORY_WORD_ALIASES.get(w) || w)
+    .join(" ")
+    .replace(/^the (?=..)/, "");
+  const cut = key.replace(HISTORY_DOMAIN_TAIL_RE, "");
+  if (cut !== key && cut.length >= 5) key = cut;
+  if (key.length < 2 || key === "the" || isPlaceholderCompany(key)) return "";
+  return key;
+}
+
+/**
+ * Add employers to one person's history map (first entry for a key wins; placeholders are
+ * never stored).
+ * @param {object} map
+ * @param {Array<string | { company?: string, companyName?: string, link?: string }>} rows
+ * @returns {{ map: object, added: number }} a new map — the input is not changed
+ */
+export function addAppliedCompanies(map, rows, { at = "", src = "" } = {}) {
+  const out = map && typeof map === "object" && !Array.isArray(map) ? { ...map } : {};
+  let added = 0;
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const isText = typeof row === "string";
+    const name = String((isText ? row : row?.company ?? row?.companyName) || "").trim();
+    const key = companyHistoryKey(name);
+    if (!key || Object.hasOwn(out, key)) continue;
+    out[key] = { name, at, src, link: String((isText ? "" : row?.link) || "").trim() };
+    added += 1;
+  }
+  return { map: out, added };
+}
+
+/**
+ * Same-company check against the history map (same opt-in toggle as findAppliedSameCompany).
+ * `linkKey` = this job's normalized link: when the recorded application IS this job (its
+ * Applied mark was undone) it is not "another title" and nothing is returned.
+ * @returns {{ name: string, reason: string } | null}
+ */
+export function findAppliedCompanyInHistory(job = {}, map, { linkKey = "" } = {}) {
+  if (!map || typeof map !== "object") return null;
+  const key = companyHistoryKey(job.company ?? job.companyName);
+  if (!key || !Object.hasOwn(map, key)) return null;
+  const entry = map[key] || {};
+  if (linkKey && entry.link && entry.link === linkKey) return null;
+  const name = String(entry.name || job.company || job.companyName || "").trim();
+  return { name, reason: `already applied ${name} (applied history, other title)` };
+}
