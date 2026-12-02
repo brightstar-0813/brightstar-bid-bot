@@ -241,7 +241,9 @@ export function buildEducationHistory(resumeData = {}, applicantInfo = {}) {
         fieldOfStudy,
         current: false,
         start,
-        end
+        end,
+        // false = the May end month is a default, not from the resume (graduation stays year-only).
+        endMonthKnown: Boolean(gradParts?.[2] || parsedYear.endMonth)
       };
     })
     .filter(Boolean);
@@ -265,7 +267,8 @@ export function buildEducationHistory(resumeData = {}, applicantInfo = {}) {
       fieldOfStudy,
       current: false,
       start: dateBundle(span.startMonth || "08", span.startYear),
-      end: dateBundle(endMonth, endYear)
+      end: dateBundle(endMonth, endYear),
+      endMonthKnown: Boolean(gradParts?.[2])
     }
   ];
 }
@@ -337,7 +340,8 @@ export function educationHistoryForAutofill(entries = []) {
       fieldOfStudy: edu.fieldOfStudy,
       current: false,
       start,
-      end
+      end,
+      endMonthKnown: Boolean(edu.endMonth)
     };
   });
 }
