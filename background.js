@@ -21,7 +21,7 @@ import {
   reconcileQueueWithSheetRows
 } from "./sheet-sync.js";
 import { notifySlackBatchComplete, notifySlackAlert, notifySlackJobStatus, notifySlackDuplicates, slackKindAllowed } from "./slack.js";
-import { shouldExcludeFromAi } from "./autofill-junk.js";
+import { isAiMessageLimitText, shouldExcludeFromAi } from "./autofill-junk.js";
 import {
   findCoveringJob,
   findAppliedSameCompany,
@@ -120,6 +120,7 @@ import {
 } from "./claude-docs.js";
 import {
   cleanCustomQaAnswer,
+  extractAiServiceNotice,
   extractFreshCustomQaAnswer,
   buildCustomQaJobKey,
   enforceMasterCertifications
@@ -1512,6 +1513,18 @@ function formatEngineQaQuestion(question, { choice = false } = {}) {
   return label;
 }
 
+/**
+ * Apply Q&A engines that answered with a message-limit notice ("You've reached our limit of
+ * messages per 24 hours"): not asked again for a while, so a limited account is not sent every
+ * leftover question of every form (12-01). Kept in memory only; a worker restart asks once more.
+ */
+const CUSTOM_QA_LIMIT_HOLD_MS = 15 * 60 * 1000;
+const customQaLimitedUntil = { codex: 0, tab: 0 };
+
+function customQaLimitHoldError(engineLabel) {
+  return new Error(`${engineLabel} is at its message limit — not asked again for a few minutes.`);
+}
+
 async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuestion = "" } = {}) {
   const text = String(questionText || "").trim();
   if (!text) return { answer: "", source: "" };
@@ -1520,14 +1533,26 @@ async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuesti
   if (engine === "openai") engine = "codex";
 
   const tryCodex = async ({ freshThread = false } = {}) => {
+    if (Date.now() < customQaLimitedUntil.codex) throw customQaLimitHoldError("Codex");
     const prep = await prepareCustomQaAsk({ question: text, skipBank: true, engine: "codex" });
     // A retry starts a new Codex thread (full JD + profile seed) instead of the job's thread.
-    const asked = await askCodexWithChatGptSession(
-      freshThread ? prep.seedPrompt || prep.prompt : prep.prompt,
-      freshThread
-        ? {}
-        : { conversationId: prep.codexConversationId, parentMessageId: prep.codexParentMessageId }
-    );
+    let asked;
+    try {
+      asked = await askCodexWithChatGptSession(
+        freshThread ? prep.seedPrompt || prep.prompt : prep.prompt,
+        freshThread
+          ? {}
+          : { conversationId: prep.codexConversationId, parentMessageId: prep.codexParentMessageId }
+      );
+    } catch (err) {
+      if (isAiMessageLimitText(String(err?.message || err).slice(0, 400))) {
+        customQaLimitedUntil.codex = Date.now() + CUSTOM_QA_LIMIT_HOLD_MS;
+      }
+      throw err;
+    }
+    if (isAiMessageLimitText(asked.answer)) {
+      customQaLimitedUntil.codex = Date.now() + CUSTOM_QA_LIMIT_HOLD_MS;
+    }
     const fresh = extractFreshCustomQaAnswer(asked.answer, { prompt: prep.prompt });
     const cleaned = fresh || cleanCustomQaAnswer(asked.answer);
     if (!cleaned) throw new Error("Codex returned an empty answer.");
@@ -1546,15 +1571,24 @@ async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuesti
     const provider = await getStoredAiProvider();
     const providerLabel = aiProviderLabel(provider);
     const reuseChat = Boolean(prep.reuseChat);
+    if (Date.now() < customQaLimitedUntil.tab) throw customQaLimitHoldError(providerLabel);
     const tab = await ensureAiTab(provider);
-    const raw = await automateChatGpt(tab.id, prep.prompt, {
-      newChat: !reuseChat,
-      expectResumeJson: false,
-      replyKind: "answer",
-      statusLabel: reuseChat
-        ? `Apply Q&A follow-up via ${providerLabel}…`
-        : `Apply Q&A via ${providerLabel}…`
-    });
+    let raw;
+    try {
+      raw = await automateChatGpt(tab.id, prep.prompt, {
+        newChat: !reuseChat,
+        expectResumeJson: false,
+        replyKind: "answer",
+        statusLabel: reuseChat
+          ? `Apply Q&A follow-up via ${providerLabel}…`
+          : `Apply Q&A via ${providerLabel}…`
+      });
+    } catch (err) {
+      if (err?.code === "ai_service_notice" && err.messageLimit) {
+        customQaLimitedUntil.tab = Date.now() + CUSTOM_QA_LIMIT_HOLD_MS;
+      }
+      throw err;
+    }
     const answer = extractFreshCustomQaAnswer(raw, { prompt: prep.prompt }) || cleanCustomQaAnswer(raw);
     if (!answer) throw new Error(`${providerLabel} returned an empty answer.`);
     await markCustomQaAgentSession(prep.jobKey, { seeded: true }).catch(() => null);
@@ -9128,8 +9162,16 @@ async function automateChatGpt(tabId, prompt, options = {}) {
     return extractFreshCustomQaAnswer(text, { prompt, previous: latestBefore });
   }
 
+  /** Latest assistant text of the last Q&A read, and how long it has been a provider notice. */
+  let qaLatestRaw = "";
+  let qaNoticeHits = 0;
+  // A notice that was already the last turn before Send gets more time: the new reply may
+  // just not have started yet.
+  const QA_NOTICE_HITS = extractAiServiceNotice(latestBefore) ? 20 : 6;
+
   async function readSettledQaAnswer() {
     const plain = await readLatestAssistantAnswer(tabId);
+    qaLatestRaw = String(plain || lastText || "");
     return freshQaAnswer(plain) || freshQaAnswer(lastText);
   }
 
@@ -9342,6 +9384,22 @@ async function automateChatGpt(tabId, prompt, options = {}) {
       // by extractFreshCustomQaAnswer via latestBefore.
       const ready = noteQaAnswer(await readSettledQaAnswer(), state.generating);
       if (ready) return ready;
+      // A provider limit / outage notice where the reply should be ("You've reached our
+      // limit of messages per 24 hours…") is not an answer (12-01: it was filled into a
+      // form). Once it has stayed up for a few polls, stop instead of waiting out the timeout.
+      const notice = state.generating ? "" : extractAiServiceNotice(qaLatestRaw, { prompt });
+      qaNoticeHits = notice ? qaNoticeHits + 1 : 0;
+      if (qaNoticeHits >= QA_NOTICE_HITS) {
+        const messageLimit = isAiMessageLimitText(notice);
+        const noticeErr = new Error(
+          messageLimit
+            ? `${providerLabel} is at its message limit (a notice on the page instead of an answer).`
+            : `${providerLabel} shows an error notice instead of an answer.`
+        );
+        noticeErr.code = "ai_service_notice";
+        noticeErr.messageLimit = messageLimit;
+        throw noticeErr;
+      }
     }
 
     // Structured object already harvested — prefer it over any stale lastText.

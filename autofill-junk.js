@@ -311,11 +311,55 @@ export function isPageScriptAnswer(text) {
   return false;
 }
 
+/** "You've reached our limit of messages per 24 hours." and its relatives (ChatGPT, Codex, Claude). */
+const AI_MESSAGE_LIMIT_RE =
+  /^you(?:['’]ve| have)? (?:reached|hit|exceeded) (?:our|your|the|a)\b[^.!?]{0,80}\b(?:limit|cap|quota)\b|\blimit of messages\b|^(?:message|usage|rate) (?:limit|cap) (?:reached|exceeded)\b|^you(?:['’]re| are) out of (?:free )?messages\b|^you(?:['’]re| are) (?:sending|making) (?:messages|requests) too (?:quickly|fast)\b|^too many requests\b/i;
+
+/** Generic provider error bubbles; only counted on a short text that also asks to retry. */
+const AI_ERROR_START_RE =
+  /^(?:something went wrong|an error occurred|there was an error (?:generating|processing)|network error|request timed out|unable to (?:load|generate)|(?:chatgpt|claude|codex) is (?:at|over) capacity|we(?:['’]re| are) experiencing (?:exceptionally )?high demand)\b/i;
+
+const AI_RETRY_HINT_RE = /\b(?:try again|retry|regenerate|refresh|reload|help\.openai\.com|come back later)\b/i;
+
+/**
+ * Message-limit wording of an AI provider, also behind an error prefix
+ * ("Codex error (HTTP 429): You've reached…", "Codex request failed: Too many requests").
+ */
+export function isAiMessageLimitText(text) {
+  let rest = String(text || "").replace(/\s+/g, " ").trim();
+  if (!rest || rest.length > 400) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (AI_MESSAGE_LIMIT_RE.test(rest)) return true;
+    const colon = rest.indexOf(": ");
+    if (colon <= 0 || colon > 40) return false;
+    rest = rest.slice(colon + 2).trim();
+  }
+  return false;
+}
+
+/**
+ * An AI provider's limit / outage notice read from the chat where the reply should be
+ * (12-01: "You've reached our limit of messages per 24 hours. Please try again later." was
+ * filled into two form fields and saved to the bank). Short texts only, and the patterns are
+ * anchored at the start, so a real answer that talks about limits (governor limits) is kept.
+ */
+export function isAiServiceNoticeAnswer(text) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  if (!t || t.length > 400) return false;
+  if (AI_MESSAGE_LIMIT_RE.test(t)) return true;
+  if (t.length > 200) return false;
+  if (AI_ERROR_START_RE.test(t) && (AI_RETRY_HINT_RE.test(t) || t.length <= 80)) return true;
+  // "Our systems are a bit busy at the moment, please try again later." — not a first-person answer.
+  if (t.length > 160 || /\b(?:I|I['’](?:ve|m|d|ll)|[Mm]y|me)\b/.test(t)) return false;
+  return /\bplease try again (?:later|in (?:a few|\d+) (?:minutes?|hours?))\.?$/i.test(t);
+}
+
 /** @param {string} text */
 export function isJunkAutofillAnswer(text, { questionLabel = "" } = {}) {
   const t = String(text || "").trim();
   if (!t) return true;
   if (isPageScriptAnswer(t)) return true;
+  if (isAiServiceNoticeAnswer(t)) return true;
   if (/^continue in this same conversation\b/i.test(t)) return true;
   if (JUNK_ANSWER_RE.test(t)) return true;
   const q = String(questionLabel || "").trim();
