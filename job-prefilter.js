@@ -298,7 +298,9 @@ const CLOSED_RES = [
   /\bno\s+longer\s+accepting\s+applications\b/i,
   /\bthis\s+(?:job|position|posting|role)\s+(?:is\s+no\s+longer\s+available|has\s+been\s+filled|has\s+expired|is\s+closed)\b/i,
   /\b(?:job|posting)\s+has\s+expired\b/i,
-  /\bapplications?\s+(?:are|is)\s+(?:now\s+)?closed\b/i
+  /\bapplications?\s+(?:are|is)\s+(?:now\s+)?closed\b/i,
+  // JazzHR (2026-12-01): "Hiring for this position has been put on hold at this time."
+  /\bhiring\s+for\s+this\s+(?:position|job|role)\s+has\s+been\s+put\s+on\s+hold\b/i
 ];
 
 /** Listing text says it is closed / expired, else "". */
@@ -309,6 +311,280 @@ export function detectClosedListing({ jdText = "" } = {}) {
     if (m) return `closed listing ("${m[0]}")`;
   }
   return "";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Non-US by pay currency / location wording (2026-12-01: "Location - Pan India"; a Spanish JD
+ * with the salary in EUR; Himalayas "<Country> only"). Queue pre-check only — the employer-page
+ * check above keeps its own currency rule. Conservative: any USD figure, or any mention of the
+ * United States / US / USA, keeps the row for the currency rule; "US, Canada only" stays in.
+ * ---------------------------------------------------------------------------------------- */
+const US_MENTION_RE = buildRe(String.raw`\bunited\s+states\b|(?-i:\bUSA?\b|\bU\.S\.(?:A\.)?)`, "i");
+const PAN_INDIA_RE = /\bpan[\s-]?india\b/i;
+const PAN_INDIA_LOCATION_RE =
+  /\b(?:locations?|based|work\s+location|job\s+location)\b[\s:\-–—]{0,6}(?:remote\b[\s,\-–—(/]{0,4})?pan[\s-]?india\b/i;
+// A line that is only the location: "Pan India", "Remote - Pan India", "Pan India (Remote)".
+const PAN_INDIA_LINE_RE =
+  /^[^A-Za-z\n]*(?:(?:remote|locations?|hybrid|wfh|india|anywhere)[^A-Za-z\n]*)*pan[\s-]?india(?:[^A-Za-z\n]*(?:remote|hybrid|wfh|india|anywhere))*[^A-Za-z\n]*$/im;
+const COUNTRY_ONLY_SRC =
+  "India|Canada|United Kingdom|UK|Ireland|Germany|France|Spain|Portugal|Italy|Netherlands|Belgium|Poland|Romania|Bulgaria|Ukraine|Sweden|Denmark|Norway|Finland|Switzerland|Austria|Mexico|Brazil|Argentina|Colombia|Chile|Philippines|Australia|New Zealand|Singapore|Japan|Israel|South Africa|Nigeria|Kenya|Egypt|Pakistan|Vietnam|Indonesia|Malaysia|Thailand|Europe|EMEA|LATAM|Latin America|APAC"
+    .replace(/ /g, "\\s+");
+// Himalayas header / location pill on its own line: "India only", "Remote (Germany only)".
+// A parenthetical inside a sentence ("RRSP matching (Canada only)") is not a location line.
+const COUNTRY_ONLY_LINE_RE = new RegExp(
+  String.raw`^[^A-Za-z\n(]*(?:(${COUNTRY_ONLY_SRC})\s+only|remote\b[^A-Za-z\n]*(${COUNTRY_ONLY_SRC})\s+only\s*\)?)\s*$`,
+  "im"
+);
+// "Location requirements: Canada only", "Hiring in: Germany only", "Open to candidates in India only".
+const COUNTRY_ONLY_LABEL_RE = new RegExp(
+  String.raw`\b(?:locations?(?:\s+(?:requirements?|restrictions?))?|hiring\s+(?:in|from)|open\s+to|countr(?:y|ies)|regions?|eligibility)\b\s*[:\-–—]?\s*(?:remote\b[^A-Za-z\n]*)?(?:candidates\s+(?:in|from)\s+|in\s+)?(${COUNTRY_ONLY_SRC})\s+only\b`,
+  "i"
+);
+// Canadian / Australian … dollar figures are not USD ("CAD $90,000 - $110,000", "C$90k", "$90,000 CAD").
+const FOREIGN_DOLLAR_RE =
+  /\$\s?\d[\d,.]*\s?k?(?:\s*(?:-|–|—|to)\s*\$?\s?\d[\d,.]*\s?k?)?\s?(?:CAD|AUD|NZD|SGD)\b|\b(?:CAD|AUD|NZD|SGD)\s?\$\s?\d[\d,.]*\s?k?(?:\s*(?:-|–|—|to)\s*\$?\s?\d[\d,.]*\s?k?)?|\b(?:CA|AU|NZ|C|A|S)\$\s?\d[\d,.]*\s?k?/g;
+const NON_USD_FIGURE_RE =
+  /[£€₹]\s?\d[\d.,]*|\b(?:GBP|EUR|INR|CAD|AUD)\s?\$?\s?\d[\d.,]{2,}|\bRs\.?\s?\d[\d.,]{2,}|\d[\d.,]*\s?k?\s?[€£]|\d[\d.,]+\s?k?\s?(?:GBP|EUR|INR|CAD|AUD|[Ee]uros?|[Rr]upees)(?![A-Za-z])|\d+(?:\.\d+)?\s?(?:LPA|lpa|[Ll]akhs?|[Ll]acs?)\b|\b(?:CA|AU|C|A)\$\s?\d[\d,.]*/g;
+const NON_USD_UNIT_RE = /[£€₹]|GBP|EUR|INR|CAD|AUD|Rs|LPA|lakhs?|lacs?|euros?|rupees|(?:CA|AU|C|A)\$/i;
+const PAY_UNIT_RE = /LPA|lakhs?|lacs?/i;
+const PAY_WORD_NEAR_RE =
+  /\b(?:salary|salaries|compensation|pay|remuneration|ctc|package|wages?|stipend|ote|salario|salarial|sueldo|retribuci[oó]n|gehalt|jahresgehalt|salaire|r[ée]mun[ée]ration)\b/i;
+const PAY_RATE_AFTER_RE =
+  /^[^.\n]{0,24}?(?:\bper\s+(?:year|annum|month|hour|day)\b|\ba\s+year\b|\bannually\b|\byearly\b|\bp\.a\.|\/\s?(?:yr|year|mo|month|hr|hour|h|day)\b|\bbrut[oa]s?\b|\banual(?:es)?\b|\bal\s+a[nñ]o\b|\bgross\b)/i;
+const BIG_MONEY_AFTER_RE = /^\s?(?:m|mm|mn|bn|b|mio|millions?|billions?|millones)\b/i;
+
+/** Pay figure in a non-USD currency when the text shows no USD figure at all, else "". */
+function nonUsdPayEvidence(text) {
+  const src = String(text || "");
+  if (!src) return "";
+  const rest = src.replace(FOREIGN_DOLLAR_RE, " ");
+  if (USD_RE.test(rest) || /\$\s?\d/.test(rest)) return "";
+  for (const m of src.matchAll(NON_USD_FIGURE_RE)) {
+    const end = m.index + m[0].length;
+    // Funding / revenue ("raised €50M"), not pay.
+    if (BIG_MONEY_AFTER_RE.test(src.slice(end, end + 12))) continue;
+    const unit = (m[0].match(NON_USD_UNIT_RE) || [""])[0];
+    const isPay =
+      PAY_UNIT_RE.test(unit) ||
+      PAY_WORD_NEAR_RE.test(src.slice(Math.max(0, m.index - 60), end + 40)) ||
+      PAY_RATE_AFTER_RE.test(src.slice(end, end + 40));
+    if (!isPay) continue;
+    return `pay in ${unit || "a non-USD currency"}, no USD figure: ${quoteEvidence(m[0], 40)}`;
+  }
+  return "";
+}
+
+function lineAt(text, index) {
+  const start = text.lastIndexOf("\n", index - 1) + 1;
+  const end = text.indexOf("\n", index);
+  return text.slice(start, end < 0 ? text.length : end);
+}
+
+/**
+ * Reason text when pay currency / location wording says the listing is not for a US-based
+ * candidate, else "". Runs after `detectNonUsListing` in the queue pre-check.
+ */
+export function detectNonUsPayOrLocation({ title = "", jdText = "" } = {}) {
+  const t = String(title || "");
+  const jd = String(jdText || "");
+  const text = `${t}\n${jd}`;
+
+  if (PAN_INDIA_RE.test(t) && !LOC_US_RE.test(t)) return "non-US posting (title: Pan India)";
+  const panLabel = jd.match(PAN_INDIA_LOCATION_RE);
+  if (panLabel) return `non-US posting (${quoteEvidence(panLabel[0], 50)})`;
+  const panLine = jd.match(PAN_INDIA_LINE_RE);
+  if (panLine) return `non-US posting (location ${quoteEvidence(panLine[0], 50)})`;
+
+  const onlyLine = text.match(COUNTRY_ONLY_LINE_RE);
+  if (onlyLine) return `non-US posting (${(onlyLine[1] || onlyLine[2]).replace(/\s+/g, " ")} only)`;
+  const onlyLabel = text.match(COUNTRY_ONLY_LABEL_RE);
+  if (onlyLabel) {
+    const line = lineAt(text, onlyLabel.index);
+    if (!LOC_US_RE.test(line) && !US_MENTION_RE.test(line)) {
+      return `non-US posting (${quoteEvidence(onlyLabel[0], 60)})`;
+    }
+  }
+
+  if (!US_MENTION_RE.test(text)) {
+    const pay = nonUsdPayEvidence(text);
+    if (pay) return `non-US posting (${pay})`;
+  }
+  return "";
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Hybrid / on-site postings (2026-12-01) — opt-in "remote only" rule (`skip_hybrid_onsite`,
+ * popup "Skip hybrid / on-site postings"). Seen: a workplace-type label "Hybrid", "N days per
+ * week in the office", "this role is hybrid", "will become hybrid" (office opening later),
+ * "must work on-site in <city>", an office city list in a posting that never says remote.
+ * Conservative — a false skip loses a job, a miss only costs a pause. Three tiers:
+ *  1. always: a workplace-type label ("Location Type: Hybrid"), "will become hybrid", "not a
+ *     remote role" — unless the same line offers remote next to it ("Hybrid / Remote");
+ *  2. wording about this role (N office days a week, "this role is hybrid", "must work
+ *     on-site") — only when the posting does not call itself remote ("Remote" in the title,
+ *     "fully remote", "Remote (US)", "Location: Remote") and the sentence does not make it
+ *     optional / local-only / occasional; same for a title tag "… (Hybrid)";
+ *  3. looser wording and an office city list — only when the posting never mentions remote
+ *     work at all.
+ * "hybrid cloud", "a hybrid of admin and developer", "on-site at the client occasionally" and
+ * "Remote (US)" never trip it.
+ * ---------------------------------------------------------------------------------------- */
+// "on site" with a space only where it reads as a place ("work on site in Austin"), never
+// "work on site performance" / "on Site Reliability".
+const ONSITE = String.raw`(?:on-?site|on\s+site(?=\s*(?:$|[.,;:)\n]|(?:in|at)\b|\d|full[-\s]?time\b|daily\b|every\b|each\b|(?:one|two|three|four|five)\b)))`;
+const WP_WORD = String.raw`(?:hybrid|${ONSITE}|in[-\s]office|in[-\s]person)`;
+const WP_NUM = String.raw`(?:\d|one|two|three|four|five)(?:\s*(?:-|–|to|or)\s*(?:\d|two|three|four|five))?\+?`;
+const WP_PER_WEEK = String.raw`(?:(?:per|a|each|every)\s+week|\/\s?w(?:ee)?k|weekly)`;
+const WP_OFFICE = String.raw`(?:the\s+|our\s+|an?\s+)?(?:[\w.&'-]+\s+){0,3}?(?:office|${ONSITE}|in[-\s]person|campus|headquarters|hq)\b`;
+const WP_GO = String.raw`(?:work|be|report|commute|come)`;
+const WP_AT_OFFICE = String.raw`(?:${ONSITE}|in[-\s]office|in[-\s]person|(?:in|to|at|into|from)\s+(?:the|our)\s+(?:[\w.&'-]+\s+){0,3}?office\b)`;
+
+const HYBRID_ALWAYS_RES = [
+  // "Location Type: Hybrid", "Workplace type: On-site", "Work model - Hybrid"
+  new RegExp(
+    String.raw`\b(?:location\s*type|workplace(?:\s*type)?|work\s*place\s*type|work\s*(?:type|model|mode|arrangement|setting|style)|remote\s*(?:status|policy|type))\s*[:\-–—]\s*${WP_WORD}`,
+    "gi"
+  ),
+  // "will become hybrid", "is expected to transition to a hybrid schedule once the office opens"
+  /\b(?:will|expected\s+to|plans?\s+to|planned\s+to|going\s+to)\s+(?:become|be\s+(?:moving|transitioning|shifting)\s+to|transition\s+to|move\s+to|shift\s+to|convert\s+to)\s+(?:an?\s+)?hybrid\b(?=\s*(?:$|[.,;:)(\n]|role\b|position\b|schedule\b|work\b|working\b|arrangement\b|model\b|in\b|once\b|when\b|after\b|starting\b|by\b|as\b))/gi,
+  // "this is not a remote position", "no remote option", "remote work is not available"
+  /\bnot\s+an?\s+remote\s+(?:role|position|job|opportunity)\b/gi,
+  /\bno\s+remote\s+(?:work|option)\b/gi,
+  /\bremote\s+work\s+is\s+not\s+(?:available|an\s+option|offered|permitted)\b/gi,
+  // Indeed-style badge "Hybrid remote in Austin, TX"
+  /\b[Hh]ybrid\s+[Rr]emote\s+in\s+[A-Z][a-z]/g
+];
+
+const HYBRID_ROLE_RES = [
+  // "3 days per week in the office", "2-3 days a week in our Austin office", "2 days/week onsite"
+  new RegExp(String.raw`\b${WP_NUM}\s+days?\s+${WP_PER_WEEK}\s+(?:(?:in|at|from|of)\s+)?${WP_OFFICE}`, "gi"),
+  // "in the office 3 days per week"
+  new RegExp(
+    String.raw`\b(?:in|at|from|into|to)\s+(?:the|our|an?)\s+(?:[\w.&'-]+\s+){0,3}?office\s+(?:at\s+least\s+|a\s+minimum\s+of\s+)?${WP_NUM}\s+(?:days?|x|times)\s+${WP_PER_WEEK}`,
+    "gi"
+  ),
+  // "on-site 3 days per week"
+  new RegExp(
+    String.raw`\b(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+|for\s+)?${WP_NUM}\s+days?\s+${WP_PER_WEEK}`,
+    "gi"
+  ),
+  // "a minimum of three coordinated days in the office per week"
+  new RegExp(
+    String.raw`\b${WP_NUM}\s+(?:[\w-]+\s+)?days?\s+(?:in|at)\s+(?:the|our)\s+(?:[\w.&'-]+\s+){0,3}?office\s+${WP_PER_WEEK}`,
+    "gi"
+  ),
+  // "This role will be based in our New York office"
+  /\b(?:role|position|job)\s+(?:is|will\s+be)\s+based\s+(?:in|at|out\s+of)\s+(?:our|the)\s+(?:[\w.&'-]+\s+){0,3}?(?:office|headquarters|hq)\b/gi,
+  // "a hybrid schedule", "hybrid position" (not "hybrid cloud", not "a hybrid role combining …").
+  // A company-wide "hybrid work model with hubs in …" is tier 3: single roles may still be remote.
+  /\bhybrid\s+(?:role|position|(?:work(?:ing)?\s+)?schedule)\b/gi,
+  // "This role is hybrid", "the position is 100% on-site"
+  new RegExp(
+    String.raw`\b(?:this|the)\s+(?:role|position|job|opportunity)\s+(?:is|will\s+be)\s+(?:an?\s+)?(?:currently\s+|fully\s+|100\s?%\s+)?${WP_WORD}`,
+    "gi"
+  ),
+  new RegExp(
+    String.raw`\bthis\s+is\s+an?\s+(?:fully\s+|100\s?%\s+)?${WP_WORD}\s+(?:role|position|job|opportunity)\b`,
+    "gi"
+  ),
+  // "must work on-site in Austin", "required to report to our Dallas office"
+  new RegExp(String.raw`\bmust\s+(?:be\s+able\s+to\s+)?${WP_GO}\s+${WP_AT_OFFICE}`, "gi"),
+  new RegExp(String.raw`\b(?:required|expected|needs?|needed)\s+to\s+${WP_GO}\s+${WP_AT_OFFICE}`, "gi")
+];
+
+/** "hybrid" as tech / duties, not a workplace: "hybrid cloud", "a hybrid of admin and dev". */
+const HYBRID_NOT_WORKPLACE_RE =
+  /^\s*(?:role\s+|position\s+)?[-–—:,(]?\s*(?:of\b|between\b|cloud\b|multi[-\s]?cloud\b|infrastructure\b|architectures?\b|environments?\b|deployments?\b|on-?prem|(?:that\s+|which\s+)?(?:combin|blend|mix|span|bridg))/i;
+/** Same sentence makes it optional, local-only, or occasional. */
+const WP_OPTIONAL_RE =
+  /\b(?:optional(?:ly)?|option\s+to|welcome\s+to|encouraged|invited\s+to|(?:may|can)\s+choose|voluntar\w+|if\s+you(?:'d|\s+would)?\s+(?:like|prefer|wish|choose)|if\s+(?:you(?:['’]re)?\s+)?(?:live|reside|(?:are\s+)?(?:located|based|local|near|within))|(?:for|of)\s+(?:those|employees|candidates|team\s+members)\s+(?:who|that|living|located|based|within|near|local)|within\s+\d+\s+miles|commuting\s+distance|not\s+required|no\s+requirement|occasional(?:ly)?|as\s+needed|when\s+needed|periodic(?:ally)?|quarterly|from\s+time\s+to\s+time|a\s+few\s+times|(?:once|twice)\s+(?:a|per)\s+(?:month|quarter|year)|(?:times?|days?)\s+(?:a|per)\s+(?:month|quarter|year)|for\s+(?:the\s+|an?\s+|our\s+|your\s+)?(?:\w+\s+)?(?:onboarding|training|orientation|meetings?|interviews?|events?|off-?sites?|workshops?|kick-?offs?|summits?|retreats?))\b/i;
+const REMOTE_ANY_RE =
+  /\bremote(?:ly)?\b|\bwork(?:ing)?\s+from\s+(?:home|anywhere)\b|\bWFH\b|\btelecommut|\btelework|\bdistributed\s+team\b|\bvirtual\s+(?:role|position|office)\b/i;
+/** The posting calls itself remote. */
+const REMOTE_CLEAR_RE =
+  /(?<!\b(?:weeks?|days?|months?)\s+(?:(?:per|a|each)\s+year\s+)?of\s+)\b(?:fully|100\s?%|completely|entirely|permanently)[\s-]+remote\b|\bremote[\s-]first\b|\bremote\s*[-–—,]?\s*\(?\s*(?:USA?\b|U\.S\.|United\s+States|anywhere|nationwide)|\b(?:role|position|job|opportunity)\s+is\s+(?:an?\s+)?(?:fully\s+|100\s?%\s+)?remote\b|\bthis\s+is\s+an?\s+(?:fully\s+|100\s?%\s+)?remote\s+(?:role|position|job|opportunity)\b|\bwork\s+from\s+anywhere\b|\b(?:location|workplace)(?:\s*type)?\s*[:\-–—]\s*remote\b/i;
+const HYBRID_TITLE_TAG_RE =
+  /(?:^|[([\-–—|,:/]\s*)(hybrid|on-?site|in[-\s]office)\s*(?:$|[)\]\-–—|,:/])/i;
+const HYBRID_WEAK_RES = [
+  // "Location: New York, NY (Hybrid)"
+  /\b(?:locations?|job\s+location|work\s+location|office\s+location)\s*[:\-–—]\s*[^\n]{0,80}?\b(?:hybrid|on-?site)\b/gi,
+  /\bhybrid\s+(?:work(?:ing)?\s+(?:model|arrangement|environment|policy)|in[-\s]office)\b/gi,
+  /\b(?:on-?site|in[-\s]office|in[-\s]person)\s+(?:role|position|only|required|presence\s+(?:is\s+)?required)\b/gi
+];
+const LOCATION_LIST_RE =
+  /\b(?:locations?|job\s+locations?|office\s+locations?|work\s+locations?)\s*[:\-–—]\s*([^\n]{5,160})/i;
+const CITY_STATE_RE = new RegExp(
+  String.raw`[A-Z][A-Za-z.'’-]+(?:\s+[A-Z][A-Za-z.'’-]+){0,2},\s*(?:${STATE_ABBR_ALT})\b`,
+  "g"
+);
+
+const REMOTE_ALTERNATIVE_AFTER_RE =
+  /^\s*remote\b|(?:\bor\b|\/|\()\s*(?:fully\s+|100\s?%\s+)?remote\b|\bremote\s+(?:for|option|if|is\s+(?:available|possible|an\s+option)|roles?|positions?|openings?)\b/i;
+// "may be performed remotely within the United States -OR- as a hybrid position"
+const REMOTE_ALTERNATIVE_BEFORE_RE =
+  /\bremote(?:ly)?\b[^.;]{0,30}$|\bremote(?:ly)?\b[^.;]{0,70}(?:\bor\b|\/)[^.;]{0,25}$/i;
+
+/** False when the wording around a match makes it tech ("hybrid cloud"), optional or mixed with remote. */
+function hybridMatchCounts(text, m, { remoteBeforeOk = false } = {}) {
+  const end = m.index + m[0].length;
+  const afterLine = text.slice(end, end + 70).split("\n")[0];
+  const h = m[0].toLowerCase().lastIndexOf("hybrid");
+  if (h >= 0) {
+    const from = m.index + h + 6;
+    if (HYBRID_NOT_WORKPLACE_RE.test(text.slice(from, from + 70).split("\n")[0])) return false;
+  }
+  const saysNoRemote = /^(?:not?\b|remote\s+work\s+is\s+not|hybrid\s+remote\s+in)/i.test(m[0]);
+  // "hybrid or remote", "Hybrid / Remote", "on-site (remote for candidates outside NYC)" — but
+  // not "a hybrid position, a mix of in-office and remote work".
+  if (!saysNoRemote && REMOTE_ALTERNATIVE_AFTER_RE.test(afterLine.slice(0, 60))) return false;
+  const beforeLine = text.slice(Math.max(0, m.index - 110), m.index).split("\n").pop();
+  // "remote or in the office 3 days per week".
+  if (!remoteBeforeOk && !saysNoRemote && REMOTE_ALTERNATIVE_BEFORE_RE.test(beforeLine)) return false;
+  return !WP_OPTIONAL_RE.test(`${beforeLine} ${m[0]} ${afterLine}`);
+}
+
+function firstHybridEvidence(text, list, opts) {
+  for (const re of list) {
+    for (const m of text.matchAll(re)) {
+      if (hybridMatchCounts(text, m, opts)) return quoteEvidence(m[0], 70);
+    }
+  }
+  return "";
+}
+
+/**
+ * Evidence text when the posting is clearly hybrid or on-site (not a remote job), else "".
+ * @param {{ title?: string, jdText?: string }} job
+ */
+export function detectHybridOrOnsite({ title = "", jdText = "" } = {}) {
+  const t = String(title || "");
+  const jd = String(jdText || "");
+  const text = `${t}\n${jd}`;
+  const always = firstHybridEvidence(text, HYBRID_ALWAYS_RES, { remoteBeforeOk: true });
+  if (always) return always;
+  // A posting that calls itself remote stays.
+  if (REMOTE_ANY_RE.test(t) || REMOTE_CLEAR_RE.test(jd)) return "";
+  const role = firstHybridEvidence(text, HYBRID_ROLE_RES);
+  if (role) return role;
+  if (HYBRID_TITLE_TAG_RE.test(t)) return `title ${quoteEvidence(t, 70)}`;
+  if (REMOTE_ANY_RE.test(jd)) return "";
+  const weak = firstHybridEvidence(text, HYBRID_WEAK_RES);
+  if (weak) return weak;
+  const list = jd.match(LOCATION_LIST_RE);
+  if (list && (list[1].match(CITY_STATE_RE) || []).length >= 2) {
+    return `office locations ${quoteEvidence(list[1], 60)}, no remote option in the posting`;
+  }
+  return "";
+}
+
+/** Pre-check verdict for the opt-in remote-only rule (code `hybrid_onsite`). */
+export function hybridOnsiteVerdict(job = {}) {
+  const evidence = detectHybridOrOnsite({
+    title: job.title ?? job.jobTitle ?? "",
+    jdText: job.jdText || ""
+  });
+  if (!evidence) return { skip: false, code: "", reason: "" };
+  return { skip: true, code: "hybrid_onsite", reason: `hybrid / on-site posting (${evidence})` };
 }
 
 /** "Yes"/"true" → true, "No"/"false" → false, blank → null. */
@@ -335,7 +611,7 @@ export function prefilterJob(job = {}, { candidateState = "", willingToRelocate 
   const closed = detectClosedListing({ jdText });
   if (closed) return { skip: true, code: "closed", reason: closed };
 
-  const nonUs = detectNonUsListing({ title, jdText });
+  const nonUs = detectNonUsListing({ title, jdText }) || detectNonUsPayOrLocation({ title, jdText });
   if (nonUs) return { skip: true, code: "non_us", reason: nonUs };
 
   const home = normalizeUsState(candidateState);
