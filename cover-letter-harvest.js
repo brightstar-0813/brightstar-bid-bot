@@ -85,19 +85,20 @@ export function dropTrailingSignoff(paragraphs, name = "") {
   return list;
 }
 
-export function looksLikeCoverLetterBody(text) {
+/** Why `text` is not a cover letter body, "" when it is one. The reason is shown on the row. */
+export function coverLetterBodyProblem(text) {
   const s = stripChatGptChrome(text);
   // Resume JSON dumped into the "letter" slot.
-  if (/"experience"\s*:/.test(s) && /"technicalSummary"|"certifications"\s*:/.test(s)) return false;
-  if (/^\s*\{/.test(s) && /"name"\s*:/.test(s)) return false;
+  if (/"experience"\s*:/.test(s) && /"technicalSummary"|"certifications"\s*:/.test(s)) return "resume JSON";
+  if (/^\s*\{/.test(s) && /"name"\s*:/.test(s)) return "resume JSON";
   // Salutation glued to the ChatGPT footer is not a finished letter.
-  if (/ChatGPT can make mistakes|Check important info|Latest response|Thinking effort/i.test(s)) return false;
-  if (isJobPostingDump(s)) return false;
+  if (/ChatGPT can make mistakes|Check important info|Latest response|Thinking effort/i.test(s)) return "page footer text";
+  if (isJobPostingDump(s)) return "job posting text";
   // A posting is third-person requirements. A letter speaks as the candidate.
-  if (!/\bI(?:['’](?:m|ve|d|ll))?\b/.test(s)) return false;
+  if (!/\bI(?:['’](?:m|ve|d|ll))?\b/.test(s)) return "no first-person text";
   const paras = letterBodyChunks(s);
   const bodyLen = paras.reduce((n, p) => n + p.length, 0);
-  if (paras.length < 2 || bodyLen < 160) return false;
+  if (paras.length < 2 || bodyLen < 160) return "too little body text";
   // The closing is the last thing ChatGPT writes. A salutation, or a letter
   // that has not reached that line yet, is not ready to download.
   // Bare "consideration" also matches privacy text ("consideration of future job opportunities").
@@ -107,11 +108,21 @@ export function looksLikeCoverLetterBody(text) {
       tail
     )
   ) {
-    return false;
+    return "no closing line";
   }
   // A closing phrase earlier in the text is not enough: a reply cut off mid-sentence
   // ("…automated business processes") is still streaming or was truncated (#92 Marlabs).
-  return !coverLetterEndsMidSentence(s);
+  return coverLetterEndsMidSentence(s) ? "ends mid-sentence" : "";
+}
+
+export function looksLikeCoverLetterBody(text) {
+  return !coverLetterBodyProblem(text);
+}
+
+/** Why a reply is not a finished cover letter ("" when it is): the body check, then length. */
+export function coverLetterProblem(text) {
+  if (!String(text || "").trim()) return "empty reply";
+  return coverLetterBodyProblem(text) || coverLetterCompleteness(text).reason;
 }
 
 /** Sign-off word + at most a name ("Best regards, Avash Chapagain"); not "Best practices …". */

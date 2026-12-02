@@ -119,7 +119,9 @@ import {
   isClaudeApiDocsEnabled
 } from "./claude-docs.js";
 import {
+  aiMessageLimitError,
   cleanCustomQaAnswer,
+  extractAiMessageLimitNotice,
   extractAiServiceNotice,
   extractFreshCustomQaAnswer,
   buildCustomQaJobKey,
@@ -187,8 +189,11 @@ import {
   prefilterJob,
   hybridOnsiteVerdict,
   normalizeUsState,
-  parseYesNo
+  parseYesNo,
+  profileListsClearance,
+  qaBankListsClearance
 } from "./job-prefilter.js";
+import { getAllQa } from "./qa-store.js";
 import {
   parseJobsCsv,
   filterJobsByChannel,
@@ -255,6 +260,7 @@ import {
   dropTrailingSignoff,
   stripWritingBlockFence,
   coverLetterCompleteness,
+  coverLetterProblem,
   extractCoverLetterText,
   isCompleteCoverLetter,
   looksLikeCoverLetterBody,
@@ -267,6 +273,7 @@ import {
   isApplyWithoutCoverEnabled,
   uploadDocsApplyDecision,
   buildCoverNote,
+  coverFailureReason,
   shouldApplyAfterBuild,
   finalizeResumeOnlyResult,
   RESUME_ONLY_STATUS
@@ -1420,11 +1427,17 @@ async function askCodexForFiles(prompt, thread, { timeoutMs, kind = "resume" } =
   const text =
     kind === "cover" ? withCodexCoverInstruction(prompt) : withCodexResumeInstruction(prompt);
   const ask = async ({ fresh = false } = {}) => {
+    // The account's message limit ("You've reached our limit of messages per 24 hours…"), as
+    // an error or as the reply itself, is a rate limit for the batch, not a failed build.
     const asked = await askCodexWithChatGptSession(text, {
       conversationId: fresh ? "" : state.conversationId || "",
       parentMessageId: fresh ? "" : state.parentMessageId || "",
       timeoutMs
+    }).catch((askErr) => {
+      throw aiMessageLimitError("Codex", String(askErr?.message || askErr)) || askErr;
     });
+    const limitErr = aiMessageLimitError("Codex", asked.answer);
+    if (limitErr) throw limitErr;
     if (typeof asked.tabId === "number") state.tabId = asked.tabId;
     // A fresh retry thread never replaces the job's resume thread (later Q&A continues it).
     if (fresh) return asked;
@@ -2823,6 +2836,31 @@ function precheckCandidateContext(person) {
   };
 }
 
+/**
+ * Does the person hold a security clearance? true = the profile record or a Q&A bank answer
+ * (own or shared) names one; false = neither does; null = unknown (no person, bank unreadable).
+ * The clearance rule skips only on false (job-prefilter.js detectActiveClearanceRequired).
+ */
+async function precheckHoldsClearance(person) {
+  if (!person) return null;
+  if (profileListsClearance(person)) return true;
+  try {
+    const id = String(person.id || "");
+    const records = await getAllQa(null);
+    return qaBankListsClearance(records.filter((r) => r && (!r.profileId || r.profileId === id)));
+  } catch {
+    return null;
+  }
+}
+
+/** Candidate facts plus the clearance fact (async: reads the Q&A bank). */
+async function precheckContextForPerson(person) {
+  return {
+    ...precheckCandidateContext(person),
+    holdsClearance: await precheckHoldsClearance(person)
+  };
+}
+
 /** Rule verdict for one row; never skips forced rebuilds or rows the user restored. */
 function precheckVerdictForJob(job, ctx) {
   if (!job || job.forceRebuild || job.precheckOverride) return { skip: false, code: "", reason: "" };
@@ -2868,7 +2906,7 @@ async function markJobSkippedByPrecheck(job, verdict, person = null) {
  */
 async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid } = {}) {
   const person = await getActivePerson().catch(() => null);
-  const ctx = precheckCandidateContext(person);
+  const ctx = await precheckContextForPerson(person);
   const queue = await getQueue();
   const runRules = rules ?? (await isPrecheckEnabled());
   const runSameCompany = sameCompany ?? (await isSkipSameCompanyEnabled());
@@ -2912,6 +2950,7 @@ async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid
     dryRun,
     checked,
     candidateState: ctx.candidateState,
+    holdsClearance: ctx.holdsClearance,
     skipped,
     byCode,
     groups: summarizePriorityGroups(after, isOpen)
@@ -2984,6 +3023,7 @@ function formatPrecheckSummary(result = {}) {
     non_us: "non-US",
     state_residency: "state residency",
     relocation_required: "relocation",
+    clearance_required: "clearance",
     hybrid_onsite: "hybrid / on-site",
     same_company_applied: "company already applied",
     same_job_applied: "same job already applied"
@@ -9165,6 +9205,7 @@ async function automateChatGpt(tabId, prompt, options = {}) {
   /** Latest assistant text of the last Q&A read, and how long it has been a provider notice. */
   let qaLatestRaw = "";
   let qaNoticeHits = 0;
+  let buildNoticeHits = 0;
   // A notice that was already the last turn before Send gets more time: the new reply may
   // just not have started yet.
   const QA_NOTICE_HITS = extractAiServiceNotice(latestBefore) ? 20 : 6;
@@ -9485,6 +9526,26 @@ async function automateChatGpt(tabId, prompt, options = {}) {
         chatgpt_json_ready: true,
         chatgpt_json_ready_at: Date.now()
       }).catch(() => {});
+    }
+
+    // Build path (resume JSON / cover letter): the provider's message-limit notice where the
+    // reply should be ("You've reached our limit of messages per 24 hours…") does not clear by
+    // waiting here. Once it has stayed up for a few polls, stop with a rate-limit error so the
+    // batch keeps the row pending and counts the hit, instead of waiting out the timeout.
+    if (replyKind !== "answer" && !state.generating && !usable && !softOk) {
+      const buildNotice = extractAiMessageLimitNotice(
+        (await readLatestAssistantAnswer(tabId).catch(() => "")) || state.latest || "",
+        { prompt }
+      );
+      buildNoticeHits = buildNotice ? buildNoticeHits + 1 : 0;
+      if (buildNotice && buildNoticeHits >= QA_NOTICE_HITS) {
+        throw (
+          aiMessageLimitError(providerLabel, buildNotice) ||
+          new Error(`${providerLabel} rate limit: ${buildNotice}`)
+        );
+      }
+    } else {
+      buildNoticeHits = 0;
     }
 
     if (elapsedSec > 0 && elapsedSec % 2 === 0) {
@@ -9859,6 +9920,9 @@ async function saveResumeAndCoverLetter(
   }
   const shouldRunCover = Boolean(runCoverLetter) && !manualBid;
   let coverLetterSaved = false;
+  // Why no cover letter was created (row note): what each attempt returned, then the last error.
+  let coverLetterError = "";
+  const coverTrail = [];
   const useOpenAiCover =
     shouldRunCover && typeof fetchCoverLetter === "function" && typeof tabId !== "number";
   if (useOpenAiCover) {
@@ -9898,6 +9962,7 @@ async function saveResumeAndCoverLetter(
           const reply = await fetchCoverLetter(prompt);
           coverOutput = pickCover(reply);
           if (finishedLetter(coverOutput)) break;
+          coverTrail.push(`${coverLabel} ${attempt}: ${coverLetterProblem(coverOutput)}`);
           await setStatus(
             looksLikeCoverLetterBody(coverOutput)
               ? `Cover letter incomplete (${coverLetterCompleteness(coverOutput).reason}). Retrying…`
@@ -9906,6 +9971,9 @@ async function saveResumeAndCoverLetter(
         } catch (attemptErr) {
           // Skip/Stop must end the row, not count as a failed letter attempt.
           if (/__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
+          coverTrail.push(`${coverLabel} ${attempt}: ${String(attemptErr?.message || attemptErr)}`);
+          // The account's message limit: another prompt, or the ChatGPT tab, would hit it too.
+          if (attemptErr?.messageLimit) throw attemptErr;
           // Codex already retried a cut-off letter: go to the ChatGPT fallback below.
           if (attemptErr?.coverIncomplete && typeof fallbackCoverLetter === "function") {
             codexIncomplete = true;
@@ -9925,8 +9993,10 @@ async function saveResumeAndCoverLetter(
         try {
           const fallback = await fallbackCoverLetter(coverPrompt);
           if (finishedLetter(fallback)) coverOutput = fallback;
+          else coverTrail.push(`ChatGPT fallback: ${coverLetterProblem(fallback)}`);
         } catch (fallbackErr) {
           if (/__SKIP__/.test(String(fallbackErr?.message || fallbackErr))) throw fallbackErr;
+          coverTrail.push(`ChatGPT fallback: ${String(fallbackErr?.message || fallbackErr)}`);
           await setStatus(`ChatGPT cover letter fallback failed (${String(fallbackErr?.message || fallbackErr)}).`);
         }
       }
@@ -9935,7 +10005,7 @@ async function saveResumeAndCoverLetter(
         const check = coverLetterCompleteness(coverOutput);
         throw new Error(
           looksLikeCoverLetterBody(coverOutput) || check.words > 40
-            ? `Cover letter incomplete (${check.reason}, ${check.words} words). Resume PDF was saved — use Retry on this row for the letter.`
+            ? `Cover letter incomplete (${coverLetterProblem(coverOutput) || check.reason}, ${check.words} words). Resume PDF was saved — use Retry on this row for the letter.`
             : "Cover letter response was unusable (got JSON/resume text or empty). Resume PDF was saved — use Retry on this row for the letter."
         );
       }
@@ -9967,6 +10037,7 @@ async function saveResumeAndCoverLetter(
       }
     } catch (coverErr) {
       status = `${status}; cover letter failed: ${String(coverErr?.message || coverErr)}`;
+      coverLetterError = coverFailureReason(coverErr, coverTrail);
       await setLastGeneratedDocs({
         coverLetter: null,
         folderName: savedDir,
@@ -10066,6 +10137,7 @@ async function saveResumeAndCoverLetter(
             if (reread && reread.length >= coverOutput.length) coverOutput = reread;
           }
           if (finishedLetter(coverOutput)) break;
+          coverTrail.push(`${aiProviderLabel(provider)} ${attempt}: ${coverLetterProblem(coverOutput)}`);
           await setStatus(
             looksLikeCoverLetterBody(coverOutput) || coverLetterCompleteness(coverOutput).words > 40
               ? `Cover letter incomplete (${coverLetterCompleteness(coverOutput).reason}). Retrying…`
@@ -10074,7 +10146,10 @@ async function saveResumeAndCoverLetter(
           await sleep(1000);
         } catch (attemptErr) {
           // Skip/Stop must end the row, not count as a failed letter attempt.
-          if (attempt === 3 || /__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
+          if (/__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
+          coverTrail.push(`${aiProviderLabel(provider)} ${attempt}: ${String(attemptErr?.message || attemptErr)}`);
+          // The account's message limit: another prompt in this chat would hit it too.
+          if (attempt === 3 || attemptErr?.messageLimit) throw attemptErr;
           await setStatus(
             `Cover letter attempt ${attempt} failed (${String(attemptErr?.message || attemptErr)}). Retrying…`
           );
@@ -10117,6 +10192,7 @@ async function saveResumeAndCoverLetter(
       }
     } catch (coverErr) {
       status = `${status}; cover letter failed: ${String(coverErr?.message || coverErr)}`;
+      coverLetterError = coverFailureReason(coverErr, coverTrail);
       // Do not leave a prior job's cover letter attached to this row.
       await setLastGeneratedDocs({
         coverLetter: null,
@@ -10165,7 +10241,7 @@ async function saveResumeAndCoverLetter(
     }
   }
 
-  return { savedDir, status, coverLetterSaved };
+  return { savedDir, status, coverLetterSaved, coverLetterError };
 }
 
 async function runGenerationPipeline({ jobMeta, jsonText }) {
@@ -11846,7 +11922,7 @@ async function runBatchLoop(outputDir) {
         // Not a toggle: this very job is a recorded application of an earlier run.
         let verdict = sameJobVerdictForJob(next, appliedHistory);
         if (!verdict.skip && precheckRulesOn) {
-          verdict = precheckVerdictForJob(next, precheckCandidateContext(activePerson));
+          verdict = precheckVerdictForJob(next, await precheckContextForPerson(activePerson));
         }
         // Opt-in remote-only: the posting is clearly hybrid / on-site.
         if (!verdict.skip && hybridOn) verdict = hybridVerdictForJob(next);
@@ -11982,7 +12058,7 @@ async function runBatchLoop(outputDir) {
           atsEvaluation: result.atsEvaluation || null,
           ...rowEngineFields(result),
           forceRebuild: false,
-          error: buildCoverNote(result.coverLetterSaved, allowNoCover)
+          error: buildCoverNote(result.coverLetterSaved, allowNoCover, result.coverLetterError)
         });
         await rememberApplyHistory(next.csvRow, {
           jobDir: result.savedDir,
@@ -12211,7 +12287,7 @@ async function runBatchLoop(outputDir) {
                 atsEvaluation: result.atsEvaluation || null,
                 ...rowEngineFields(result),
                 forceRebuild: false,
-                error: buildCoverNote(result.coverLetterSaved, allowNoCover)
+                error: buildCoverNote(result.coverLetterSaved, allowNoCover, result.coverLetterError)
               });
               await rememberApplyHistory(next.csvRow, {
                 jobDir: result.savedDir,
