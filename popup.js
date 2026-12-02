@@ -130,7 +130,7 @@ import {
   pruneJunkQa
 } from "./qa-store.js";
 import { formatAutofillSummary } from "./autofill-summary.js";
-import { canUndoHandSkip } from "./hand-skip.js";
+import { canUndoHandSkip, canMarkSkippedByHand } from "./hand-skip.js";
 import { OPENAI_QA_ASSIST_KEY } from "./openai.js";
 import { mountThemeSwatches } from "./theme.js";
 import { confirmDialog, jobDetailsDialog } from "./ui-dialog.js";
@@ -481,6 +481,9 @@ const deleteAiChatToggleEl = document.getElementById("deleteAiChatToggle");
 /** Opt-in pre-check: skip rows at employers that already have an Applied row (any title). */
 const SKIP_SAME_COMPANY_KEY = "skip_same_company_any_title";
 const skipSameCompanyToggleEl = document.getElementById("skipSameCompanyToggle");
+/** Opt-in pre-check (remote-only use): skip pending rows whose posting is clearly hybrid / on-site. */
+const SKIP_HYBRID_ONSITE_KEY = "skip_hybrid_onsite";
+const skipHybridOnsiteToggleEl = document.getElementById("skipHybridOnsiteToggle");
 const cleanLeftoverAiChatsBtn = document.getElementById("cleanLeftoverAiChatsBtn");
 const autofillEnabledToggleEl = document.getElementById("autofillEnabledToggle");
 const qaOpenEditorBtn = document.getElementById("qaOpenEditorBtn");
@@ -1235,7 +1238,8 @@ async function loadSettings() {
     OPENAI_QA_ASSIST_KEY,
     DELETE_AI_CHAT_HISTORY_KEY,
     CUSTOM_QA_ENGINE_KEY,
-    SKIP_SAME_COMPANY_KEY
+    SKIP_SAME_COMPANY_KEY,
+    SKIP_HYBRID_ONSITE_KEY
   ]);
 
   await refreshProfiles(data.active_person_id || data.selected_profile_id || DEFAULT_PROFILE_ID);
@@ -1349,6 +1353,7 @@ async function loadSettings() {
   if (openaiQaToggleEl) openaiQaToggleEl.checked = data[OPENAI_QA_ASSIST_KEY] !== false;
   if (deleteAiChatToggleEl) deleteAiChatToggleEl.checked = data[DELETE_AI_CHAT_HISTORY_KEY] !== false;
   if (skipSameCompanyToggleEl) skipSameCompanyToggleEl.checked = data[SKIP_SAME_COMPANY_KEY] === true;
+  if (skipHybridOnsiteToggleEl) skipHybridOnsiteToggleEl.checked = data[SKIP_HYBRID_ONSITE_KEY] === true;
   syncAutofillUi(data[AUTOFILL_ENABLED_KEY] !== false);
   await refreshQaBank().catch(() => {});
   await hydrateJobDirsInUi().catch(() => {});
@@ -2475,8 +2480,9 @@ function renderQueue() {
       actions.appendChild(markBtn);
     }
 
-    // Rows the user decided not to apply to: write "Skipped — <reason>" on the sheet.
-    if ((job.status === "done" || job.status === "skipped") && !job.applied && !job.skippedByHand) {
+    // Rows the user decided not to apply to (built, skipped, or still pending / errored): write
+    // "Skipped — <reason>" on the sheet. Disabled while the batch runs, like Remove.
+    if (canMarkSkippedByHand(job)) {
       const skipMarkBtn = document.createElement("button");
       skipMarkBtn.type = "button";
       skipMarkBtn.className = "secondary";
@@ -4839,6 +4845,11 @@ skipSameCompanyToggleEl?.addEventListener("change", () => {
       : "Skip other titles at companies already applied to: off."
   );
 });
+skipHybridOnsiteToggleEl?.addEventListener("change", () => {
+  const on = Boolean(skipHybridOnsiteToggleEl.checked);
+  chrome.storage.local.set({ [SKIP_HYBRID_ONSITE_KEY]: on }).catch(() => {});
+  setStatus(on ? "Skip hybrid / on-site postings: on." : "Skip hybrid / on-site postings: off.");
+});
 deleteAiChatToggleEl?.addEventListener("change", () => {
   const on = Boolean(deleteAiChatToggleEl.checked);
   chrome.storage.local.set({ [DELETE_AI_CHAT_HISTORY_KEY]: on }).catch(() => {});
@@ -5253,6 +5264,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (changes[SKIP_SAME_COMPANY_KEY] && skipSameCompanyToggleEl) {
     skipSameCompanyToggleEl.checked = changes[SKIP_SAME_COMPANY_KEY].newValue === true;
+  }
+  if (changes[SKIP_HYBRID_ONSITE_KEY] && skipHybridOnsiteToggleEl) {
+    skipHybridOnsiteToggleEl.checked = changes[SKIP_HYBRID_ONSITE_KEY].newValue === true;
   }
   if (
     changes[DELETE_AI_CHAT_HISTORY_KEY] &&
