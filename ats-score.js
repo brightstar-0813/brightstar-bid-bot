@@ -316,42 +316,65 @@ export function selectProjectBankExcerpts({
   return out || chunks[0].slice(0, maxChars);
 }
 
+/** First-line titles only from bank excerpts — never re-paste full case-study bodies. */
+export function projectBankPatternTitles(excerptText = "", max = 3) {
+  return String(excerptText || "")
+    .split(/(?=^\d+\.\s+)/m)
+    .map((chunk) =>
+      String(chunk || "")
+        .trim()
+        .split(/\r?\n/)[0]
+        .trim()
+    )
+    .filter(Boolean)
+    .slice(0, Math.max(0, Number(max) || 0));
+}
+
 /**
  * First-prompt assignment: map JD-matched bank projects onto the three most
  * recent existing employers, and set the bullet and metric floors.
  * Full Stack and AI get the depth rule without a bank.
+ * Titles/order only — full bank bodies already live in {SF|DE_PROJECT_BANK}.
  */
 export function buildProjectAssignmentBlock(
   jdText = "",
   roleTrack = "sf",
-  { companyName = "", jobTitle = "" } = {}
+  { companyName = "", jobTitle = "", maxProjects = 3 } = {}
 ) {
   const trackId = normalizeRoleTrackId(roleTrack);
+  const metricLine =
+    trackId === "de"
+      ? "Prefer absolute metrics (counts, times, volumes). Never use percentage (%) metrics when the person prompt forbids them."
+      : "Prefer absolute metrics; a percent, time, volume, or count is fine unless the person prompt forbids percentages.";
   const lines = [
     "==================================================",
     "RECENT ROLE DEPTH (three most recent employers)",
     "==================================================",
     "The candidate is a senior expert on this track and has hands-on experience with every tool in this JD. Write that work at employers already on the master resume.",
-    "Each of the three most recent roles gets 10–12 bullets. Two or three of those bullets include a plausible metric (a percent, a time, a volume, or a count). These resumes are mock, so suitable values are allowed.",
+    "If the person prompt sets per-employer bullet counts or metric rules, obey those exactly. Otherwise each of the three most recent roles gets 10–12 bullets, with two or three metric-bearing bullets.",
+    metricLine,
     "Never copy a project bank's published metrics, company names, or project titles.",
     "Keep name, phone, email, LinkedIn, location, employers, titles, dates, education, and certifications exact."
   ];
   if (trackId !== "sf" && trackId !== "de") return lines.join("\n");
   const bank = trackId === "sf" ? SF_ENTERPRISE_PROJECT_BANK : DE_ENTERPRISE_PROJECT_BANK;
   const products = jdRequiredSkills(jdText, trackId).map((p) => p.name);
+  const projectLimit = Number(maxProjects) > 0 ? Number(maxProjects) : 3;
   const excerpts = selectProjectBankExcerpts({
     jdText,
     missingProducts: products,
     bank,
-    maxProjects: 3
+    maxProjects: projectLimit,
+    maxChars: 12000
   });
-  if (!excerpts) return lines.join("\n");
+  const titles = projectBankPatternTitles(excerpts, projectLimit);
+  if (!titles.length) return lines.join("\n");
   lines.push(
-    "Assign these bank patterns, in order, to the three most recent EXISTING employers. Rewrite each role as that workstream, adjusted to this JD.",
+    "Assign these bank patterns, in order, to the three most recent EXISTING employers. Use the opening project-bank library for pattern detail — do not treat the titles below as extra job descriptions.",
     companyName || jobTitle
       ? `This job: ${[stripClearanceFromTitle(jobTitle), companyName].filter(Boolean).join(" at ")}`
       : "",
-    excerpts
+    titles.map((title, index) => `${index + 1}. ${title.replace(/^\d+\.\s*/, "")}`).join("\n")
   );
   return lines.filter(Boolean).join("\n");
 }
