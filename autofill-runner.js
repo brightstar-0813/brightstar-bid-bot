@@ -27,6 +27,8 @@ import {
   shouldExcludeFromAi,
   isYearsOfExperienceQuestion,
   isAiAnswerSource,
+  isMotivationQuestion,
+  motivationBankRowAllowed,
   isEeoDeclineAnswer,
   normalizeChoiceAnswerValue,
   isTrackingNoiseLabel,
@@ -1859,6 +1861,10 @@ async function resolveQuestionAnswers(
       candidates = [];
     }
     const essayLike = Boolean(q.multiline) || q.fieldType === "textarea";
+    // "Why this company / what drew you / why are you interested": only the person's own answer
+    // to this very question — never a look-alike row, a model answer for another job or a
+    // profile-extras key. Otherwise it stays open for the AI step (or the row pauses).
+    const motivation = !choice && isMotivationQuestion(q.label);
     // Walk ranked candidates: the top row failing a fit check must not hide a good second one.
     let bankPick = null;
     for (const match of candidates) {
@@ -1866,6 +1872,7 @@ async function resolveQuestionAnswers(
       if (choice) bankAnswer = normalizeChoiceAnswerValue(bankAnswer) || bankAnswer;
       const bankOk =
         bankAnswer &&
+        (!motivation || motivationBankRowAllowed(q.label, match?.record)) &&
         !(isYearsOfExperienceQuestion(q.label) && isAiAnswerSource(match?.record?.source)) &&
         !isEeoDeclineAnswer(q.label, q.options || [], bankAnswer) &&
         !isJunkAutofillAnswer(bankAnswer, { questionLabel: q.label }) &&
@@ -1890,6 +1897,7 @@ async function resolveQuestionAnswers(
     const extra = matchExtraAnswer(q.label, extras, choice ? q.options || [] : []);
     if (
       extra?.answer &&
+      (!motivation || isMotivationQuestion(extra.key)) &&
       !isJunkAutofillAnswer(extra.answer, { questionLabel: q.label }) &&
       bankAnswerFitsQuestion(q.label, extra.answer) &&
       (!choice || choiceAnswerMatchesOptions(extra.answer, q.options || []))
