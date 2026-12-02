@@ -693,6 +693,57 @@ Apr 2014 – Mar 2018
   assert.ok(!data.education.some((e) => /certification/i.test(e.school || "")));
 });
 
+test("TECHNICAL PROJECTS stays out of certifications and becomes an additional section", () => {
+  const text = `Alan Jeong
+New York | a@b.com
+
+SUMMARY
+Senior engineer with lots of experience building Salesforce platforms.
+
+EXPERIENCE
+Acme Corp
+Engineer
+2020 – Present
+- Built things.
+
+CERTIFICATIONS
+Salesforce Certified Admin
+
+TECHNICAL PROJECTS
+1. Enterprise Salesforce Architecture & Apex Engineering
+Technologies: Apex, LWC, Visualforce
+• Architected enterprise Salesforce solutions.
+`;
+  const data = plainTextToResumeData(text, { person: null });
+  assert.deepEqual(data.certifications, ["Salesforce Certified Admin"]);
+  assert.equal(data.additionalSections?.length, 1);
+  assert.equal(data.additionalSections[0].title, "Projects");
+  assert.ok(data.additionalSections[0].lines.some((l) => /Enterprise Salesforce Architecture/i.test(l)));
+  assert.ok(data.additionalSections[0].lines.some((l) => /^Technologies:/i.test(l)));
+
+  const kept = plainTextToResumeData(text, { person: null, keepExtraSections: true });
+  assert.equal(kept.additionalSections[0].title, "TECHNICAL PROJECTS");
+});
+
+test("projects-only paste still folds into experience when there is no experience section", () => {
+  const text = `Pat Lee
+pat@example.com
+
+SUMMARY
+Builder of tools with several years of hands-on delivery.
+
+PROJECTS
+Acme Tools
+Lead Developer
+2021 – 2023
+- Shipped the CLI.
+`;
+  const data = plainTextToResumeData(text, { person: null });
+  assert.ok(data.experience.length >= 1);
+  assert.match(data.experience[0].company, /Acme Tools/i);
+  assert.equal(data.additionalSections, undefined);
+});
+
 test("core technical skills stays out of the summary and keeps a wrapped category", () => {
   const text = `Sandeep Mahankali
 Senior Salesforce Technical Architect
