@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  isAiMessageLimitText,
+  isAiServiceNoticeAnswer,
   isJunkAutofillAnswer,
   isPageScriptAnswer,
   isJunkQuestionLabel,
@@ -35,6 +37,55 @@ test("isJunkAutofillAnswer rejects polluted answers", () => {
     isJunkAutofillAnswer("a".repeat(600), { questionLabel: "Are you willing to relocate?" }),
     true
   );
+});
+
+test("an AI provider's limit or error notice is never an answer", () => {
+  const limit = "You've reached our limit of messages per 24 hours. Please try again later.";
+  assert.equal(isAiServiceNoticeAnswer(limit), true);
+  assert.equal(isAiServiceNoticeAnswer(limit.replace("'", "’")), true);
+  assert.equal(
+    isAiServiceNoticeAnswer(
+      "You’ve hit the Free plan limit for GPT-5. Responses will use another model until your limit resets after 9:14 PM."
+    ),
+    true
+  );
+  assert.equal(isAiServiceNoticeAnswer("Too many requests in 1 hour. Try again later."), true);
+  assert.equal(
+    isAiServiceNoticeAnswer(
+      "Something went wrong. If this issue persists please contact us through our help center at help.openai.com."
+    ),
+    true
+  );
+  assert.equal(isAiServiceNoticeAnswer("There was an error generating a response"), true);
+  assert.equal(
+    isAiServiceNoticeAnswer("Our systems are a bit busy at the moment, please try again later."),
+    true
+  );
+  assert.equal(
+    isJunkAutofillAnswer(limit, {
+      questionLabel: "Is there anything else you would like us to know about you?"
+    }),
+    true
+  );
+  assert.equal(isJunkQaRecord({ question: "Apt, Suite, Etc. (If Applicable)", answer: limit }), true);
+
+  assert.equal(isAiMessageLimitText(limit), true);
+  assert.equal(isAiMessageLimitText(`Codex error (HTTP 429): ${limit}`), true);
+  assert.equal(isAiMessageLimitText("Codex request failed: Too many requests"), true);
+  assert.equal(isAiMessageLimitText("Codex request failed: Failed to fetch"), false);
+  assert.equal(isAiMessageLimitText("Codex returned an empty answer."), false);
+
+  // Real answers that talk about limits or errors stay answers.
+  for (const answer of [
+    "Yes",
+    "I have reached the Salesforce governor limits topic on most projects and bulkify Apex, cache SOQL results and move heavy work to Queueable jobs to stay under them.",
+    "I hit the daily API limit at a client and moved the integration to Platform Events with a retry queue.",
+    "Something went wrong in a release once: a Flow looped on update. I rolled it back, added an entry condition and a regression test.",
+    "When the callout failed I showed the user a clear message asking them to please try again later."
+  ]) {
+    assert.equal(isAiServiceNoticeAnswer(answer), false, answer);
+    assert.equal(isAiMessageLimitText(answer), false, answer);
+  }
 });
 
 test("isJunkQuestionLabel rejects upload chrome and profile duplicates", () => {
