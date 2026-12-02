@@ -42,6 +42,7 @@ import {
   personToApplicantInfo,
   resolveExperienceRulesForPerson,
   resolveRoleTrackForPerson,
+  getPersonTemplateChoice,
   DEFAULT_PROFILE_ID
 } from "./profiles.js";
 import {
@@ -10619,6 +10620,9 @@ async function syncQueueWithSheet() {
 
 async function pickTemplateId(jobMeta = {}, person = {}) {
   if (jobMeta.templateId) return jobMeta.templateId;
+  // The Resume style picked in Settings for this person wins over the built-in person default.
+  const picked = person?.id ? await getPersonTemplateChoice(person.id).catch(() => "") : "";
+  if (picked) return picked;
   if (person?.templateId) return person.templateId;
   const stored = await chrome.storage.local.get("selected_template_id");
   return stored.selected_template_id || DEFAULT_TEMPLATE_ID;

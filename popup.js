@@ -17,7 +17,8 @@ import {
   syncActivePersonOutputContext,
   applyUsApplicantDefaults,
   resolveSheetTabNameForPerson,
-  profileMenuLabel
+  profileMenuLabel,
+  setPersonTemplateChoice
 } from "./profiles.js";
 import {
   getSessionRoleTrack,
@@ -4483,6 +4484,8 @@ profileSelectEl.addEventListener("change", () => {
 templateSelectEl.addEventListener("change", () => {
   const templateId = templateSelectEl.value;
   chrome.storage.local.set({ selected_template_id: templateId }).catch(() => {});
+  // Batch builds read the person's choice first (the built-in person default would win otherwise).
+  setPersonTemplateChoice(profileSelectEl?.value, templateId).catch(() => {});
   renderTemplateAccents();
   chrome.runtime.sendMessage({ type: "template_preview_show", templateId }).catch(() => {});
 });
