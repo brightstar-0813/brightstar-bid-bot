@@ -723,7 +723,9 @@
       "veteran status",
       "please select your veteran status"
     ],
-    disabilityStatus: ["disability", "disabled", "chronic condition"]
+    disabilityStatus: ["disability", "disabled", "chronic condition"],
+    // Answered from the profile's state / city (usTimeZoneLabel); see asksOwnTimeZone.
+    timeZone: ["time zone", "timezone"]
   };
 
   /** Prefer matching on the direct field label, not section headers like "Address". */
@@ -745,6 +747,7 @@
     "preferredName",
     "email",
     "country",
+    "timeZone",
     "citizenship",
     "workAuthorized",
     "needsSponsorship",
@@ -2056,6 +2059,7 @@
           continue;
         }
         if (key === "relatedToEmployee" && !/\b(related|relationship)\b/.test(primary)) continue;
+        if (key === "timeZone" && !asksOwnTimeZone(primary || labelNorm)) continue;
         if (key === "governmentEmployee" && !/\bgovernment\b/.test(primary)) continue;
         if (key === "governmentEthicsRecusal" && !/\b(ethics|recused)\b/.test(primary)) continue;
 
@@ -2584,6 +2588,223 @@
   }
   // @pure-end eeo-guard
 
+  // @pure-begin option-group-pick (tests/autofill-option-group-pick.test.js runs this block alone)
+  /**
+   * Picks that need the whole option list instead of "the first option that matches".
+   * Race / ethnicity (Greenhouse custom self-ID, 2026-12-01): a list that splits the profile's
+   * category ("East Asian (…)", "South Asian (…)", "Southeast Asian (…)") got the first one.
+   * It is answered only when the profile's own, more specific wording names one of them;
+   * otherwise nothing is picked and the self-ID gate pauses the row.
+   * Time zone: derived from the profile's US state / city; unknown → nothing is picked.
+   */
+  const GROUP_PICK_KEYS = new Set(["raceEthnicity", "timeZone"]);
+
+  function groupPickNorm(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/\(\s*not\s+hispanic(\s+or\s+latin[oax])?\s*\)/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\bsouth east\b/g, "southeast")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  const SUBGROUP_FILLER_WORDS = new Set(
+    "or and of the for with from such including include includes example other origin descent heritage ancestry background american people person please specify etc not hispanic latino latina latinx islander".split(
+      " "
+    )
+  );
+
+  /** Same word, or country / demonym pair ("korea" / "korean", "vietnam" / "vietnamese"). */
+  function subgroupWordsAgree(a, b) {
+    if (a === b) return true;
+    const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+    return short.length >= 4 && long.length - short.length <= 3 && long.startsWith(short);
+  }
+
+  /**
+   * @param {string[]} optionTexts every option of the control
+   * @param {number[]} matched indexes the plain matcher accepted for the profile value
+   * @param {string[]} candidates labels of the profile value ("asian", "Asian")
+   * @param {string} detail the person's own wider wording (profile ethnicity text, origin, nationality)
+   * @returns {number} index to pick, or -1 = leave unanswered
+   */
+  function pickSubgroupOption(optionTexts, matched, candidates, detail) {
+    const candNorms = [];
+    const candWords = new Set();
+    for (const c of candidates || []) {
+      const n = groupPickNorm(c);
+      if (!n) continue;
+      candNorms.push(n);
+      for (const w of n.split(" ")) if (w.length >= 4) candWords.add(w);
+    }
+    const hasWord = (hay, needle) => ` ${hay} `.includes(` ${needle} `);
+    // One entry per distinct label (menus repeat nodes); a hit inside another word
+    // ("asian" in "Caucasian") is no match at all.
+    const byText = new Map();
+    for (const i of matched || []) {
+      const o = groupPickNorm(optionTexts[i]);
+      if (!o || byText.has(o)) continue;
+      if (candNorms.some((c) => hasWord(o, c)) || o.split(" ").some((w) => candWords.has(w))) byText.set(o, i);
+    }
+    const live = [...byText.values()];
+    if (live.length <= 1) return live.length ? live[0] : -1;
+
+    const detailNorm = groupPickNorm(detail);
+    const detailWords = detailNorm ? detailNorm.split(" ").filter((w) => w.length >= 4) : [];
+    const support = live.map((i) => {
+      const raw = String(optionTexts[i] || "");
+      const head = groupPickNorm(raw.split(/[(:;,–—]| - | e\.g\.| such as | including /i)[0]);
+      if (detailNorm && head.includes(" ") && hasWord(detailNorm, head)) return 2;
+      const own = groupPickNorm(raw)
+        .split(" ")
+        .filter(
+          (w) =>
+            w.length >= 4 &&
+            !SUBGROUP_FILLER_WORDS.has(w) &&
+            ![...candWords].some((c) => subgroupWordsAgree(w, c))
+        );
+      return own.some((w) => detailWords.some((d) => subgroupWordsAgree(w, d))) ? 1 : 0;
+    });
+    const top = Math.max(...support);
+    if (top > 0) {
+      const winners = live.filter((_, k) => support[k] === top);
+      return winners.length === 1 ? winners[0] : -1;
+    }
+    // The profile says no more than the category: only the plain category option is safe.
+    const exact = live.filter((i) => candNorms.includes(groupPickNorm(optionTexts[i])));
+    return exact.length === 1 ? exact[0] : -1;
+  }
+
+  const US_TIME_ZONES = {
+    eastern: { label: "Eastern Time (ET)", abbr: ["et", "est", "edt"], offset: 5, places: ["new york"] },
+    central: { label: "Central Time (CT)", abbr: ["ct", "cst", "cdt"], offset: 6, places: ["chicago"] },
+    mountain: { label: "Mountain Time (MT)", abbr: ["mt", "mst", "mdt"], offset: 7, places: ["denver"] },
+    pacific: { label: "Pacific Time (PT)", abbr: ["pt", "pst", "pdt"], offset: 8, places: ["los angeles"] },
+    alaska: { label: "Alaska Time (AKT)", abbr: ["akt", "akst", "akdt"], offset: 9, places: ["anchorage"] },
+    hawaii: { label: "Hawaii Time (HST)", abbr: ["hst", "hast"], offset: 10, places: ["honolulu"] }
+  };
+
+  // Main zone per state. Tennessee and Kentucky are split down the middle: the city decides.
+  const US_STATE_ZONE = {};
+  for (const [zone, codes] of Object.entries({
+    eastern: "CT DC DE FL GA IN MA MD ME MI NC NH NJ NY OH PA RI SC VA VT WV",
+    central: "AL AR IA IL KS LA MN MO MS ND NE OK SD TX WI",
+    mountain: "AZ CO ID MT NM UT WY",
+    pacific: "CA NV OR WA",
+    alaska: "AK",
+    hawaii: "HI"
+  })) {
+    for (const code of codes.split(" ")) US_STATE_ZONE[code] = zone;
+  }
+
+  // Cities that are not on their state's main zone (and the cities that decide TN / KY).
+  const US_CITY_ZONE = {
+    FL: { central: "pensacola|panama city|destin|fort walton beach|crestview|navarre" },
+    IN: { central: "gary|hammond|evansville|merrillville|valparaiso|michigan city|portage|crown point" },
+    MI: { central: "iron mountain|menominee|ironwood|kingsford" },
+    TX: { mountain: "el paso" },
+    KS: { mountain: "goodland" },
+    NE: { mountain: "scottsbluff|gering|alliance|sidney|chadron" },
+    SD: { mountain: "rapid city|spearfish|sturgis|box elder" },
+    ND: { mountain: "dickinson" },
+    ID: { pacific: "coeur d alene|lewiston|moscow|post falls|sandpoint|hayden" },
+    OR: { mountain: "ontario" },
+    NV: { mountain: "west wendover" },
+    TN: {
+      eastern: "knoxville|chattanooga|johnson city|kingsport|bristol|maryville|oak ridge|cleveland|morristown",
+      central:
+        "nashville|memphis|clarksville|murfreesboro|franklin|jackson|hendersonville|smyrna|brentwood|bartlett|collierville|germantown|gallatin|spring hill|mount juliet|mt juliet|cookeville|lebanon|columbia"
+    },
+    KY: {
+      eastern: "louisville|lexington|covington|frankfort|florence|georgetown|richmond|elizabethtown|nicholasville|ashland",
+      central: "bowling green|owensboro|paducah|hopkinsville|henderson|murray|madisonville"
+    }
+  };
+
+  /** US zone ("eastern" …) of a state (code or name) + city; "" when it cannot be told. */
+  function usTimeZoneOf(state, city, stateLabels = {}) {
+    const s = String(state || "").trim();
+    if (!s) return "";
+    let code = s.toUpperCase().replace(/\./g, "");
+    if (code.length !== 2) {
+      const name = s.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+      const hit = Object.entries(stateLabels || {}).find(([, label]) => String(label).toLowerCase() === name);
+      code = hit ? hit[0] : /^(district of columbia|washington d ?c)$/.test(name) ? "DC" : "";
+    }
+    if (!code) return "";
+    const cityNorm = String(city || "").toLowerCase().replace(/[^a-z]+/g, " ").trim();
+    if (cityNorm) {
+      for (const [zone, names] of Object.entries(US_CITY_ZONE[code] || {})) {
+        if (names.split("|").includes(cityNorm)) return zone;
+      }
+    }
+    return US_STATE_ZONE[code] || "";
+  }
+
+  /** Answer text for a "time zone" field ("Eastern Time (ET)"); "" when unknown. */
+  function usTimeZoneLabel(state, city, stateLabels = {}) {
+    const zone = usTimeZoneOf(state, city, stateLabels);
+    return zone ? US_TIME_ZONES[zone].label : "";
+  }
+
+  function usTimeZoneFromText(text) {
+    const t = ` ${String(text || "").toLowerCase().replace(/[^a-z]+/g, " ").trim()} `;
+    const zones = Object.keys(US_TIME_ZONES);
+    return (
+      zones.find((zone) => t.includes(` ${zone} `)) ||
+      zones.find((zone) => US_TIME_ZONES[zone].abbr.some((a) => t.includes(` ${a} `))) ||
+      ""
+    );
+  }
+
+  const FOREIGN_ZONE_RE =
+    /\b(europe\w*|africa\w*|australia\w*|indonesia\w*|brazil\w*|asia\w*|greenland|kazakhstan|mexico|china|cuba|canada central|central america|central pacific|west pacific|south pacific|pacific sa|pacific islands?)\b/;
+
+  /** 3 = the zone by name, 2 = its abbreviation, 1 = a bare UTC offset, 0 = not this zone. */
+  function timeZoneOptionRank(optionText, zone) {
+    const z = US_TIME_ZONES[zone];
+    const raw = String(optionText || "").trim();
+    const t = raw.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!z || !t || FOREIGN_ZONE_RE.test(t)) return 0;
+    const hasWord = (w) => ` ${t} `.includes(` ${w} `);
+    // "America/New_York", "US/Eastern" — "Pacific/Honolulu" is not the Pacific zone.
+    if (/^[A-Za-z_]+\/[A-Za-z_/]+$/.test(raw)) return z.places.some(hasWord) || hasWord(`us ${zone}`) ? 3 : 0;
+    // "Alaskan Standard Time", "Hawaiian Standard Time".
+    if (hasWord(zone) || hasWord(`${zone}n`) || hasWord(`${zone}an`) || z.places.some(hasWord)) return 3;
+    if (z.abbr.some(hasWord)) return 2;
+    const m = /\b(?:utc|gmt)\s*([+\-−–])\s*0?(\d{1,2})(?::?(\d{2}))?/i.exec(raw);
+    if (m && m[1] !== "+" && Number(m[2]) === z.offset && (!m[3] || m[3] === "00")) {
+      if (!raw.replace(m[0], "").replace(/[()[\]\s.]/g, "")) return 1;
+    }
+    return 0;
+  }
+
+  /** Index of the option for the zone named in `value` ("Eastern Time (ET)"), best tier wins; -1 = none. */
+  function pickTimeZoneOption(optionTexts, value) {
+    const zone = usTimeZoneFromText(value);
+    if (!zone) return -1;
+    let best = -1;
+    let bestRank = 0;
+    (optionTexts || []).forEach((text, i) => {
+      const rank = timeZoneOptionRank(text, zone);
+      if (rank > bestRank) {
+        best = i;
+        bestRank = rank;
+      }
+    });
+    return best;
+  }
+
+  /** The label asks which zone the person is in — not "can you work Eastern hours?". */
+  function asksOwnTimeZone(label) {
+    const t = String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!/\btime ?zone\b/.test(t)) return false;
+    if (/^(are|do|does|can|could|will|would|have|is|if)\b/.test(t)) return false;
+    return !/\b(able|willing|comfortable|overlap\w*|hours|availab\w*|commit\w*|flexib\w*|outside|other than|schedule|shift)\b/.test(t);
+  }
+  // @pure-end option-group-pick
+
   /**
    * Match a dropdown option against a desired answer.
    * For yes/no, prefer options that start with Yes/No — never use naive substring
@@ -2724,6 +2945,47 @@
     return candidates.some((c) => optionMatches(optionText, c));
   }
 
+  /** The person's own wider ethnicity wording, set when the profile value is resolved. */
+  let raceEthnicityDetailText = "";
+
+  /**
+   * Which option of a whole list to take: the first match, except for GROUP_PICK_KEYS, where
+   * the list is judged as a whole (see option-group-pick). -1 = none, leave the control alone.
+   */
+  function pickOptionIndex(optionTexts, candidates, key = null) {
+    if (key === "timeZone") return pickTimeZoneOption(optionTexts, candidates[0]);
+    if (key === "raceEthnicity") {
+      const matched = [];
+      optionTexts.forEach((text, i) => {
+        if (optionMatchesAny(text, candidates, key)) matched.push(i);
+      });
+      return pickSubgroupOption(optionTexts, matched, candidates, raceEthnicityDetailText);
+    }
+    return optionTexts.findIndex((text) => optionMatchesAny(text, candidates, key));
+  }
+
+  function pickOptionNode(nodes, candidates, key = null) {
+    const i = pickOptionIndex(
+      nodes.map((n) => n.textContent),
+      candidates,
+      key
+    );
+    return i >= 0 ? nodes[i] : undefined;
+  }
+
+  /** Radios / checkboxes that belong to the same question as `el`. */
+  function choiceGroupOf(el) {
+    const type = String(el?.type || "").toLowerCase();
+    if (el?.name) {
+      const scope = el.form || document;
+      const sameName = [...scope.querySelectorAll(`input[type="${type}"]`)].filter((n) => n.name === el.name);
+      if (sameName.length > 1) return sameName;
+    }
+    const box = el?.closest?.("fieldset, [role='radiogroup'], [role='group']");
+    const inBox = box ? [...box.querySelectorAll(`input[type="${type}"]`)] : [];
+    return inBox.length > 1 ? inBox : [el];
+  }
+
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -2731,9 +2993,15 @@
   function fillSelect(select, value, key = null) {
     if (value == null || value === "") return false;
     const candidates = key ? expandValueCandidates(key, value) : [String(value)];
-    const match = [...select.options].find((o) =>
-      optionMatchesAny(o.textContent || o.value, candidates, key)
-    );
+    const selectOptions = [...select.options];
+    const match =
+      selectOptions[
+        pickOptionIndex(
+          selectOptions.map((o) => o.textContent || o.value),
+          candidates,
+          key
+        )
+      ];
     if (!match) return false;
     select.value = match.value;
     select.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3002,7 +3270,7 @@
 
     // Prefer already-open menu options.
     let options = collectVisibleOptions(document);
-    let match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
+    let match = pickOptionNode(options, candidates, key);
     if (match) return clickOptionNode(match);
 
     const input = onWorkday ? openWorkdaySelect(el) : openReactSelect(el);
@@ -3024,7 +3292,7 @@
       }
       return false;
     }
-    match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
+    match = pickOptionNode(options, candidates, key);
     if (match) {
       const ok = clickOptionNode(match);
       if (reactSelect) clearReactSelectFilter(input);
@@ -3042,7 +3310,7 @@
       if (reactSelect) setReactSelectFilter(input, filterText);
       else setReactFriendlyValue(input, filterText);
       options = await waitForOptions(onWorkday ? 16 : reactSelect ? 10 : 6, onWorkday ? 120 : 100);
-      match = options.find((n) => optionMatchesAny(n.textContent, candidates, key));
+      match = pickOptionNode(options, candidates, key);
       if (match) {
         const ok = clickOptionNode(match);
         if (reactSelect) clearReactSelectFilter(input);
@@ -3059,7 +3327,8 @@
       const focusedOpt = document.querySelector(
         ".select__option--is-focused, [class*='option--is-focused'], [role='option'][aria-selected='true']"
       );
-      if (!focusedOpt || !optionMatchesAny(focusedOpt.textContent, candidates, key)) {
+      // GROUP_PICK_KEYS are decided on the whole list above, never by the highlighted row.
+      if (!focusedOpt || GROUP_PICK_KEYS.has(key) || !optionMatchesAny(focusedOpt.textContent, candidates, key)) {
         if (reactSelect) clearReactSelectFilter(input);
         input.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape", code: "Escape" }));
         return false;
@@ -3107,10 +3376,33 @@
       return false;
     }
 
+    // Race / ethnicity and time zone: judge the whole group, not each choice on its own
+    // (three "… Asian (…)" choices all contain the profile's category).
+    if (key && GROUP_PICK_KEYS.has(key) && (el.type === "checkbox" || el.type === "radio")) {
+      const group = choiceGroupOf(el);
+      if (group.length > 1) {
+        const texts = group.map((n) => radioOptionLabel(n) || labelTextForControl(n) || String(n.value || ""));
+        const picked = group[pickOptionIndex(texts, candidates, key)];
+        if (!picked) return false;
+        if (picked !== el) {
+          // Same as the single-choice path below: a box that is not the answer is not left ticked.
+          if (el.type === "checkbox" && el.checked) nativeClick(el);
+          return el.type === "checkbox";
+        }
+        if (el.type === "radio") clickChip(el);
+        else if (!el.checked) nativeClick(el);
+        return true;
+      }
+    }
+
     if (el.type === "checkbox") {
+      // Greenhouse "question_<id>[]" groups: the value is a number, the option text is the sibling label.
+      const ownLabel = isYesNoValue(value) ? "" : choiceLabelByFor(el);
       const shouldCheck = isYesNoValue(value)
         ? wantYes
-        : optionMatchesAny(optionSide, candidates, key) || optionMatchesAny(label, candidates, key);
+        : optionMatchesAny(optionSide, candidates, key) ||
+          optionMatchesAny(label, candidates, key) ||
+          Boolean(ownLabel && optionMatchesAny(ownLabel, candidates, key));
       if (el.checked !== shouldCheck) nativeClick(el);
       return true;
     }
@@ -4020,7 +4312,9 @@
       if (isReactSelectInput(el) || looksLikeCombobox(el)) {
         const ok = await fillCustomDropdown(el, fillValue, key);
         if (ok) return true;
-        if (!freeTextKey && (SELECT_LIKE_KEYS.has(key) || isYesNoValue(fillValue))) return false;
+        if (!freeTextKey && (SELECT_LIKE_KEYS.has(key) || GROUP_PICK_KEYS.has(key) || isYesNoValue(fillValue))) {
+          return false;
+        }
         if (!freeTextKey && !onWorkday) return false;
         // Fall through to type for free-text / Workday typeaheads.
       } else if (SELECT_LIKE_KEYS.has(key) || isYesNoValue(fillValue)) {
@@ -5572,8 +5866,17 @@
 
   /** Prefer the profile field; fall back preferredName → firstName. */
   function resolveApplicantValue(applicantInfo, key) {
+    if (key === "raceEthnicity") raceEthnicityDetailText = String(applicantInfo?.raceEthnicityDetail || "");
     const direct = applicantInfo?.[key];
     if (direct != null && String(direct).trim()) return String(direct).trim();
+    if (key === "timeZone") {
+      // US profiles only; a state the table does not know stays unanswered.
+      const country = String(applicantInfo?.country || "").trim();
+      if (!country || /united states|usa|\bus\b|u\.s\./i.test(country)) {
+        return usTimeZoneLabel(applicantInfo?.state, applicantInfo?.city, US_STATE_LABELS);
+      }
+      return "";
+    }
     if (key === "preferredName") {
       const first = applicantInfo?.firstName;
       if (first != null && String(first).trim()) return String(first).trim();
@@ -5641,6 +5944,29 @@
     return false;
   }
 
+  // @pure-begin choice-label-for (tests/autofill-choice-label-for.test.js runs this block alone)
+  /**
+   * Text of a choice's own sibling <label for="id">. Greenhouse job boards render checkbox
+   * groups as <input id="question_<id>[]_<n>" name="question_<id>[]" value="<n>"> next to
+   * <label for="…">Option</label>: without this the option list was the numeric values, no
+   * Q&A answer matched and a required group stayed unticked (2026-12-01).
+   */
+  function choiceLabelByFor(el) {
+    const id = String(el?.id || "");
+    if (!id) return "";
+    try {
+      const root = el.getRootNode?.() || document;
+      const byFor = root.querySelector?.(`label[for="${CSS.escape(id)}"]`);
+      if (!byFor) return "";
+      const clone = byFor.cloneNode(true);
+      clone.querySelectorAll("input, select, textarea").forEach((node) => node.remove());
+      return cleanLabelText(clone.textContent);
+    } catch {
+      return "";
+    }
+  }
+  // @pure-end choice-label-for
+
   function optionLabelFromChoice(el) {
     const alt = el?.parentElement?.querySelector?.(".application-answer-alternative");
     const fromAlt = cleanLabelText(alt?.textContent || "");
@@ -5651,6 +5977,12 @@
       clone.querySelectorAll("input, select, textarea").forEach((node) => node.remove());
       const text = cleanLabelText(clone.textContent);
       if (text) return readableChoiceLabel(el, text);
+    }
+    // Several choices under one question: each one's sibling label is its option text. A lone
+    // checkbox keeps the old reading (its label is often the question itself).
+    if (el && choiceGroupOf(el).length > 1) {
+      const own = choiceLabelByFor(el);
+      if (own) return readableChoiceLabel(el, own);
     }
     return readableChoiceLabel(el, el?.getAttribute?.("aria-label") || el?.value || "");
   }
@@ -5812,11 +6144,65 @@
     return normalize(parts.filter(Boolean).join(" "));
   }
 
+  // @pure-begin history-question-guard (tests/autofill-history-question-guard.test.js runs this block alone)
+  const HISTORY_MOTIVATION_QUESTION_RES = [
+    /\bwhat (drew|draws|attracted|attracts|brought|brings|interests|interested|excites|excited|appeals to|motivates|motivated|inspired|inspires|led) you\b/,
+    /\bwhy (are|were|do|did|would|have) you\b[^?.]{0,40}\b(interested in|appl(y|ying|ied)|want (to (work|join|be)|this|the)|like to (work|join)|joining|excited (about|to|by)|choos(e|ing)|chose)\b/,
+    /\bwhy you\b[^?.]{0,40}\b(want to (work|join)|are interested|would like to (work|join)|applied|are applying)\b/,
+    /\bwhy (this|our|the) (company|role|position|job|team|organi[sz]ation|opportunity|firm)\b/,
+    /\b(role|position|company|job|opportunity|team)\b[^?.]{0,30}\b(interests|excites|appeals to|attracts) you\b/,
+    /\byour interest in\b/,
+    /\byour motivation (for|to|behind)\b/
+  ];
+
+  /** Same rule as autofill-junk.js isMotivationQuestion ("why this company / what drew you"). */
+  function isMotivationQuestionLabel(label) {
+    const t = String(label || "")
+      .toLowerCase()
+      .replace(/[‘’`]/g, "'")
+      .replace(/\s*\*\s*$/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return false;
+    if (/^why( [a-z0-9&.'-]+){1,2}\s*\?$/.test(t)) return true;
+    return HISTORY_MOTIVATION_QUESTION_RES.some((re) => re.test(t));
+  }
+
+  /**
+   * Work / education history blocks have short field labels ("Company", "Job title",
+   * "Description", "Responsibilities"). An employer question is never one of their fields: a
+   * hosted-apply "What drew you to <company> and this role?" text box was taken for a job
+   * "summary" (every textarea counted) and got that job's resume text (2026-12-01).
+   * - motivation questions: any text control;
+   * - other open questions ("…?", "What / Why / How / Describe / Tell us …"): text areas, unless
+   *   the label asks for the job's own description (responsibilities, duties, accomplishments).
+   */
+  function isHistoryQuestionLabel(label, isTextArea) {
+    if (isMotivationQuestionLabel(label)) return true;
+    if (!isTextArea) return false;
+    const t = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!t) return false;
+    if (
+      /\b(responsibilit(y|ies)|duties|accomplishments|key achievements|job description|role description|description of (your|the|this) (role|job|position|duties))\b/.test(
+        t
+      )
+    ) {
+      return false;
+    }
+    if (t.includes("?")) return true;
+    return /^(what|why|how|when|where|which|who|tell (us|me)|describe|explain|share|please)\b/.test(t);
+  }
+  // @pure-end history-question-guard
+
   function classifyHistoryField(el, sectionKind) {
     const type = (el.type || "").toLowerCase();
-    const label = normalize(questionLabelForControl(el) || labelTextForControl(el));
+    const rawLabel = questionLabelForControl(el) || labelTextForControl(el);
+    const label = normalize(rawLabel);
     const ctx = `${label} ${historyContext(el)}`;
     const isCheck = type === "checkbox" || type === "radio";
+
+    // An employer question is answered by the profile / Q&A bank / AI step, never by history data.
+    if (!isCheck && isHistoryQuestionLabel(rawLabel, el.tagName === "TEXTAREA")) return null;
 
     if (/\b(street|address line|zip|postal|ssn|password|salary|compensation)\b/.test(ctx)) {
       return null;
@@ -6794,6 +7180,29 @@
     return "";
   }
 
+  // @pure-begin captcha-widget (tests/autofill-captcha-widget.test.js runs this block alone)
+  /**
+   * An invisible reCAPTCHA (v2 invisible, v3, Enterprise) shows only its badge: there is nothing
+   * to solve, so it is not a CAPTCHA blocker. The ADP Workforce Now guest step paused on the
+   * badge alone (2026-12-01). A checkbox widget or an open challenge frame still is one.
+   * Detection only — nothing here answers, hides or skips a challenge.
+   * @param {{ tag?: string, dataSize?: string, hasBadge?: boolean, pageHasBadge?: boolean,
+   *   frameCount?: number, otherVendor?: boolean,
+   *   anchors?: Array<{ src?: string, inBadge?: boolean }> }} widget what the widget host holds
+   */
+  function isInvisibleCaptchaWidget(widget = {}) {
+    if (String(widget.dataSize || "").trim().toLowerCase() === "invisible") return true;
+    // Bound to a control: <button class="g-recaptcha" data-sitekey data-callback>.
+    if (/^(button|input|a)$/i.test(String(widget.tag || ""))) return true;
+    const anchors = widget.anchors || [];
+    const badgeOnly = (a) => Boolean(a?.inBadge) || /[?&]size=invisible(&|$)/i.test(String(a?.src || ""));
+    if (anchors.length) return anchors.every(badgeOnly);
+    if (widget.hasBadge) return true;
+    // Nothing rendered in the host while the page shows the reCAPTCHA badge: a score-based key.
+    return Boolean(widget.pageHasBadge) && !widget.frameCount && !widget.otherVendor;
+  }
+  // @pure-end captcha-widget
+
   /**
    * True only for an interactive CAPTCHA the user must solve — not the Google
    * privacy badge or invisible reCAPTCHA tokens Greenhouse embeds by default.
@@ -6816,11 +7225,27 @@
       if (!isElVisible(host)) continue;
       if (host.classList?.contains("grecaptcha-badge")) continue;
       if (host.closest?.(".grecaptcha-badge")) continue;
+      // Invisible widget: only the badge (inline badges are 256×60, so size alone is no proof).
+      const anchorFrames = [...(host.querySelectorAll?.('iframe[src*="anchor"]') || [])];
+      const inBadge = (frame) => Boolean(frame.closest?.(".grecaptcha-badge"));
+      if (
+        isInvisibleCaptchaWidget({
+          tag: host.tagName,
+          dataSize: host.getAttribute?.("data-size") || "",
+          hasBadge: Boolean(host.querySelector?.(".grecaptcha-badge")),
+          pageHasBadge: Boolean(document.querySelector(".grecaptcha-badge")),
+          frameCount: host.querySelectorAll?.("iframe").length || 0,
+          otherVendor: Boolean(host.matches?.(".h-captcha, .cf-turnstile")),
+          anchors: anchorFrames.map((frame) => ({ src: frame.getAttribute("src") || "", inBadge: inBadge(frame) }))
+        })
+      ) {
+        continue;
+      }
       // Invisible widgets are 0×0 or tiny; checkbox is ~300×70+.
       const w = host.offsetWidth || 0;
       const h = host.offsetHeight || 0;
       if (w >= 100 && h >= 40) return true;
-      const anchor = host.querySelector?.('iframe[src*="anchor"]');
+      const anchor = anchorFrames.find((frame) => !inBadge(frame));
       if (anchor && isElVisible(anchor) && (anchor.offsetWidth || 0) >= 100) return true;
     }
 
@@ -6832,10 +7257,11 @@
       )
     ) {
       // Only if a sizable captcha frame/widget is also present — avoid JD copy false hits.
-      const frame = document.querySelector(
-        'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]'
-      );
-      if (frame && isElVisible(frame) && (frame.offsetWidth || 0) >= 100) return true;
+      // The badge's own frame (256×60) is not a challenge.
+      const frame = [
+        ...document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"]')
+      ].find((f) => !f.closest(".grecaptcha-badge") && isElVisible(f) && (f.offsetWidth || 0) >= 100);
+      if (frame) return true;
     }
 
     return false;
