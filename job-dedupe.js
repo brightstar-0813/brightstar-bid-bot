@@ -189,8 +189,8 @@ export function findAppliedSameCompany(job = {}, queue, { excludeCsvRow, belongs
  * rows that are no longer on the capture sheet drop out and the same-company skip above forgot
  * them (TechniPros, Saltbox Mgmt, Peraton, DaVita, Veeam, Codeforce 360, Growth Acceleration
  * Partners came back as new rows). background.js keeps a per-person map in storage
- * (`applied_companies`: { [profileId]: { [companyHistoryKey]: { name, at, src, link } } }) that
- * no queue load or clear touches; these helpers build and read one person's map.
+ * (`applied_companies`: { [profileId]: { [companyHistoryKey]: { name, at, src, link, links? } } })
+ * that no queue load or clear touches; these helpers build and read one person's map.
  * ---------------------------------------------------------------------------------------- */
 
 /** Abbreviations that are the same word in a company name. */
@@ -200,14 +200,20 @@ const HISTORY_WORD_ALIASES = new Map([
   ["svcs", "services"]
 ]);
 
-/** "Gaggle Net, Inc." / "Gaggle.Net" → "gaggle": a trailing domain word is not part of the name. */
-const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io)$/;
+/**
+ * "Gaggle Net, Inc." / "Gaggle.Net" / "Kiva.org" → "gaggle" / "kiva": a trailing domain word is
+ * not part of the name. Written as a word ("Blue Net") at least 5 characters must be left;
+ * written with its dot ("Kiva.org") 4 are enough ("Box.com" keeps its word).
+ */
+const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io|org)$/;
+const HISTORY_DOTTED_DOMAIN_RE = /[a-z0-9]\.(?:net|com|io|org)(?![a-z0-9.])/i;
 
 /**
  * Key for the applied-company history: normalizeCompanyName plus a few safe equivalences
- * (leading "The", Mgmt / Intl / Svcs, a trailing Net / Com / io when at least 5 characters are
- * left). Matching is by equal keys only — never by prefix or partial name, so "Delta" and
- * "Delta Dental" stay different companies. "" for blank / placeholder employers.
+ * (leading "The", Mgmt / Intl / Svcs, a trailing Net / Com / io / Org, spaces removed so
+ * "Info Origin Inc" = "Infoorigin Inc"). Matching is by equal keys only — never by prefix or
+ * partial name, so "Delta" and "Delta Dental" stay different companies. "" for blank /
+ * placeholder employers.
  */
 export function companyHistoryKey(name) {
   if (isPlaceholderCompany(name)) return "";
@@ -217,44 +223,156 @@ export function companyHistoryKey(name) {
     .join(" ")
     .replace(/^the (?=..)/, "");
   const cut = key.replace(HISTORY_DOMAIN_TAIL_RE, "");
-  if (cut !== key && cut.length >= 5) key = cut;
+  const minLeft = HISTORY_DOTTED_DOMAIN_RE.test(String(name || "")) ? 4 : 5;
+  if (cut !== key && cut.length >= minLeft) key = cut;
   if (key.length < 2 || key === "the" || isPlaceholderCompany(key)) return "";
-  return key;
+  return key.replace(/ /g, "");
 }
 
 /**
- * Add employers to one person's history map (first entry for a key wins; placeholders are
- * never stored).
+ * Current key → stored key of one history map. Maps saved before 2026-12-01 evening have keys
+ * with spaces ("growth acceleration partners") and an uncut ".org"; they are found through the
+ * entry's name. Cached per map object (the maps are never changed in place).
+ */
+const historyIndexCache = new WeakMap();
+function historyKeyIndex(map) {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return new Map();
+  const keys = Object.keys(map);
+  const cached = historyIndexCache.get(map);
+  if (cached && cached.size === keys.length) return cached.index;
+  const index = new Map();
+  for (const stored of keys) {
+    for (const key of [companyHistoryKey(map[stored]?.name), stored.replace(/ /g, "")]) {
+      if (key && !index.has(key)) index.set(key, stored);
+    }
+  }
+  historyIndexCache.set(map, { size: keys.length, index });
+  return index;
+}
+
+/** Links are compared without case and without a trailing slash. */
+function historyLinkKey(link) {
+  return String(link || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+/** Every job link recorded for one employer: the first (`link`) and the later ones (`links`). */
+function historyEntryLinks(entry) {
+  const out = [];
+  for (const link of [entry?.link, ...(Array.isArray(entry?.links) ? entry.links : [])]) {
+    const key = historyLinkKey(link);
+    if (key && !out.includes(key)) out.push(key);
+  }
+  return out;
+}
+
+/** Later links kept per employer (a staffing firm can have many applied jobs). */
+const HISTORY_MAX_LINKS = 200;
+
+/**
+ * Add employers to one person's history map. The first entry for a key keeps its name / date /
+ * source; the job link of a later application at the same employer is added to its `links`
+ * (so every applied job link stays known). Placeholders are never stored.
  * @param {object} map
  * @param {Array<string | { company?: string, companyName?: string, link?: string }>} rows
- * @returns {{ map: object, added: number }} a new map — the input is not changed
+ * @returns {{ map: object, added: number, links: number }} a new map — the input is not
+ *   changed; `added` = new employers, `links` = links added to known employers
  */
 export function addAppliedCompanies(map, rows, { at = "", src = "" } = {}) {
-  const out = map && typeof map === "object" && !Array.isArray(map) ? { ...map } : {};
+  const base = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const out = { ...base };
+  const index = new Map(historyKeyIndex(base));
   let added = 0;
+  let links = 0;
   for (const row of Array.isArray(rows) ? rows : []) {
     const isText = typeof row === "string";
     const name = String((isText ? row : row?.company ?? row?.companyName) || "").trim();
     const key = companyHistoryKey(name);
-    if (!key || Object.hasOwn(out, key)) continue;
-    out[key] = { name, at, src, link: String((isText ? "" : row?.link) || "").trim() };
-    added += 1;
+    if (!key) continue;
+    const link = String((isText ? "" : row?.link) || "").trim();
+    if (!index.has(key)) {
+      out[key] = { name, at, src, link };
+      index.set(key, key);
+      added += 1;
+      continue;
+    }
+    const stored = index.get(key);
+    const entry = out[stored] && typeof out[stored] === "object" ? out[stored] : {};
+    const known = historyEntryLinks(entry);
+    if (!link || known.includes(historyLinkKey(link)) || known.length > HISTORY_MAX_LINKS) continue;
+    out[stored] = { ...entry, links: [...(Array.isArray(entry.links) ? entry.links : []), link] };
+    links += 1;
   }
-  return { map: out, added };
+  return { map: out, added, links };
+}
+
+/** One person's map out of the stored `applied_companies` value ({} when none). */
+export function appliedHistoryOfPerson(all, profileId) {
+  const bucket = String(profileId || "").trim() || "_";
+  if (!all || typeof all !== "object" || Array.isArray(all) || !Object.hasOwn(all, bucket)) return {};
+  const map = all[bucket];
+  return map && typeof map === "object" && !Array.isArray(map) ? map : {};
 }
 
 /**
  * Same-company check against the history map (same opt-in toggle as findAppliedSameCompany).
- * `linkKey` = this job's normalized link: when the recorded application IS this job (its
- * Applied mark was undone) it is not "another title" and nothing is returned.
+ * `linkKey` = this job's normalized link: when a recorded application IS this job it is not
+ * "another title" and nothing is returned — that case belongs to sameJobAppliedVerdict below.
  * @returns {{ name: string, reason: string } | null}
  */
 export function findAppliedCompanyInHistory(job = {}, map, { linkKey = "" } = {}) {
   if (!map || typeof map !== "object") return null;
   const key = companyHistoryKey(job.company ?? job.companyName);
-  if (!key || !Object.hasOwn(map, key)) return null;
-  const entry = map[key] || {};
-  if (linkKey && entry.link && entry.link === linkKey) return null;
+  const stored = key ? historyKeyIndex(map).get(key) : undefined;
+  if (stored === undefined) return null;
+  const entry = map[stored] || {};
+  const own = historyLinkKey(linkKey);
+  if (own && historyEntryLinks(entry).includes(own)) return null;
   const name = String(entry.name || job.company || job.companyName || "").trim();
   return { name, reason: `already applied ${name} (applied history, other title)` };
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Same job, earlier run (2026-12-01). A fresh Load from sheet brought 28 jobs back as pending
+ * whose link was in the applied history: their Applied mark lived only in the old queue (the
+ * link was not on the person's bid tab, so the sheet duplicate check could not know them), and
+ * the same-company check exempts the job's own link. This check is not a toggle: a row that is
+ * not Applied and carries the link of a recorded application is never built or applied again.
+ * Rows the user put back (pre-check restore, forced rebuild) are exempt.
+ * ---------------------------------------------------------------------------------------- */
+
+export const SAME_JOB_APPLIED_CODE = "same_job_applied";
+export const SAME_JOB_APPLIED_REASON = "already applied (same job, earlier run)";
+
+/**
+ * History entry that recorded `link` (normalized job link; case does not matter) as applied.
+ * @returns {{ name: string, at: string, reason: string } | null}
+ */
+export function findAppliedSameJobInHistory(map, link) {
+  const want = historyLinkKey(link);
+  if (!want || !map || typeof map !== "object" || Array.isArray(map)) return null;
+  for (const stored of Object.keys(map)) {
+    const entry = map[stored];
+    if (!entry || typeof entry !== "object" || !historyEntryLinks(entry).includes(want)) continue;
+    return {
+      name: String(entry.name || "").trim(),
+      at: String(entry.at || ""),
+      reason: SAME_JOB_APPLIED_REASON
+    };
+  }
+  return null;
+}
+
+/**
+ * Pre-check verdict (same shape as the other row checks) for one queue row against the
+ * person's history map. Never for Applied, restored (`precheckOverride`) or forced rows.
+ * @param {{ linkKey?: string }} [opts] the row's normalized job link (default: job.jdLink)
+ */
+export function sameJobAppliedVerdict(job, map, { linkKey = "" } = {}) {
+  const none = { skip: false, code: "", reason: "" };
+  if (!job || job.applied || job.forceRebuild || job.precheckOverride) return none;
+  const hit = findAppliedSameJobInHistory(map, linkKey || job.jdLink || "");
+  return hit ? { skip: true, code: SAME_JOB_APPLIED_CODE, reason: hit.reason } : none;
 }
