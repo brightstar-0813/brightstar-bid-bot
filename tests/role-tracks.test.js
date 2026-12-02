@@ -22,6 +22,7 @@ import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
 import { PROMPT as shiraDePrompt } from "../prompts/nedut-de.js";
 import { PROMPT as xuanDePrompt } from "../prompts/sabe-de.js";
+import { PROMPT as patrickDePrompt } from "../prompts/tirekit-de.js";
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -152,7 +153,11 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
   const resumes = BUILTIN_PROFILES.filter((p) => p.kind !== "coverLetter");
   assert.ok(resumes.length >= 8);
   for (const person of resumes) {
-    if (person.id !== "nedut-disu" && person.id !== "sabe-fozu") {
+    if (
+      person.id !== "nedut-disu" &&
+      person.id !== "sabe-fozu" &&
+      person.id !== "tirekit-gozofim"
+    ) {
       assert.equal(String(person.promptTemplate || "").trim(), "");
     }
     assert.match(person.masterResume, new RegExp(person.requiredExperience[0], "i"));
@@ -190,6 +195,22 @@ test("Sabe uses her shipped resume prompt instead of the shared DE prompt", () =
   assert.match(xuanDePrompt, /10–12 enterprise-level bullets/);
   assert.match(xuanDePrompt, /2–3 lines/);
   assert.match(xuanDePrompt, /clear 95/);
+});
+
+test("Tirekit uses his shipped resume prompt instead of the shared DE prompt", () => {
+  const tirekit = BUILTIN_PROFILES.find((p) => p.id === "tirekit-gozofim");
+  assert.equal(tirekit.promptTemplate, patrickDePrompt);
+  assert.equal(resolveResumePrompt(tirekit, "de"), patrickDePrompt);
+  assert.notEqual(resolveResumePrompt(tirekit, "de"), deSeniorPrompt);
+  assert.match(patrickDePrompt, /\{JD\}/);
+  assert.match(patrickDePrompt, /\{MASTER_RESUME\}/);
+  assert.match(patrickDePrompt, /\{DE_PROJECT_BANK\}/);
+  assert.match(patrickDePrompt, /Return ONLY one complete, valid JSON object/);
+  assert.match(patrickDePrompt, /Deloitte Manager/);
+  assert.match(patrickDePrompt, /JPMorganChase/);
+  assert.match(patrickDePrompt, /absolute numbers only|NEVER use percentage/i);
+  assert.match(patrickDePrompt, /6 bullets/);
+  assert.match(patrickDePrompt, /clear 95/);
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {

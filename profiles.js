@@ -25,6 +25,7 @@ import {
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/nedut-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/sabe-de.js";
+import { PROMPT as patrickDePrompt } from "./prompts/tirekit-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -706,7 +707,7 @@ export const BUILTIN_PROFILES = [
     id: "tirekit-gozofim",
     label: "Tirekit Gozofim",
     roleTrack: "de",
-    promptTemplate: "",
+    promptTemplate: patrickDePrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Gozofim_Resume",
     sheetTabName: "Tirekit-DE",
