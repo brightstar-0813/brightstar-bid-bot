@@ -4,7 +4,7 @@
  */
 
 import { chatCompletion as openAiChatCompletion, DEFAULT_OPENAI_MODEL } from "./openai.js";
-import { isPageScriptAnswer } from "./autofill-junk.js";
+import { isAiServiceNoticeAnswer, isPageScriptAnswer } from "./autofill-junk.js";
 import { extractMasterCertifications } from "./resume-text.js";
 
 /** Default completer; callers may pass Anthropic chatCompletion via `complete`. */
@@ -953,10 +953,7 @@ const LEADING_TIME_CHROME =
 const ASSISTANT_STATUS_LINE =
   /^(?:drafting|thinking|crafting|writing|preparing|searching|looking up|working)\b[^.!?\n]{0,220}[.!?]?\s*/i;
 
-/**
- * Strip common LLM wrappers from a single-answer reply.
- */
-export function cleanCustomQaAnswer(raw) {
+function stripCustomQaWrappers(raw) {
   let t = stripInvisibleChars(raw).trim();
   if (!t) return "";
   t = t.replace(/^```(?:text|markdown|md)?\s*/i, "").replace(/```$/i, "").trim();
@@ -978,8 +975,37 @@ export function cleanCustomQaAnswer(raw) {
   ) {
     t = t.slice(1, -1).trim();
   }
-  if (isPageScriptAnswer(t)) return "";
+  return t;
+}
+
+/**
+ * Strip common LLM wrappers from a single-answer reply. Page source and a provider's
+ * limit / outage notice are not answers → "".
+ */
+export function cleanCustomQaAnswer(raw) {
+  const t = stripCustomQaWrappers(raw);
+  if (!t || isPageScriptAnswer(t) || isAiServiceNoticeAnswer(t)) return "";
   return t.slice(0, 4000);
+}
+
+/**
+ * The provider limit / outage notice the chat shows where the reply to `prompt` should be
+ * ("You've reached our limit of messages per 24 hours. Please try again later."), else "".
+ */
+export function extractAiServiceNotice(raw, { prompt = "" } = {}) {
+  let t = stripInvisibleChars(raw).trim();
+  if (!t) return "";
+  const promptTrim = String(prompt || "").trim();
+  if (promptTrim.length >= 40) {
+    const at = t.lastIndexOf(promptTrim);
+    if (at >= 0) t = t.slice(at + promptTrim.length).trim();
+  }
+  for (const cut of ["Reply with ONLY the answer text.", "Show more", "Show less"]) {
+    const idx = t.lastIndexOf(cut);
+    if (idx >= 0) t = t.slice(idx + cut.length).trim();
+  }
+  t = stripCustomQaWrappers(t.replace(/ChatGPT can make mistakes[\s\S]*$/i, "")).replace(/\s+/g, " ").trim();
+  return isAiServiceNoticeAnswer(t) ? t : "";
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   compactApplicantContext,
   buildCustomQaPayload,
   enforceMasterCertifications,
+  extractAiServiceNotice,
   extractFreshCustomQaAnswer,
   isCertificationQuestion,
   normalizeSkillList,
@@ -246,6 +247,31 @@ test("buildCustomQaFollowUpPrompt includes job JD excerpt", () => {
   assert.match(prompt, /JOB DESCRIPTION/i);
   assert.match(prompt, /Build Apex and LWC/);
   assert.doesNotMatch(prompt, /CONTEXT \(JSON\)/);
+});
+
+test("a provider limit notice in the chat is not a Custom Q&A answer", () => {
+  const prompt = buildCustomQaFollowUpPrompt("Is there anything else you would like us to know about you?", {
+    jobTitle: "Sr. Salesforce Administrator",
+    companyName: "Acme",
+    jdText: "Salesforce administration, Flow, reports"
+  });
+  const notice = "You've reached our limit of messages per 24 hours. Please try again later.";
+  const page = `${prompt}\n\nShow more\n\n${notice}\nChatGPT can make mistakes. Check important info.`;
+  assert.equal(cleanCustomQaAnswer(notice), "");
+  assert.equal(cleanCustomQaAnswer(`ChatGPT said:\n${notice}`), "");
+  assert.equal(extractFreshCustomQaAnswer(notice, { prompt }), "");
+  assert.equal(extractFreshCustomQaAnswer(page, { prompt }), "");
+  assert.equal(extractAiServiceNotice(notice, { prompt }), notice);
+  assert.equal(extractAiServiceNotice(page, { prompt }), notice);
+  assert.equal(extractAiServiceNotice(`ChatGPT said:\n${notice}`), notice);
+
+  const answer =
+    "I have nine years of Salesforce administration across Sales and Service Cloud and I am available to start immediately.";
+  assert.equal(extractAiServiceNotice(answer, { prompt }), "");
+  assert.equal(extractAiServiceNotice(`${prompt}\n\n${answer}`, { prompt }), "");
+  assert.equal(extractAiServiceNotice("", { prompt }), "");
+  assert.equal(extractAiServiceNotice(prompt, { prompt }), "");
+  assert.equal(cleanCustomQaAnswer(answer), answer);
 });
 
 test("extractFreshCustomQaAnswer keeps the finished paragraph after the ask prompt", () => {
