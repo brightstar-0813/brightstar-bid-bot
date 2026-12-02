@@ -88,6 +88,7 @@ export function buildRows(queue, actions = () => [], limit = BRIDGE_ROW_LIMIT) {
     title: String(j.title || "").slice(0, 160),
     source: hostLabel(j.jdLink),
     status: j.applied ? "applied" : String(j.status || ""),
+    built: Boolean(j.jobDir), // resume + cover letter saved on disk (the dashboard counts "built today" per site from this)
     error: j.error ? String(j.error).slice(0, 200) : "",
     link: safeLink(j.jdLink),
     actions: actions(Number(j.csvRow))
