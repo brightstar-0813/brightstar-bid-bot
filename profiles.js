@@ -25,6 +25,7 @@ import {
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/xuan-de.js";
+import { PROMPT as patrickDePrompt } from "./prompts/patrick-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -802,7 +803,7 @@ export const BUILTIN_PROFILES = [
     id: "patrick-clerveaux",
     label: "Patrick Clerveaux",
     roleTrack: "de",
-    promptTemplate: "",
+    promptTemplate: patrickDePrompt,
     templateId: "ats-modern",
     resumeFilePrefix: "Clerveaux_Resume",
     sheetTabName: "Patrick-DE",
