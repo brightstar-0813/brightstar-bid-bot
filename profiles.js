@@ -1306,6 +1306,30 @@ export function applyUsApplicantDefaults(person = {}, { onlyEmpty = true } = {})
   return next;
 }
 
+/** Storage key: { [personId]: templateId } — the Resume style picked in Settings for that person. */
+export const TEMPLATE_BY_PERSON_KEY = "template_by_person";
+
+/** Template the user picked for this person in the Resume style picker ("" when none). */
+export async function getPersonTemplateChoice(personId) {
+  const id = String(personId || "").trim();
+  if (!id) return "";
+  const stored = await chrome.storage.local.get(TEMPLATE_BY_PERSON_KEY);
+  const map = stored?.[TEMPLATE_BY_PERSON_KEY];
+  return map && typeof map === "object" ? String(map[id] || "").trim() : "";
+}
+
+/** Remember the Resume style picked for this person (wins over the built-in person default). */
+export async function setPersonTemplateChoice(personId, templateId) {
+  const id = String(personId || "").trim();
+  const tid = String(templateId || "").trim();
+  if (!id || !tid) return;
+  const stored = await chrome.storage.local.get(TEMPLATE_BY_PERSON_KEY);
+  const prev = stored?.[TEMPLATE_BY_PERSON_KEY];
+  const map = prev && typeof prev === "object" ? { ...prev } : {};
+  map[id] = tid;
+  await chrome.storage.local.set({ [TEMPLATE_BY_PERSON_KEY]: map });
+}
+
 /**
  * Persist Applications-{Person} + resume_file_prefix + PDF template from the person record.
  * Call after save / activate so batch Start never freezes on bare "Applications".
@@ -1324,7 +1348,8 @@ export async function syncActivePersonOutputContext(person) {
     sheetTabName,
     outputDir: sheetTabName
   });
-  const templateId = String(p.templateId || DEFAULT_TEMPLATE_ID).trim() || DEFAULT_TEMPLATE_ID;
+  const picked = p.id ? await getPersonTemplateChoice(p.id).catch(() => "") : "";
+  const templateId = String(picked || p.templateId || DEFAULT_TEMPLATE_ID).trim() || DEFAULT_TEMPLATE_ID;
   await chrome.storage.local.set({
     output_dir: outputDir,
     batch_output_dir: outputDir,
