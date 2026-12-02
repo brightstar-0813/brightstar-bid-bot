@@ -435,6 +435,8 @@ const ONSITE = String.raw`(?:on-?site|on\s+site(?=\s*(?:$|[.,;:)\n]|(?:in|at)\b|
 const WP_WORD = String.raw`(?:hybrid|${ONSITE}|in[-\s]office|in[-\s]person)`;
 const WP_NUM = String.raw`(?:\d|one|two|three|four|five)(?:\s*(?:-|–|to|or)\s*(?:\d|two|three|four|five))?\+?`;
 const WP_PER_WEEK = String.raw`(?:(?:per|a|each|every)\s+week|\/\s?w(?:ee)?k|weekly)`;
+// "per week", "/wk", "weekly" and the bare "week" of a title tag ("Onsite 4x week").
+const WP_WEEK = String.raw`(?:${WP_PER_WEEK}|w(?:ee)?k\b)`;
 const WP_OFFICE = String.raw`(?:the\s+|our\s+|an?\s+)?(?:[\w.&'-]+\s+){0,3}?(?:office|${ONSITE}|in[-\s]person|campus|headquarters|hq)\b`;
 const WP_GO = String.raw`(?:work|be|report|commute|come)`;
 const WP_AT_OFFICE = String.raw`(?:${ONSITE}|in[-\s]office|in[-\s]person|(?:in|to|at|into|from)\s+(?:the|our)\s+(?:[\w.&'-]+\s+){0,3}?office\b)`;
@@ -468,6 +470,13 @@ const HYBRID_ROLE_RES = [
     String.raw`\b(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+|for\s+)?${WP_NUM}\s+days?\s+${WP_PER_WEEK}`,
     "gi"
   ),
+  // "Onsite 4x week", "on-site 3x a week", "in-office 4 times per week", "onsite 3 days/week"
+  new RegExp(
+    String.raw`\b(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+(?:at\s+least\s+|a\s+minimum\s+of\s+|for\s+)?${WP_NUM}\s*(?:x|times?|days?)\s*${WP_WEEK}`,
+    "gi"
+  ),
+  // "4x a week onsite", "3 times per week in the office"
+  new RegExp(String.raw`\b${WP_NUM}\s*(?:x|times?)\s*${WP_WEEK}\s+(?:(?:in|at|from)\s+)?${WP_OFFICE}`, "gi"),
   // "a minimum of three coordinated days in the office per week"
   new RegExp(
     String.raw`\b${WP_NUM}\s+(?:[\w-]+\s+)?days?\s+(?:in|at)\s+(?:the|our)\s+(?:[\w.&'-]+\s+){0,3}?office\s+${WP_PER_WEEK}`,
@@ -505,6 +514,12 @@ const REMOTE_CLEAR_RE =
   /(?<!\b(?:weeks?|days?|months?)\s+(?:(?:per|a|each)\s+year\s+)?of\s+)\b(?:fully|100\s?%|completely|entirely|permanently)[\s-]+remote\b|\bremote[\s-]first\b|\bremote\s*[-–—,]?\s*\(?\s*(?:USA?\b|U\.S\.|United\s+States|anywhere|nationwide)|\b(?:role|position|job|opportunity)\s+is\s+(?:an?\s+)?(?:fully\s+|100\s?%\s+)?remote\b|\bthis\s+is\s+an?\s+(?:fully\s+|100\s?%\s+)?remote\s+(?:role|position|job|opportunity)\b|\bwork\s+from\s+anywhere\b|\b(?:location|workplace)(?:\s*type)?\s*[:\-–—]\s*remote\b/i;
 const HYBRID_TITLE_TAG_RE =
   /(?:^|[([\-–—|,:/]\s*)(hybrid|on-?site|in[-\s]office)\s*(?:$|[)\]\-–—|,:/])/i;
+// A title that states the office rhythm: "… - NYC (Onsite 4x week)", "(4 days onsite)",
+// "3 days/week in office", "In-office 3 days".
+const HYBRID_TITLE_RHYTHM_RE = new RegExp(
+  String.raw`\b${WP_NUM}\s*(?:days?|x)\s*(?:${WP_WEEK}\s*)?(?:on[-\s]?site|in[-\s](?:the\s+)?office|in[-\s]person)\b|\b(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+${WP_NUM}\s*(?:days?|x)\b`,
+  "i"
+);
 const HYBRID_WEAK_RES = [
   // "Location: New York, NY (Hybrid)"
   /\b(?:locations?|job\s+location|work\s+location|office\s+location)\s*[:\-–—]\s*[^\n]{0,80}?\b(?:hybrid|on-?site)\b/gi,
@@ -563,7 +578,11 @@ export function detectHybridOrOnsite({ title = "", jdText = "" } = {}) {
   const always = firstHybridEvidence(text, HYBRID_ALWAYS_RES, { remoteBeforeOk: true });
   if (always) return always;
   // A posting that calls itself remote stays.
-  if (REMOTE_ANY_RE.test(t) || REMOTE_CLEAR_RE.test(jd)) return "";
+  if (REMOTE_ANY_RE.test(t)) return "";
+  // A title that states the office rhythm ("… (Onsite 4x week)") and never says remote is an
+  // on-site job, whatever boilerplate the body carries.
+  if (HYBRID_TITLE_RHYTHM_RE.test(t)) return `title ${quoteEvidence(t, 70)}`;
+  if (REMOTE_CLEAR_RE.test(jd)) return "";
   const role = firstHybridEvidence(text, HYBRID_ROLE_RES);
   if (role) return role;
   if (HYBRID_TITLE_TAG_RE.test(t)) return `title ${quoteEvidence(t, 70)}`;
