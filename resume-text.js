@@ -26,15 +26,19 @@ const SECTION_ALIASES = [
     re: /^(experience|work\s+experience|professional\s+experience|employment(\s+history)?|work\s+history|career\s+history)$/i
   },
   { key: "education", re: /^(education|academic|academics)$/i },
-  // Exact "Certification(s)"/"Licenses"/"Credentials", or prefixed plural headings
+  // Exact "Certification(s)"/"Licenses"/"Licences"/"Credentials", or prefixed plural headings
   // (Salesforce Certifications, Professional Certifications, Licenses & Certifications).
   // Prefixed form requires plural "Certifications" so "CompTIA Security+ Certification"
   // stays a credential line, not a section title.
   {
     key: "certifications",
-    re: /^(?:certifications?|licenses?(?:\s*(?:&|and)\s*certifications)?|credentials?|(?:[\w.&'/+\-]+\s+){1,3}certifications)$/i
+    re: /^(?:certifications?|licen[cs]es?(?:\s*(?:&|and)\s*certifications)?|credentials?|(?:[\w.&'/+\-]+\s+){1,3}certifications)$/i
   },
-  { key: "projects", re: /^(projects?|selected\s+projects)$/i }
+  // "Projects", "Technical Projects", "Selected Projects", "Project Experience", …
+  {
+    key: "projects",
+    re: /^(?:(?:technical|personal|key|selected|notable|relevant|academic|major|side|featured|recent|independent)\s+)?projects?(?:\s+experience)?$|^project\s+(?:experience|highlights|work|portfolio)$/i
+  }
 ];
 
 const DATE_RANGE_RE =
@@ -139,7 +143,32 @@ function headerLabel(line) {
  * (`keepExtraSections`); otherwise they keep leaking into the previous section as before.
  */
 const EXTRA_SECTION_RE =
-  /^(?:awards?(?:\s*(?:&|and)\s*honou?rs?)?|honou?rs?(?:\s*(?:&|and)\s*awards?)?|languages?|volunteer(?:ing)?(?:\s+(?:work|experience))?|publications?|interests?|hobbies|(?:professional\s+)?training|courses|affiliations?|memberships?|patents?|references?|leadership|activities|extracurricular(?:\s+activities)?|speaking(?:\s+engagements)?|presentations?|additional(?:\s+information)?|other|personal(?:\s+information)?)$/i;
+  /^(?:awards?(?:\s*(?:&|and)\s*honou?rs?)?|honou?rs?(?:\s*(?:&|and)\s*awards?)?|languages?|volunteer(?:ing)?(?:\s+(?:work|experience))?|publications?|interests?|hobbies|(?:professional\s+)?training|courses|affiliations?|memberships?|patents?|references?|leadership|activities|extracurricular(?:\s+activities)?|speaking(?:\s+engagements)?|presentations?|additional(?:\s+information)?|other|personal(?:\s+information)?|clearances?(?:\s*(?:&|and)\s*investigations?)?|security\s+clearance|(?:open[\s-]?source|opensource)(?:\s+contributions?)?|contributions?|conferences?|workshops?|research(?:\s+(?:experience|projects|interests))?|portfolio|hackathons?|community(?:\s+service)?|boards?(?:\s+(?:and|&)\s+committees?)?|professional\s+development)$/i;
+
+/**
+ * Hint words for ALL-CAPS / Markdown labels that are not in EXTRA_SECTION_RE exactly
+ * (e.g. "OPEN SOURCE WORK", "INDUSTRY LICENCES"). Kept tight so company names stay content.
+ */
+const EXTRA_SECTION_HINT_RE =
+  /\b(?:projects?|licen[cs]es?|awards?|honou?rs?|languages?|volunteer(?:ing)?|publications?|interests?|hobbies|training|courses|affiliations?|memberships?|patents?|references?|leadership|activities|clearances?|conferences?|workshops?|research|opensource|open[\s-]?source|contributions?|speaking|presentations?|portfolio|hackathons?|community|committees?|credentials?)\b/i;
+
+/**
+ * Unknown titled block when extras are opted in: Markdown ## headings, or short ALL-CAPS
+ * labels that contain a section-like hint word. Never used for core aliases.
+ */
+function looksLikeUnknownExtraHeader(line, label) {
+  const t = label || headerLabel(line);
+  if (!t || t.length > 48) return false;
+  if (/[.?!]$/.test(t)) return false;
+  if (t.split(/\s+/).length > 5) return false;
+  if (DOC_TITLE_LINE_RE.test(t)) return false;
+  const raw = String(line || "").trim();
+  // ## / # only — ### is often a role/company line inside Experience.
+  if (/^#{1,2}\s+\S/.test(raw) && EXTRA_SECTION_HINT_RE.test(t)) return true;
+  const letters = t.replace(/[^A-Za-z\s]/g, "");
+  const isAllCaps = letters.length >= 4 && letters === letters.toUpperCase() && !/[a-z]/.test(t);
+  return isAllCaps && EXTRA_SECTION_HINT_RE.test(t);
+}
 
 function looksLikeSectionHeader(line, { extras = false } = {}) {
   const t = headerLabel(line);
@@ -150,14 +179,22 @@ function looksLikeSectionHeader(line, { extras = false } = {}) {
   const raw = String(line || "").trim();
   if (/^#{1,2}\s+\S/.test(raw) && SECTION_ALIASES.some((s) => s.re.test(t))) return true;
   if (SECTION_ALIASES.some((s) => s.re.test(t))) return true;
-  return extras && EXTRA_SECTION_RE.test(t);
+  if (!extras) return false;
+  if (EXTRA_SECTION_RE.test(t)) return true;
+  return looksLikeUnknownExtraHeader(line, t);
 }
 
 function sectionKeyFor(line, { extras = false } = {}) {
   const t = headerLabel(line);
   const hit = SECTION_ALIASES.find((s) => s.re.test(t));
-  if (hit) return hit.key;
-  return extras && EXTRA_SECTION_RE.test(t) ? `extra:${t}` : "";
+  if (hit) {
+    // Projects have no first-class template field — keep the source title as an extra block.
+    if (extras && hit.key === "projects") return `extra:${t}`;
+    return hit.key;
+  }
+  if (!extras) return "";
+  if (EXTRA_SECTION_RE.test(t) || looksLikeUnknownExtraHeader(line, t)) return `extra:${t}`;
+  return "";
 }
 
 function stripBullet(line) {
@@ -1303,21 +1340,29 @@ function parseExperience(lines) {
 }
 
 /**
- * Sections with no model field (Awards, Languages, …) → { title, lines }.
  * One output line per source line, in order: nothing is merged, reflowed, or dropped.
+ * Bullets / numbering are stripped for display; table rows become "a — b".
+ */
+function linesForExtraSection(lines) {
+  const kept = [];
+  for (const line of lines || []) {
+    if (!String(line).trim() || isMarkdownTableSep(line)) continue;
+    const text = isMarkdownTableRow(line)
+      ? splitTableCells(line).filter(Boolean).join(" — ")
+      : stripBullet(line);
+    if (text) kept.push(text);
+  }
+  return kept;
+}
+
+/**
+ * Sections with no model field (Awards, Languages, Projects, …) → { title, lines }.
  */
 function extraSectionsFrom(sections) {
   const out = [];
   for (const [key, lines] of Object.entries(sections || {})) {
     if (!key.startsWith("extra:")) continue;
-    const kept = [];
-    for (const line of lines || []) {
-      if (!String(line).trim() || isMarkdownTableSep(line)) continue;
-      const text = isMarkdownTableRow(line)
-        ? splitTableCells(line).filter(Boolean).join(" — ")
-        : stripBullet(line);
-      if (text) kept.push(text);
-    }
+    const kept = linesForExtraSection(lines);
     if (kept.length) out.push({ title: key.slice("extra:".length), lines: kept });
   }
   return out;
@@ -1382,8 +1427,12 @@ export function plainTextToResumeData(
   }
 
   let experience = parseExperience(sections.experience || []);
+  const projectLines = sections.projects?.length ? linesForExtraSection(sections.projects) : [];
+  // Only fold Projects into Experience when there is no experience block at all.
+  let projectsFoldedIntoExperience = false;
   if (!experience.length && sections.projects?.length) {
     experience = parseExperience(sections.projects);
+    projectsFoldedIntoExperience = experience.length > 0;
   }
 
   const name = resolvedName || "Resume";
@@ -1409,10 +1458,13 @@ export function plainTextToResumeData(
     certifications: parseCerts(sections.certifications || [])
   };
 
-  if (keepExtraSections) {
-    const extra = extraSectionsFrom(sections);
-    if (extra.length) data.additionalSections = extra;
+  const extra = keepExtraSections ? extraSectionsFrom(sections) : [];
+  // Projects is not a template field. When it was kept as `sections.projects` (extras off)
+  // and not folded into Experience, surface it as its own titled block instead of dropping it.
+  if (!keepExtraSections && !projectsFoldedIntoExperience && projectLines.length) {
+    extra.push({ title: "Projects", lines: projectLines });
   }
+  if (extra.length) data.additionalSections = extra;
 
   // Last resort: entire text as profile + one role so templates still render.
   if (!nonEmptyBody(data)) {
