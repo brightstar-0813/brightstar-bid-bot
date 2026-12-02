@@ -1230,7 +1230,7 @@ export async function resolveAssistTab(tabId = null) {
 }
 
 /** Show the Jobright-style in-page autofill sidebar on a tab. */
-export async function showAutofillPanelOnTab(tabId, { expand = true } = {}) {
+export async function showAutofillPanelOnTab(tabId, { expand = false } = {}) {
   if (!tabId) return false;
   await ensureAutofillScript(tabId).catch(() => {});
   for (let attempt = 0; attempt < 8; attempt += 1) {
@@ -3379,7 +3379,7 @@ export async function startMultiStepApplyOnTab(
   }
 
   await rememberApplyTab(tab.id);
-  await showAutofillPanelOnTab(tab.id, { expand: true }).catch(() => false);
+  await showAutofillPanelOnTab(tab.id, { expand: false }).catch(() => false);
   reportAutofillProgress(tab.id, onProgress, {
     phase: "start",
     progressPct: 0,
@@ -3797,7 +3797,7 @@ export async function startMultiStepApplyOnTab(
     if (!handoff) return null;
     await setApplyStatus(`Apply: ${boardLabel} → ${handoff.label}…`);
     await sleep(APPLY_SETTLE_MS);
-    await showAutofillPanelOnTab(currentTabId, { expand: true }).catch(() => false);
+    await showAutofillPanelOnTab(currentTabId, { expand: false }).catch(() => false);
     return startMultiStepApplyOnTab(currentTabId, {
       maxSteps,
       applyHint,
@@ -4921,9 +4921,9 @@ export async function openJobAndApply(
     }
   }
   await sleep(APPLY_SETTLE_MS);
-  // Always surface the in-page panel when opening apply from the queue button
-  // (Greenhouse SPAs often load before the form probe is ready).
-  await showAutofillPanelOnTab(tab.id, { expand: true }).catch(() => false);
+  // Mount the green Autofill tab when opening apply from the queue (collapsed by default).
+  // Greenhouse SPAs often load before the form probe is ready.
+  await showAutofillPanelOnTab(tab.id, { expand: false }).catch(() => false);
 
   let unavailable = await probeTabJobUnavailable(tab.id);
   if (unavailable) return unavailable;
@@ -4935,13 +4935,13 @@ export async function openJobAndApply(
       await chrome.tabs.update(tab.id, { url: href });
       await waitForTabComplete(tab.id, 35000).catch(() => {});
       await sleep(APPLY_SETTLE_MS);
-      await showAutofillPanelOnTab(tab.id, { expand: true }).catch(() => false);
+      await showAutofillPanelOnTab(tab.id, { expand: false }).catch(() => false);
       unavailable = await probeTabJobUnavailable(tab.id);
       if (unavailable) return unavailable;
     }
   }
   if (openOnly) {
-    await showAutofillPanelOnTab(tab.id, { expand: true }).catch(() => false);
+    await showAutofillPanelOnTab(tab.id, { expand: false }).catch(() => false);
     return {
       status: "opened",
       tabId: tab.id,
@@ -5451,7 +5451,7 @@ export async function runCustomOpenAiQaOnTab(tabId = null) {
   }
 
   await ensureAutofillScript(tab.id);
-  await showAutofillPanelOnTab(tab.id, { expand: true }).catch(() => false);
+  await showAutofillPanelOnTab(tab.id, { expand: false }).catch(() => false);
   await setApplyStatus("Custom Q&A: scanning special questions…");
 
   const site = hostnameFromUrl(tab.url || "");

@@ -698,13 +698,12 @@
     if (!(await isAutofillEnabled())) return;
     if (!shouldInitPanel()) return;
 
-    // Show the tab immediately on ATS/apply pages — never wait ~30s for a probe.
-    const applyCtx = looksLikeApplyContext();
-    if (applyCtx || isAtsHost()) {
-      showPanelTab({ expand: applyCtx || /greenhouse\.io$/i.test(location.hostname.toLowerCase()) });
+    // Show the green tab only — never auto-expand (user opens via the tab click).
+    if (looksLikeApplyContext() || isAtsHost()) {
+      showPanelTab({ expand: false });
     }
 
-    if (await probeAndMaybeShow({ expand: applyCtx })) return;
+    if (await probeAndMaybeShow({ expand: false })) return;
 
     if (probeAttempts < MAX_PROBE_ATTEMPTS) {
       probeAttempts += 1;
@@ -852,20 +851,11 @@
   }
 
   function handleProgress(msg) {
-    const expandPanel =
-      state.expanded ||
-      state.running ||
-      msg.phase === "start" ||
-      msg.phase === "step" ||
-      msg.phase === "field" ||
-      msg.phase === "filled" ||
-      msg.phase === "advance" ||
-      msg.phase === "scan";
+    // Never auto-expand during apply — keep the green tab and update state in place.
     if (msg.phase === "start") {
       cancelAutoCollapse();
-      setSettledCollapsed(false);
     }
-    showPanelTab({ expand: expandPanel });
+    showPanelTab({ expand: false });
     if (msg.phase === "field") {
       if (msg.id) {
         fieldStatusMap.set(msg.id, msg.status || "done");
@@ -931,7 +921,7 @@
       return false;
     }
     if (message?.type === "autofill_panel_show") {
-      const expand = message.expand !== false;
+      const expand = message.expand === true;
       showPanelTab({ expand });
       runScan()
         .then(() => sendResponse({ ok: true }))
