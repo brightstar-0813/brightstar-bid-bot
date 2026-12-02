@@ -8,8 +8,9 @@ import vm from "node:vm";
 import { isMotivationQuestion, motivationBankRowAllowed } from "../autofill-junk.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const src = readFileSync(join(root, "content/autofill.js"), "utf8");
-const runnerSrc = readFileSync(join(root, "autofill-runner.js"), "utf8");
+// LF on read: a Windows checkout (core.autocrlf) has CRLF and the wiring checks below match on LF.
+const src = readFileSync(join(root, "content/autofill.js"), "utf8").replace(/\r\n/g, "\n");
+const runnerSrc = readFileSync(join(root, "autofill-runner.js"), "utf8").replace(/\r\n/g, "\n");
 const m = /\/\/ @pure-begin history-question-guard[^\n]*\n([\s\S]*?)\/\/ @pure-end history-question-guard/.exec(src);
 assert.ok(m, "history-question-guard block not found in content/autofill.js");
 const sandbox = {};
@@ -125,7 +126,7 @@ test("runner: bank and profile-extras answers pass the motivation gate, the AI s
   assert.ok(runnerSrc.includes("(!motivation || isMotivationQuestion(extra.key)) &&"));
   // Not excluded from the AI custom-answer step.
   const gate = /export function shouldExcludeFromAi\(label, options = \[\]\) \{([\s\S]*?)\n\}/.exec(
-    readFileSync(join(root, "autofill-junk.js"), "utf8")
+    readFileSync(join(root, "autofill-junk.js"), "utf8").replace(/\r\n/g, "\n")
   );
   assert.ok(gate, "shouldExcludeFromAi not found");
   assert.ok(!/isMotivationQuestion/.test(gate[1]));

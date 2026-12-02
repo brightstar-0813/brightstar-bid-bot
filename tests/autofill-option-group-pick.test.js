@@ -8,7 +8,8 @@ import vm from "node:vm";
 import { personToApplicantInfo } from "../profiles.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const src = readFileSync(join(root, "content/autofill.js"), "utf8");
+// LF on read: a Windows checkout (core.autocrlf) has CRLF and the wiring checks below match on LF.
+const src = readFileSync(join(root, "content/autofill.js"), "utf8").replace(/\r\n/g, "\n");
 const m = /\/\/ @pure-begin option-group-pick[^\n]*\n([\s\S]*?)\/\/ @pure-end option-group-pick/.exec(src);
 assert.ok(m, "option-group-pick block not found in content/autofill.js");
 const sandbox = {};
