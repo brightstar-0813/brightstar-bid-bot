@@ -3,7 +3,7 @@ import { plainTextToResumeData, isStyledExportResume } from "../resume-text.js";
 const sample = `KUGOL GIVEDIR DE LILOBIN
 SENIOR SALESFORCE SPECIALIST
 
-Paulista, Pernambuco, Brazil | +55 55 5011 7876 | jztrertvnghnr1757v@gmail.com | www.linkedin.com/in/hktcjwzfsgfc
+Paulista, Pernambuco, Brazil | +55 55 5011 7876 | jztrertvnghnr1757v@gmail.com | www.linkedin.com/in/rwcjg-ccta-azw
 
 PROFESSIONAL SUMMARY
 
