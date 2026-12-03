@@ -7269,6 +7269,31 @@
     // House numbers match whole; street words may be abbreviated ("Main" in "Mainview" is fine).
     return tokens.every((t) => text.includes(` ${t} `) || (!/^\d+$/.test(t) && text.includes(` ${t}`)));
   }
+
+  /**
+   * Index of the best suggestion row for this street: rows that match the street, ranked by the
+   * person's ZIP (first 5 digits) and city appearing in the row; ties keep list order.
+   * -1 when no row matches the street.
+   */
+  function pickAddressSuggestionIndex(optionTexts, street, city = "", zip = "") {
+    const norm = (s) => ` ${String(s || "").toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim()} `;
+    const zip5 = String(zip || "").replace(/\D/g, "").slice(0, 5);
+    const cityN = norm(city).trim();
+    let best = -1;
+    let bestScore = -1;
+    (optionTexts || []).forEach((raw, i) => {
+      if (!addressSuggestionMatches(raw, street)) return;
+      const text = norm(raw);
+      let score = 0;
+      if (zip5.length === 5 && new RegExp(` ${zip5}( |\\d)`).test(text)) score += 2;
+      if (cityN && text.includes(` ${cityN} `)) score += 1;
+      if (score > bestScore) {
+        best = i;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
   // @pure-end address-suggestion
 
   /** Type one character with real key events (address autocompletes ignore a value write). */
@@ -7306,6 +7331,8 @@
     return true;
   }
 
+  const ADDRESS_PICK_FILLED_KEYS = new Set(["city", "state", "zipCode", "county"]);
+
   function isAddressAutocompleteInput(el) {
     if (!el) return false;
     if (/(^|\.)paylocity\.com$/i.test(location.hostname)) return true;
@@ -7320,9 +7347,12 @@
    */
   async function pickAddressSuggestion(el, street, applicantInfo = {}) {
     if (!isAddressAutocompleteInput(el) || !String(street || "").trim()) return false;
-    const city = String(applicantInfo.city || "").trim();
+    const city = String(resolveApplicantValue(applicantInfo, "city") || applicantInfo.city || "").trim();
+    const zip = String(resolveApplicantValue(applicantInfo, "zipCode") || applicantInfo.zipCode || applicantInfo.zip || "").trim();
     const attempts = [String(street).trim()];
     if (city) attempts.push(`${String(street).trim()} ${city}`);
+    const listSelector =
+      "[role='option'], .pac-item, [role='listbox'] li, [class*='suggestion' i] li, [class*='autocomplete' i] li";
     for (const text of attempts) {
       try {
         el.focus?.();
@@ -7331,14 +7361,20 @@
       }
       setNativeValue(el, "");
       for (const ch of text) typeCharWithKeyEvents(el, ch);
-      await sleep(900);
-      const options = queryAllDeep(
-        "[role='option'], .pac-item, [role='listbox'] li, [role='listitem'], [class*='suggestion' i] li, [class*='autocomplete' i] li"
-      ).filter((node) => isElVisible(node) && !el.contains(node));
-      const hit = options.find((node) => addressSuggestionMatches(node.textContent || "", street));
-      if (hit) {
-        safeClick(hit);
-        await sleep(500);
+      // Paylocity's address lookup answers after ~1-2 s; poll up to ~5 s.
+      for (let waited = 0; waited < 5000; waited += 400) {
+        await sleep(400);
+        const options = queryAllDeep(listSelector).filter((node) => isElVisible(node) && !el.contains(node));
+        if (!options.length) continue;
+        const idx = pickAddressSuggestionIndex(
+          options.map((node) => node.textContent || ""),
+          street,
+          city,
+          zip
+        );
+        if (idx < 0) break;
+        safeClick(options[idx]);
+        await sleep(1200);
         return true;
       }
     }
@@ -7370,6 +7406,10 @@
     for (const row of historyFilled) filled.push(row);
 
     const controls = collectFillableControls();
+    // A picked address suggestion already set City / County / State / ZIP (ZIP+4, the State
+    // dropdown's own value); refilling them would undo the pick's values.
+    let addressPicked = false;
+    let addressLine1El = null;
 
     for (const el of controls) {
       if (isHistoryFilled(el)) continue;
@@ -7378,12 +7418,16 @@
       if (!key) continue;
       // The person's own address / phone / salary never go into an employer or school block.
       if (HISTORY_BLOCK_SKIP_KEYS.has(key) && isInsideFilledHistoryBlock(el)) continue;
+      if (addressPicked && ADDRESS_PICK_FILLED_KEYS.has(key)) continue;
       if (standardChoiceDefaultBlocked(el, key, applicantInfo)) continue;
       const value = resolveApplicantValue(applicantInfo, key);
       if (!value) continue;
       if (await fillControl(el, value, key)) {
         filled.push({ key, label });
-        if (key === "addressLine1") await pickAddressSuggestion(el, value, applicantInfo);
+        if (key === "addressLine1") {
+          addressLine1El = el;
+          addressPicked = await pickAddressSuggestion(el, value, applicantInfo);
+        }
         if (key === "earliestStartDate") retypeWithKeyEventsOnPaylocity(el, value);
       }
     }
@@ -7417,6 +7461,29 @@
         : await uploadApplicationFiles(uploadFiles);
     if (uploadResult.uploadedCount > 0) {
       for (const row of await reassertContactFieldsAfterUpload(applicantInfo)) filled.push(row);
+      // Paylocity's resume parse resets an address that was not picked from the list; pick again.
+      const street = resolveApplicantValue(applicantInfo, "addressLine1");
+      const line1 =
+        addressLine1El?.isConnected ? addressLine1El : document.getElementById("public-site-address-address-1");
+      if (street && line1 && /(^|\.)paylocity\.com$/i.test(location.hostname)) {
+        // The parse lands a few seconds after the upload call returns: wait up to ~10 s for it
+        // to blank Address Line 1 / ZIP (a resume without the street does that), then pick again.
+        const zipEl = document.getElementById("public-site-address-zip");
+        let cleared = false;
+        for (let waited = 0; waited <= 10000; waited += 500) {
+          const cur = line1.isConnected ? line1 : document.getElementById("public-site-address-address-1");
+          if (!cur) break;
+          if (!String(cur.value || "").trim() || (zipEl?.isConnected && !String(zipEl.value || "").trim())) {
+            cleared = true;
+            break;
+          }
+          await sleep(500);
+        }
+        const target = line1.isConnected ? line1 : document.getElementById("public-site-address-address-1");
+        if (cleared && target && (await pickAddressSuggestion(target, street, applicantInfo))) {
+          filled.push({ key: "addressLine1", label: labelTextForControl(line1), repickedAfterUpload: true });
+        }
+      }
     }
     const unmatchedQuestions = collectUnmatchedQuestions(applicantInfo);
     const unmatchedChoiceQuestions = await collectUnmatchedChoiceQuestions();
