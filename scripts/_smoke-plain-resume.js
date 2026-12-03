@@ -3,7 +3,7 @@ import { plainTextToResumeData, isStyledExportResume } from "../resume-text.js";
 const sample = `DAVID LEANDRO DE OLIVEIRA
 SENIOR SALESFORCE SPECIALIST
 
-Paulista, Pernambuco, Brazil | +55 61 8212 1297 | davidoliveira2308l@gmail.com | www.linkedin.com/in/davidleandro
+Paulista, Pernambuco, Brazil | +55 61 8212 1297 | davidoliveira2308l@gmail.com | www.linkedin.com/in/david-star-dev
 
 PROFESSIONAL SUMMARY
 

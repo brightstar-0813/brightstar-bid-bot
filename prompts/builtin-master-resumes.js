@@ -345,7 +345,7 @@ None.`;
 export const DAVID_OLIVEIRA_SF_MASTER = `David Leandro de Oliveira
 Senior Salesforce Engineer | Salesforce Architect
 Paulista, Pernambuco, Brazil | +55 61 8212 1297 | davidoliveira2308l@gmail.com
-https://www.linkedin.com/in/davidstardev0823/
+https://www.linkedin.com/in/david-star-dev/
 
 SUMMARY
 12+ years of overall technology experience, including 12+ years delivering Salesforce and CRM solutions across digital product studios, payments, Salesforce consulting, financial data, and public-safety communications.
@@ -386,7 +386,7 @@ None.`;
 export const DAVID_OLIVEIRA_DE_MASTER = `David de Oliveira
 Senior Data Engineer
 Paulista, Pernambuco, Brazil | +55 61 8212 1297 | davidoliveira2308l@gmail.com
-https://www.linkedin.com/in/davidleandro/
+https://www.linkedin.com/in/david-oliveira-de/
 
 SUMMARY
 9+ years of overall technology experience, including 8+ years delivering data engineering, ETL/ELT, and analytics platforms for consulting, software-product, digital, and cybersecurity teams.
