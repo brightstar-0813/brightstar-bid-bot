@@ -150,3 +150,66 @@ export function isPriorEmploymentQuestion(label, company = "") {
 
 /** Standard answer for "worked here / for this company before?" (user rule, all profiles). */
 export const PRIOR_EMPLOYMENT_ANSWER = "No";
+
+const US_STATE_NAMES = {
+  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado",
+  CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia",
+  HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas",
+  KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts",
+  MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana",
+  NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico",
+  NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma",
+  OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+  TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington",
+  WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+};
+
+/**
+ * Short contact screeners (Indeed SmartApply questions/1, Pennant #43, Siemens #20): "Phone",
+ * "Mobile phone number", "State", "City", "Postal code", "What is your zip code?". These are
+ * identity data, so they are skipped for the bank / AI — but the profile has the exact value.
+ * Only short labels match ("Which state are you willing to relocate to?" never does).
+ * @returns {"" | "phone" | "state" | "city" | "zipCode"}
+ */
+export function contactScreenerKey(label) {
+  let t = String(label || "")
+    .toLowerCase()
+    .replace(/\(\s*(required|optional)\s*\)/g, " ")
+    .replace(/[*:?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  t = t.replace(/^(what is|what's|please (enter|provide)|enter|provide) (your )?/, "").replace(/^your /, "").trim();
+  if (/^((mobile|cell|primary|home) )?(phone|telephone)( number)?$|^(mobile|cell)( number)?$/.test(t)) return "phone";
+  if (/^(state|state ?\/ ?province|state or province|province|state of residence)$/.test(t)) return "state";
+  if (/^(city|town|city ?\/ ?town|city of residence)$/.test(t)) return "city";
+  if (/^(postal code|postcode|post code|zip|zip code|zipcode|zip ?\/ ?postal( code)?|postal ?\/ ?zip( code)?)$/.test(t)) {
+    return "zipCode";
+  }
+  return "";
+}
+
+function normOpt(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+/**
+ * Exact profile value for a contact screener; for choice questions the matching option text
+ * (state "VA" ↔ "Virginia"). "" when the profile has no value or no option fits.
+ * @param {string} key from contactScreenerKey
+ * @param {Record<string, string>} info applicantInfo (phone, state, city, zipCode)
+ * @param {string[]} [options] choice options; empty → free text
+ */
+export function contactScreenerAnswer(key, info = {}, options = []) {
+  const raw = String((info && info[key]) || (key === "zipCode" ? info?.zip : "") || "").trim();
+  if (!raw) return "";
+  const opts = (Array.isArray(options) ? options : []).map((o) => String(o?.label ?? o?.text ?? o ?? "").trim()).filter(Boolean);
+  if (!opts.length) return raw;
+  const wanted = new Set([normOpt(raw)]);
+  if (key === "state") {
+    const up = raw.toUpperCase().replace(/\./g, "");
+    if (US_STATE_NAMES[up]) wanted.add(normOpt(US_STATE_NAMES[up]));
+    const code = Object.keys(US_STATE_NAMES).find((c) => normOpt(US_STATE_NAMES[c]) === normOpt(raw));
+    if (code) wanted.add(normOpt(code));
+  }
+  return opts.find((o) => wanted.has(normOpt(o))) || "";
+}

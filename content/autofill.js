@@ -352,6 +352,25 @@
     return true;
   }
 
+  /**
+   * <label for=id> of a control, looked up in the control's own (shadow) root first: ClearCompany
+   * renders its form inside two nested shadow roots, where document.querySelector finds no label.
+   */
+  function labelByForId(el) {
+    if (!el?.id) return null;
+    const sel = `label[for="${CSS.escape(el.id)}"]`;
+    try {
+      const root = el.getRootNode?.();
+      if (root && root !== document && typeof root.querySelector === "function") {
+        const own = root.querySelector(sel);
+        if (own) return own;
+      }
+    } catch {
+      /* ignore */
+    }
+    return document.querySelector(sel);
+  }
+
   function queryAllDeep(selector, root = document) {
     const out = [];
     const seen = new Set();
@@ -899,6 +918,7 @@
     "phoneDeviceType",
     "phoneCountryCode",
     "workedForCompanyBefore",
+    "atWillAcknowledge",
     "relatedToEmployee",
     "governmentEmployee",
     "governmentEthicsRecusal",
@@ -940,6 +960,9 @@
     termsConsent: { yes: ["Yes"], no: ["No"] },
     postEmploymentRestrictions: { yes: ["Yes"], no: ["No"] },
     workedForCompanyBefore: { yes: ["Yes"], no: ["No"] },
+    atWillAcknowledge: {
+      yes: ["Yes", "I acknowledge", "I understand", "I agree", "Acknowledge", "Agree", "Yes, I acknowledge", "Yes, I understand"]
+    },
     salaryType: {
       yearly: ["Yearly", "Annual", "Annually", "Annual Salary", "Salary", "Per Year", "Year"],
       hourly: ["Hourly", "Per Hour", "Hour"]
@@ -1749,7 +1772,59 @@
     return false;
   }
 
+  // @pure-begin phone-widget-search (tests/autofill-phone-widget-search.test.js runs this block alone)
+  /**
+   * intl-tel-input's country search box ("#iti-0__search-input", Greenhouse 2026-12-02 Strata
+   * #181): never a form field. The phone number was typed into it, and its open country list
+   * (role=option) then answered every later react-select (Country, Location, EEO left empty).
+   */
+  function isPhoneWidgetSearchAttrs({ id = "", className = "", ariaControls = "" } = {}) {
+    if (/^iti-\d+__search-input$/i.test(String(id || ""))) return true;
+    if (/(^|\s)iti__search-input(\s|$)/.test(String(className || ""))) return true;
+    return /^iti-\d+__country-listbox$/i.test(String(ariaControls || "").trim());
+  }
+
+  /** intl-tel-input country-list option ids / classes. */
+  function isPhoneWidgetOptionAttrs({ id = "", className = "" } = {}) {
+    if (/^iti-\d+__item-/i.test(String(id || ""))) return true;
+    return /(^|\s)iti__country(\s|$)/.test(String(className || ""));
+  }
+  // @pure-end phone-widget-search
+
+  const PHONE_WIDGET_DROPDOWN_SEL = ".iti__dropdown-content, .iti__country-list, .iti__search-input";
+
+  function isPhoneWidgetSearchInput(el) {
+    if (!el) return false;
+    if (
+      isPhoneWidgetSearchAttrs({
+        id: el.id,
+        className: typeof el.className === "string" ? el.className : "",
+        ariaControls: el.getAttribute?.("aria-controls") || ""
+      })
+    ) {
+      return true;
+    }
+    try {
+      return Boolean(el.closest?.(PHONE_WIDGET_DROPDOWN_SEL));
+    } catch {
+      return false;
+    }
+  }
+
+  function isPhoneWidgetOption(node) {
+    if (!node) return false;
+    if (isPhoneWidgetOptionAttrs({ id: node.id, className: typeof node.className === "string" ? node.className : "" })) {
+      return true;
+    }
+    try {
+      return Boolean(node.closest?.(".iti__country-list, .iti__dropdown-content, [id^='iti-'][id$='__country-listbox']"));
+    } catch {
+      return false;
+    }
+  }
+
   function isTrackingNoiseControl(el, label = "") {
+    if (isPhoneWidgetSearchInput(el)) return true;
     // Only treat a non-empty label as noise — empty string must NOT blacklist real inputs.
     if (label && isTrackingNoiseLabel(label)) return true;
     const nameId = `${el?.name || ""} ${el?.id || ""} ${el?.getAttribute?.("autocomplete") || ""}`
@@ -1786,7 +1861,7 @@
     const parts = [];
     if (el.id) {
       try {
-        const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const byFor = labelByForId(el);
         if (byFor) parts.push(byFor.textContent || "");
       } catch {
         /* ignore invalid id */
@@ -1888,7 +1963,7 @@
     ) {
       let hasForLabel = false;
       try {
-        hasForLabel = Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+        hasForLabel = Boolean(el.id && labelByForId(el));
       } catch {
         /* ignore */
       }
@@ -1914,7 +1989,7 @@
 
     if (el.id) {
       try {
-        const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const byFor = labelByForId(el);
         if (byFor) candidates.push(cleanLabelText(byFor.textContent));
       } catch {
         /* ignore */
@@ -2054,6 +2129,8 @@
     if (priorEmploymentQuestion(primary)) {
       return workdayPolicyAllowsKey("workedForCompanyBefore") ? "workedForCompanyBefore" : null;
     }
+    // At-will employment acknowledgement → the affirmative option (standard answer).
+    if (atWillAcknowledgementQuestion(primary)) return "atWillAcknowledge";
 
     let best = null;
     let bestScore = 0;
@@ -2212,6 +2289,38 @@
   }
   // @pure-end prior-employment
 
+  // @pure-begin at-will-ack (tests/autofill-at-will-ack.test.js runs this block alone)
+  /**
+   * "I acknowledge that employment is at-will" style selects (Greenhouse Strata #181 left it
+   * empty). Standard answer: the affirmative option ("Yes", "I acknowledge", "I understand").
+   */
+  function atWillAcknowledgementQuestion(label) {
+    const t = String(label || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!/\b(at will|employment at will)\b/.test(t)) return false;
+    return /\b(acknowledge|acknowledges|understand|understands|agree|agrees|aware|accept|accepts|confirm|confirms|read|employment|employee|position|basis)\b/.test(t);
+  }
+
+  /** Index of the affirmative acknowledgement option; -1 when none fits. */
+  function pickAffirmativeAckIndex(optionTexts = []) {
+    const norm = (s) =>
+      String(s || "")
+        .toLowerCase()
+        .replace(/[\u2019']/g, "")
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+    const neg = /\b(not|dont|do not|no|decline|disagree|refuse|cannot|cant)\b/;
+    const yes = /^(yes|i acknowledge|acknowledge|acknowledged|i understand|understand|understood|i agree|agree|i accept|accept|i have read|i confirm|confirm|confirmed)\b/;
+    return optionTexts.findIndex((text) => {
+      const t = norm(text);
+      return Boolean(t) && !neg.test(t) && yes.test(t);
+    });
+  }
+  // @pure-end at-will-ack
+
   /** Workday: never auto-fill consequential/sensitive keys — leave for Q&A / user. */
   function workdayPolicyAllowsKey(key) {
     if (!key || !isWorkdayPage()) return true;
@@ -2354,7 +2463,7 @@
     if (el.getAttribute?.("aria-label") || el.getAttribute?.("aria-labelledby")) return true;
     if (el.closest?.("label")) return true;
     try {
-      return Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+      return Boolean(el.id && labelByForId(el));
     } catch {
       return false;
     }
@@ -2478,7 +2587,7 @@
     const candidates = [];
     if (el.id) {
       try {
-        const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const byFor = labelByForId(el);
         if (byFor) candidates.push(cleanLabelText(byFor.textContent));
       } catch {
         /* ignore */
@@ -3106,6 +3215,7 @@
    */
   function pickOptionIndex(optionTexts, candidates, key = null) {
     if (key === "timeZone") return pickTimeZoneOption(optionTexts, candidates[0]);
+    if (key === "atWillAcknowledge") return pickAffirmativeAckIndex(optionTexts);
     if (key === "raceEthnicity") {
       const matched = [];
       optionTexts.forEach((text, i) => {
@@ -3295,6 +3405,8 @@
     for (const node of nodes) {
       if (seen.has(node)) continue;
       seen.add(node);
+      // intl-tel-input's country list is never another control's menu.
+      if (isPhoneWidgetOption(node)) continue;
       // Skip disabled / placeholder options.
       if (node.getAttribute("aria-disabled") === "true") continue;
       if (node.classList?.contains("select__option--is-disabled")) continue;
@@ -3381,9 +3493,36 @@
     input.dispatchEvent(new InputEvent("input", { bubbles: true, data: "", inputType: "deleteContentBackward" }));
   }
 
-  async function waitForOptions(attempts = 8, delayMs = 80) {
+  /** The listbox a combobox names in aria-controls / aria-owns (same document or shadow root). */
+  function ownListboxOf(el) {
+    const ids = [el?.getAttribute?.("aria-controls"), el?.getAttribute?.("aria-owns")]
+      .join(" ")
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!ids.length) return null;
+    let rootNode = document;
+    try {
+      rootNode = el.getRootNode?.() || document;
+    } catch {
+      rootNode = document;
+    }
+    for (const id of ids) {
+      const lb = (typeof rootNode.getElementById === "function" ? rootNode.getElementById(id) : null) || document.getElementById(id);
+      if (lb) return lb;
+    }
+    return null;
+  }
+
+  /** Options of this control's own open menu ([] when it names none or it is closed). */
+  function ownVisibleOptions(el) {
+    const lb = ownListboxOf(el);
+    return lb ? collectVisibleOptions(lb) : [];
+  }
+
+  async function waitForOptions(attempts = 8, delayMs = 80, ownerEl = null) {
     for (let i = 0; i < attempts; i += 1) {
-      const options = collectVisibleOptions(document);
+      const own = ownerEl ? ownVisibleOptions(ownerEl) : [];
+      const options = own.length ? own : collectVisibleOptions(document);
       if (options.length) return options;
       await sleep(delayMs);
     }
@@ -3424,15 +3563,18 @@
     const reactSelect = isReactSelectInput(el);
     const onWorkday = typeof isWorkdayPage === "function" ? isWorkdayPage() : false;
 
-    // Prefer already-open menu options.
-    let options = collectVisibleOptions(document);
+    // Prefer already-open menu options. A react-select only takes its own menu's options: another
+    // control's open list (e.g. a phone country list) must not answer it (Greenhouse #181).
+    let options = reactSelect ? ownVisibleOptions(el) : collectVisibleOptions(document);
     let match = pickOptionNode(options, candidates, key);
     if (match) return clickOptionNode(match);
 
     const input = onWorkday ? openWorkdaySelect(el) : openReactSelect(el);
+    const ownerEl = reactSelect ? input || el : null;
     options = await waitForOptions(
       onWorkday ? 16 : reactSelect ? 10 : 6,
-      onWorkday ? 120 : reactSelect ? 100 : 80
+      onWorkday ? 120 : reactSelect ? 100 : 80,
+      ownerEl
     );
     if (
       nearestEssayEditor(el) ||
@@ -3465,8 +3607,14 @@
     if (input && input.tagName === "INPUT") {
       if (reactSelect) setReactSelectFilter(input, filterText);
       else setReactFriendlyValue(input, filterText);
-      options = await waitForOptions(onWorkday ? 16 : reactSelect ? 10 : 6, onWorkday ? 120 : 100);
+      options = await waitForOptions(onWorkday ? 16 : reactSelect ? 10 : 6, onWorkday ? 120 : 100, ownerEl);
       match = pickOptionNode(options, candidates, key);
+      // Async react-selects (Greenhouse Location geocoder) show the old list / "Loading…" first.
+      for (let i = 0; !match && reactSelect && i < 12; i += 1) {
+        await sleep(150);
+        options = await waitForOptions(1, 0, ownerEl);
+        match = pickOptionNode(options, candidates, key);
+      }
       if (match) {
         const ok = clickOptionNode(match);
         if (reactSelect) clearReactSelectFilter(input);
@@ -3946,7 +4094,7 @@
     if (!el) return "";
     if (el.id) {
       try {
-        const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const byFor = labelByForId(el);
         if (byFor) {
           const clone = byFor.cloneNode(true);
           clone.querySelectorAll("input").forEach((n) => n.remove());
@@ -4030,7 +4178,7 @@
     if (wrap) return wrap;
     if (el.id) {
       try {
-        const byFor = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+        const byFor = labelByForId(el);
         if (byFor) return byFor;
       } catch {
         /* ignore */
@@ -5249,6 +5397,7 @@
   }
 
   const SKIP_AI_KNOWN_KEYS = new Set([
+    "atWillAcknowledge",
     "firstName",
     "lastName",
     "fullName",
@@ -6080,6 +6229,7 @@
     }
     // Standard answers (all profiles): applied / worked here before = No; salary is asked per year.
     if (key === "workedForCompanyBefore") return "no";
+    if (key === "atWillAcknowledge") return "yes";
     if (key === "salaryType") return "yearly";
     // Do NOT invent compliance / EEO / how-heard answers when the profile is blank.
     // Those specific questions are answered by the Q&A bank or OpenAI leftovers instead.
@@ -6429,7 +6579,7 @@
    * Standard yes/no defaults (applied / worked here before = No, salary type = Yearly) are
    * choice answers: never typed into a free-text box ("Which companies have you worked for?").
    */
-  const STANDARD_CHOICE_DEFAULT_KEYS = new Set(["workedForCompanyBefore", "salaryType"]);
+  const STANDARD_CHOICE_DEFAULT_KEYS = new Set(["workedForCompanyBefore", "atWillAcknowledge", "salaryType"]);
   function standardChoiceDefaultBlocked(el, key, applicantInfo = {}) {
     if (!STANDARD_CHOICE_DEFAULT_KEYS.has(key)) return false;
     if (String(applicantInfo?.[key] ?? "").trim()) return false;
@@ -6865,7 +7015,7 @@
     if (!isGreenhousePage() || !isUsDialProfile(applicantInfo)) return [];
     const out = [];
     const inputs = queryAllDeep("input").filter((el) => {
-      if (!isReactSelectInput(el) || el.disabled) return false;
+      if (!isReactSelectInput(el) || el.disabled || isPhoneWidgetSearchInput(el)) return false;
       const ids = [el.id, el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].join(" ");
       const inPhoneWidget = Boolean(
         el.closest?.(".phone-input, .iti, .intl-tel-input, [class*='phone-input'], [class*='PhoneInput']")
@@ -9351,6 +9501,51 @@
   }
   // @pure-end non-form-action
 
+  // @pure-begin share-send (tests/autofill-share-send.test.js runs this block alone)
+  /**
+   * A bare "Send" is the Submit of share / email-this-job / job-alert widgets far more often than
+   * of an application (Phenom: false "Reached Submit (send)" with no form open, 2026-12-02).
+   */
+  function isBareSendLabel(text) {
+    const t = String(text || "").replace(/\s+/g, " ").trim().toLowerCase();
+    return /^send( (email|e-mail|job|link|it|now|message|to (a )?friend|to me|to my email|me jobs))?$/.test(t);
+  }
+
+  /** Class / id / aria text of a share, email-a-job, job-alert or talent-community widget. */
+  function shareWidgetHint(attrText) {
+    return /(share|e-?mail[-_ ]?(this|a|the)?[-_ ]?job|job[-_ ]?alert|jobalert|subscribe|newsletter|talent[-_ ]?(community|network)|join[-_ ]?(our)?[-_ ]?(community|network)|social|send[-_ ]?to[-_ ]?(a[-_ ]?)?friend)/i.test(
+      String(attrText || "")
+    );
+  }
+  // @pure-end share-send
+
+  /** Bare "Send" of a share / alert widget, or one with no application form around it. */
+  function isShareOrAlertSendControl(btn, text) {
+    if (!isBareSendLabel(text)) return false;
+    try {
+      let node = btn;
+      for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
+        const attrs = [
+          typeof node.className === "string" ? node.className : "",
+          node.id || "",
+          node.getAttribute?.("aria-label") || "",
+          node.getAttribute?.("data-ph-at-id") || "",
+          node.getAttribute?.("data-testid") || ""
+        ].join(" ");
+        if (shareWidgetHint(attrs)) return true;
+      }
+      const scope = btn.form || document;
+      const fields = [
+        ...scope.querySelectorAll(
+          "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), textarea, select"
+        )
+      ].filter((f) => isElVisible(f));
+      return fields.length < 3;
+    } catch {
+      return false;
+    }
+  }
+
   /** Control inside a notification panel, dropdown menu or alert feed (never a form step). */
   function isNotificationOrMenuControl(el) {
     try {
@@ -9652,6 +9847,7 @@
         if (!autoCls && isBookmarkSaveLabel(text)) continue;
         if (!autoCls && (isSiteSearchLabel(text) || isSiteSearchControl(btn))) continue;
         if (!autoCls && (isNonFormActionLabel(text) || isNotificationOrMenuControl(btn))) continue;
+        if (!autoCls && isShareOrAlertSendControl(btn, text)) continue;
         const cls = autoCls || classifyActionButton(text);
         if (cls === "next" && !next) next = { type: "next", el: btn, text: text || "Next" };
         else if (cls === "review" && !review) review = { type: "review", el: btn, text };
@@ -9735,6 +9931,12 @@
     return { type: action.type, text: action.text || elActionText(action.el) };
   }
 
+  /** Workday "Start Your Application" modal's Apply Manually choice. */
+  function isWorkdayApplyManuallyControl(el) {
+    const autoId = String(el?.getAttribute?.("data-automation-id") || "");
+    return /^applyManual(ly)?$/i.test(autoId) || /^apply manually$/i.test(elActionText(el).trim());
+  }
+
   async function clickWorkdayApplyEntry() {
     // Prefer Autofill with Resume inside the Start Your Application modal.
     const modalBtns = queryAllDeep(
@@ -9748,6 +9950,15 @@
       safeClick(autofillResume);
       await sleep(1400);
       return { ok: true, clicked: true, text: elActionText(autofillResume) || "Autofill with Resume" };
+    }
+
+    // Modal without Autofill with Resume (Intermountain imh.wd108, 2026-12-02): Apply Manually.
+    const manual = modalBtns.find(isWorkdayApplyManuallyControl);
+    if (manual) {
+      scrollElIntoView(manual);
+      safeClick(manual);
+      await sleep(1400);
+      return { ok: true, clicked: true, text: elActionText(manual) || "Apply Manually" };
     }
 
     // Create Account / Sign In CTAs on auth gate.
@@ -9786,6 +9997,13 @@
         safeClick(resumeOpt);
         await sleep(1400);
         return { ok: true, clicked: true, text: elActionText(resumeOpt) || "Autofill with Resume" };
+      }
+      const manualOpt = after.find(isWorkdayApplyManuallyControl);
+      if (manualOpt) {
+        scrollElIntoView(manualOpt);
+        safeClick(manualOpt);
+        await sleep(1400);
+        return { ok: true, clicked: true, text: elActionText(manualOpt) || "Apply Manually" };
       }
       return { ok: true, clicked: true, text: elActionText(applyBtn) || "Apply" };
     }
