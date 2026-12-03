@@ -271,7 +271,7 @@ test("wiring: selects, custom menus and choice groups use the whole-list pick", 
   assert.ok(src.includes('if (key === "timeZone") return pickTimeZoneOption(optionTexts, candidates[0]);'));
   // No "first matching node" pick is left in the custom dropdown.
   assert.ok(!src.includes("options.find((n) => optionMatchesAny(n.textContent, candidates, key))"));
-  assert.equal(src.split("pickOptionNode(options, candidates, key)").length - 1, 3);
+  assert.equal(src.split("pickOptionNode(options, candidates, key)").length - 1, 4);
   assert.ok(src.includes("if (!focusedOpt || GROUP_PICK_KEYS.has(key) ||"));
   assert.ok(src.includes("const picked = group[pickOptionIndex(texts, candidates, key)];"));
   assert.ok(src.includes("if (!picked) return false;"));

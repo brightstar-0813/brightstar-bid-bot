@@ -41,6 +41,8 @@ import {
   isScreeningConsentQuestion,
   PRIOR_EMPLOYMENT_ANSWER,
   SCREENING_CONSENT_ANSWER,
+  contactScreenerAnswer,
+  contactScreenerKey,
   standardPayAnswer
 } from "./standard-answers.js";
 import {
@@ -1849,6 +1851,18 @@ async function resolveQuestionAnswers(
       const opts = choice ? q.options || [] : [];
       if (choice && (!opts.length || choiceAnswerMatchesOptions(PRIOR_EMPLOYMENT_ANSWER, opts))) {
         resolved.push({ id: q.id, answer: PRIOR_EMPLOYMENT_ANSWER, source: "standard", options: opts });
+        extraHits += 1;
+      }
+      continue;
+    }
+    // Short contact screeners ("Phone", "State", "City", "Postal code" on Indeed SmartApply
+    // questions/1, Pennant #43 / Siemens #20): the exact profile value, never bank or AI.
+    const contactKey = contactScreenerKey(q.label);
+    if (contactKey) {
+      const opts = choice ? q.options || [] : [];
+      const answer = contactScreenerAnswer(contactKey, applicantInfo, opts);
+      if (answer) {
+        resolved.push({ id: q.id, answer, source: "profile", ...(choice ? { options: opts } : {}) });
         extraHits += 1;
       }
       continue;

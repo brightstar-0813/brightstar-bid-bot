@@ -7,6 +7,22 @@
   if (window.__brightstarAutofillPanelBuild === PANEL_BUILD) return;
   window.__brightstarAutofillPanelBuild = PANEL_BUILD;
 
+  const STALE_TAB_TEXT = "BrightStar was reloaded — reload this tab (F5), then click Autofill again.";
+
+  /** The extension was reloaded / updated: this page's script can no longer reach the bot. */
+  function extensionContextGone(err) {
+    try {
+      if (!chrome.runtime?.id) return true;
+    } catch {
+      return true;
+    }
+    return /extension context invalidated/i.test(String(err?.message || err || ""));
+  }
+
+  function panelErrorText(err) {
+    return extensionContextGone(err) ? STALE_TAB_TEXT : String(err?.message || err);
+  }
+
   const ATS_HOST_RE =
     /(?:greenhouse|lever|indeed|myworkdayjobs|icims|taleo|successfactors|bamboohr|ashbyhq|smartrecruiters|jobvite|ultipro|dice|jobgether|braintrust|usebraintrust)\./i;
   const APPLY_PATH_RE = /\/(apply|application|job_app|careers\/apply)/i;
@@ -778,7 +794,7 @@
       runScan().catch(() => {});
     } catch (err) {
       fieldStatusMap.set(id, "error");
-      state.statusText = String(err?.message || err);
+      state.statusText = panelErrorText(err);
       updateUi();
     }
   }
@@ -797,7 +813,7 @@
       if (res?.siteLabel) state.siteLabel = res.siteLabel;
       updateUi();
     } catch (err) {
-      state.statusText = String(err?.message || err);
+      state.statusText = panelErrorText(err);
       updateUi();
     }
   }
@@ -833,7 +849,7 @@
         if (res.siteLabel) state.siteLabel = res.siteLabel;
       }
     } catch (err) {
-      state.statusText = String(err?.message || err);
+      state.statusText = panelErrorText(err);
       state.resultStatus = "needs_review";
     } finally {
       state.running = false;

@@ -49,7 +49,7 @@ const tn = {
     getComputedStyle: () => ({ opacity: "1", position: "static" })
   }
 };
-vm.runInNewContext(`${pure[1]}\n${noiseLabel}\n${noiseControl}\nthis.noise = isTrackingNoiseControl;`, tn);
+vm.runInNewContext(`${pure[1]}\nfunction isPhoneWidgetSearchInput() { return false; }\n${noiseLabel}\n${noiseControl}\nthis.noise = isTrackingNoiseControl;`, tn);
 
 function fakeInput(attrs) {
   return {
