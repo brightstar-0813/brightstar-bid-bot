@@ -29,6 +29,9 @@ import {
   addAppliedCompanies,
   findAppliedCompanyInHistory,
   appliedHistoryOfPerson,
+  importManualCompanies,
+  removeManualCompany,
+  appliedHistorySummary,
   sameJobAppliedVerdict,
   isPlaceholderCompany
 } from "./job-dedupe.js";
@@ -2748,6 +2751,30 @@ function rememberAppliedCompanies(rows = [], src = "") {
   };
   appliedCompaniesWriteChain = appliedCompaniesWriteChain.then(run, run).catch(() => 0);
   return appliedCompaniesWriteChain;
+}
+
+/**
+ * Change one bucket of the history through the same write chain (popup manual import /
+ * remove, 2026-12-02). `fn(map)` returns `{ map, ...result }`; the map is saved only when it
+ * is a different object. Resolves to fn's result plus `summary` of the saved map.
+ */
+function updateAppliedCompanyBucket(bucket, fn) {
+  const key = String(bucket || "").trim() || "_";
+  const run = async () => {
+    const data = await chrome.storage.local.get([APPLIED_COMPANIES_KEY]);
+    const prev = data[APPLIED_COMPANIES_KEY];
+    const all = prev && typeof prev === "object" && !Array.isArray(prev) ? { ...prev } : {};
+    const before = appliedHistoryOfPerson(all, key);
+    const res = fn(before) || { map: before };
+    if (res.map && res.map !== before) {
+      all[key] = res.map;
+      await chrome.storage.local.set({ [APPLIED_COMPANIES_KEY]: all });
+    }
+    return { ...res, summary: appliedHistorySummary(res.map || before) };
+  };
+  const result = appliedCompaniesWriteChain.then(run, run);
+  appliedCompaniesWriteChain = result.then(() => 0, () => 0);
+  return result;
 }
 
 /** History bucket of a queue row: its profileId, else the active person when the row is theirs. */
@@ -14447,6 +14474,50 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const result = await precheckPendingQueue({ dryRun });
         if (!dryRun) await setStatus(formatPrecheckSummary(result));
         safeSendResponse(sendResponse, { ...result, summary: formatPrecheckSummary(result) });
+      } catch (err) {
+        safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) });
+      }
+    })();
+    return true;
+  }
+
+  // Applied-company history of the active person (popup, 2026-12-02): view, add names by hand
+  // (employers confirmed only by a mail receipt), remove a manual entry. Same bucket as the
+  // sheet rows of that person (person id, else "_").
+  if (
+    type === "applied_companies_list" ||
+    type === "applied_companies_import" ||
+    type === "applied_companies_remove"
+  ) {
+    (async () => {
+      try {
+        const person = await getActivePerson().catch(() => null);
+        const bucket = person?.id || "_";
+        const who = String(person?.name || person?.id || "").trim();
+        if (type === "applied_companies_list") {
+          const map = await getAppliedCompanyHistory(person);
+          safeSendResponse(sendResponse, { ok: true, person: who, summary: appliedHistorySummary(map) });
+          return;
+        }
+        if (type === "applied_companies_import") {
+          const at = new Date().toISOString();
+          const res = await updateAppliedCompanyBucket(bucket, (map) =>
+            importManualCompanies(map, message.text, { at })
+          );
+          safeSendResponse(sendResponse, {
+            ok: true,
+            person: who,
+            added: res.added,
+            already: res.already,
+            invalid: res.invalid,
+            summary: res.summary
+          });
+          return;
+        }
+        const res = await updateAppliedCompanyBucket(bucket, (map) =>
+          removeManualCompany(map, message.key)
+        );
+        safeSendResponse(sendResponse, { ok: true, person: who, removed: res.removed, summary: res.summary });
       } catch (err) {
         safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) });
       }
