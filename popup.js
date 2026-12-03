@@ -324,6 +324,10 @@ async function loadJobsFromSheet() {
   if (jobsSheetSourceTabEl && res.sheetName) {
     jobsSheetSourceTabEl.value = String(res.sheetName).trim();
   }
+  // A fresh sheet load starts unfiltered (a leftover search hid new rows).
+  queueSearchQuery = "";
+  if (queueSearchEl) queueSearchEl.value = "";
+  queueListScrollTop = 0;
   await reloadQueueFromStorage();
   if (csvFileNameEl) csvFileNameEl.textContent = res.fileName || "Sheet";
   const skipped = res.dedupe?.skipped || 0;
@@ -1655,7 +1659,17 @@ function queueJobSearchHaystack(job) {
     .join(" ");
 }
 
+/** "2026-12-03T06:42:00Z" → the local "YYYY-MM-DD" ("" when unreadable). */
+function localDateLabel(iso) {
+  const d = new Date(String(iso || ""));
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function getQueueSearchQuery() {
+  // The box is the source of truth: a value restored on reopen or set without an input event
+  // must filter the list it shows (stale filter after sheet load / reopen, 2026-12-01).
+  if (queueSearchEl) queueSearchQuery = String(queueSearchEl.value || "");
   return String(queueSearchQuery || "").trim().toLowerCase();
 }
 
@@ -4869,7 +4883,9 @@ function renderAppliedCompanies(res) {
   for (const item of summary.manual || []) {
     const li = document.createElement("li");
     const label = document.createElement("span");
-    label.textContent = item.at ? `${item.name} (manual, ${item.at.slice(0, 10)})` : `${item.name} (manual)`;
+    // Local calendar date (the ISO string is UTC: an evening add showed the next day).
+    const day = localDateLabel(item.at);
+    label.textContent = day ? `${item.name} (manual, ${day})` : `${item.name} (manual)`;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "ghost";
