@@ -187,9 +187,9 @@ test("applied history: spaces inside the name do not matter, a trailing .org is 
   const { map } = addAppliedCompanies({}, ["Infoorigin Inc", "Kiva.org"]);
   assert.ok(findAppliedCompanyInHistory({ company: "INFO ORIGIN INC" }, map));
   assert.ok(findAppliedCompanyInHistory({ company: "Kiva" }, map));
-  // Still no prefix / partial matching.
+  // Whole leading words of a 5+ letter name match (2026-12-03); partial words never do.
   const katmai = addAppliedCompanies({}, ["Katmai"]).map;
-  assert.equal(findAppliedCompanyInHistory({ company: "Katmai Government Services" }, katmai), null);
+  assert.ok(findAppliedCompanyInHistory({ company: "Katmai Government Services" }, katmai));
   assert.equal(findAppliedCompanyInHistory({ company: "Info Origin Labs" }, map), null);
 });
 
@@ -222,13 +222,8 @@ test("applied history: a different company with a similar name never matches", (
     "Sky Systems",
     "Blue Net",
     "Blue Cross",
-    "Veeam Software",
-    "Peraton Labs",
-    "DaVita Kidney Care",
-    "Codeforce",
     "Codeforce 365",
     "Growth Partners",
-    "Saltbox",
     "TechniPro",
     "Techni Pros Staffing",
     "Acme",
@@ -239,6 +234,17 @@ test("applied history: a different company with a similar name never matches", (
       null,
       `${company} must not match`
     );
+  }
+  // Since 2026-12-03 one name's whole leading words (5+ letters, not generic, no staffing
+  // tail) are the same employer: Veeam Software = Veeam, Peraton Labs = Peraton, ...
+  for (const [company, name] of [
+    ["Veeam Software", "Veeam"],
+    ["Peraton Labs", "Peraton"],
+    ["DaVita Kidney Care", "DaVita"],
+    ["Codeforce", "Codeforce 360"],
+    ["Saltbox", "Saltbox Mgmt"]
+  ]) {
+    assert.equal(findAppliedCompanyInHistory({ company, title: "Salesforce Developer" }, map)?.name, name, company);
   }
 });
 

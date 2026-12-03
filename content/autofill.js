@@ -3149,7 +3149,27 @@
   }
   // @pure-end us-country-option
 
+  // @pure-begin required-marker (tests/fix-pass-2026-12-03b.test.js runs this block alone)
+  /**
+   * Option texts carry the form's required marker: Paylocity's SMS consent options read "Yes*"
+   * (2026-12-03), others "Yes (required)" / "Yes [required]" / "Yes (*)". The marker is not part
+   * of the answer; a text that is only a marker stays as it is.
+   */
+  const REQUIRED_MARKER_TAIL_RE = /\s*(?:\*+|\(\s*\*\s*\)|\(\s*required\s*\)|\[\s*required\s*\])\s*$/i;
+  function stripRequiredMarker(text) {
+    let t = String(text ?? "").trim();
+    for (let i = 0; i < 3; i += 1) {
+      const cut = t.replace(REQUIRED_MARKER_TAIL_RE, "").trim();
+      if (!cut || cut === t) break;
+      t = cut;
+    }
+    return t;
+  }
+  // @pure-end required-marker
+
   function optionMatches(optionText, desired) {
+    optionText = stripRequiredMarker(optionText);
+    desired = stripRequiredMarker(desired);
     optionText = stripEeoQualifier(optionText);
     const dialStripped = stripDialCode(optionText);
     if (dialStripped && dialStripped !== String(optionText || "").trim()) optionText = dialStripped;
@@ -3225,7 +3245,7 @@
     }
     // An option equal to the answer beats an earlier fuzzy hit ("United States" vs "United
     // States Minor Outlying Islands", "Virginia" vs "West Virginia").
-    const exact = exactOptionIndex(optionTexts, candidates);
+    const exact = exactOptionIndex(optionTexts.map(stripRequiredMarker), candidates.map(stripRequiredMarker));
     if (exact >= 0 && optionMatchesAny(optionTexts[exact], candidates, key)) return exact;
     return optionTexts.findIndex((text) => optionMatchesAny(text, candidates, key));
   }
@@ -3717,10 +3737,11 @@
         optionMatchesAny(el.value, candidates, key) ||
         optionMatchesAny(optionSide, candidates, key) ||
         optionMatchesAny(optionLabel, candidates, key);
+      const bareLabel = stripRequiredMarker(optionLabel);
       const yesNoOnGroup =
         isYesNoValue(value) &&
-        ((wantYes && /^(yes|y)$/i.test(optionLabel)) ||
-          (!wantYes && /^(no|n)$/i.test(optionLabel)) ||
+        ((wantYes && /^(yes|y)$/i.test(bareLabel)) ||
+          (!wantYes && /^(no|n)$/i.test(bareLabel)) ||
           (wantYes && (optionSide.startsWith("yes") || optionSide === "y")) ||
           (!wantYes &&
             (optionSide === "no" ||
@@ -3746,7 +3767,7 @@
     const raw = stripEmoji(
       cleanLabelText(el?.textContent || el?.innerText || el?.getAttribute?.("aria-label") || el?.value || "")
     );
-    return raw;
+    return stripRequiredMarker(raw);
   }
 
   function isNavOrSubmitChip(el) {
@@ -4246,10 +4267,10 @@
       idx = labels.findIndex((label) => parseDollarAmount(label) === wantNum);
     }
     if (idx < 0 && YES_VALUES.has(normalize(want))) {
-      idx = labels.findIndex((label) => /^(yes|y)$/i.test(label));
+      idx = labels.findIndex((label) => /^(yes|y)$/i.test(stripRequiredMarker(label)));
     }
     if (idx < 0 && NO_VALUES.has(normalize(want))) {
-      idx = labels.findIndex((label) => /^(no|n)$/i.test(label));
+      idx = labels.findIndex((label) => /^(no|n)$/i.test(stripRequiredMarker(label)));
     }
     if (idx < 0) return false;
     return clickChip(group.buttons[idx]);
@@ -8799,6 +8820,24 @@
     }
     return "";
   }
+
+  /**
+   * Signed out, Himalayas' "Apply now" is a link to its own sign-up / login page
+   * (himalayas.app/signup/talent?redirect=…), not the application: the bot paused with
+   * "Reached Submit (Apply now)" (2026-12-03). Such a control is never a Submit / entry step.
+   */
+  const HIMALAYAS_SIGNIN_REASON =
+    "Himalayas Apply now needs a Himalayas sign-in — open the employer's site from the company page";
+  function isHimalayasSignInHref(href) {
+    let u;
+    try {
+      u = new URL(String(href || ""));
+    } catch {
+      return false;
+    }
+    if (!/^https?:$/i.test(u.protocol) || !/(^|\.)himalayas\.app$/i.test(u.hostname)) return false;
+    return /^\/(?:sign-?up|sign-?in|log-?in|register|auth|join)(?:\/|$)/i.test(u.pathname);
+  }
   // @pure-end form-opener
 
   // @pure-begin indeed-apply-entry (tests/autofill-indeed-smartapply.test.js runs this block on a stubbed page)
@@ -9848,6 +9887,7 @@
         if (!autoCls && (isSiteSearchLabel(text) || isSiteSearchControl(btn))) continue;
         if (!autoCls && (isNonFormActionLabel(text) || isNotificationOrMenuControl(btn))) continue;
         if (!autoCls && isShareOrAlertSendControl(btn, text)) continue;
+        if (isBoardSignInControl(btn)) continue;
         const cls = autoCls || classifyActionButton(text);
         if (cls === "next" && !next) next = { type: "next", el: btn, text: text || "Next" };
         else if (cls === "review" && !review) review = { type: "review", el: btn, text };
@@ -10529,6 +10569,35 @@
     return { ok: false, kind };
   }
 
+  /** Href of a control or of its link ancestor ("" when none). */
+  function controlHref(el) {
+    const a = el?.closest?.("a[href]") || (el?.tagName === "A" ? el : null);
+    return a ? a.href || a.getAttribute("href") || "" : "";
+  }
+
+  /** A control that only leads to Himalayas' sign-up / login page (signed-out Apply now). */
+  function isBoardSignInControl(el) {
+    return /(^|\.)himalayas\.app$/i.test(location.hostname) && isHimalayasSignInHref(controlHref(el));
+  }
+
+  /**
+   * Himalayas listing whose Apply now is the signed-out sign-up link (no /apply/<id> link on the
+   * page): that control, else null.
+   */
+  function himalayasSignInApplyControl() {
+    if (knownFormOpener(location.href)?.kind !== "himalayas-apply") return null;
+    const applyHrefs = queryAllDeep('a[href*="/apply/"]').map((a) => a.href || a.getAttribute("href") || "");
+    if (pickHimalayasApplyHref(applyHrefs)) return null;
+    return (
+      queryAllDeep("a[href], button, [role='button']").find(
+        (el) =>
+          isElVisible(el) &&
+          /^\s*apply(\s+now)?\b/i.test(elActionText(el) || "") &&
+          isHimalayasSignInHref(controlHref(el))
+      ) || null
+    );
+  }
+
   async function openKnownApplicationForm() {
     const opener = knownFormOpener(location.href);
     if (!opener) return { ok: false, opened: false };
@@ -10557,6 +10626,10 @@
           queryAllDeep('a[href*="/apply/"]').map((a) => a.href || a.getAttribute("href") || "")
         );
       let href = readHref();
+      // Signed out: Apply now only opens Himalayas' sign-up page — do not click it.
+      if (!href && himalayasSignInApplyControl()) {
+        return { ok: false, opened: false, blockedReason: HIMALAYAS_SIGNIN_REASON };
+      }
       if (!href) {
         const applyNow = visibleControls().find((el) =>
           /^\s*apply(\s+now)?\s*$/i.test(elActionText(el) || "")
@@ -10638,7 +10711,7 @@
       }
     }
     const controls = queryAllDeep("button, a, [role='button']").filter(
-      (el) => isElVisible(el) && isElEnabled(el) && !isOtherJobControl(el)
+      (el) => isElVisible(el) && isElEnabled(el) && !isOtherJobControl(el) && !isBoardSignInControl(el)
     );
     if (isIndeedPage()) {
       const indeedTarget = controls.find((el) => {
@@ -10714,6 +10787,13 @@
         el: indeedSmartApply.el,
         text: elActionText(indeedSmartApply.el) || "Apply with Indeed"
       };
+    }
+    // Himalayas signed out: Apply now is a sign-up link, not a Submit / entry (2026-12-03).
+    if (himalayasSignInApplyControl()) {
+      probe.isApplicationForm = false;
+      probe.fillableCount = 0;
+      probe.blockedReason = probe.blockedReason || HIMALAYAS_SIGNIN_REASON;
+      if (action && isBoardSignInControl(action.el)) action = null;
     }
     // On a job listing (not the form yet), "Apply" / "Apply now" is an entry
     // control — not the final submit. Remap so the SW can click through.

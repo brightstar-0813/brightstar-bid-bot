@@ -71,7 +71,9 @@ test("manual entries are found by the same-company check like any other entry", 
   const { map } = importManualCompanies({}, "Intermountain Health, Humana", { at: "2026-12-02T10:00:00Z" });
   assert.ok(findAppliedCompanyInHistory({ company: "Intermountain Health" }, map));
   assert.ok(findAppliedCompanyInHistory({ company: "Humana Inc." }, map));
-  assert.equal(findAppliedCompanyInHistory({ company: "Humana Military" }, map), null);
+  // Leading-words variant of a recorded employer = same employer (2026-12-03).
+  assert.ok(findAppliedCompanyInHistory({ company: "Humana Military" }, map));
+  assert.equal(findAppliedCompanyInHistory({ company: "Humana Staffing" }, map), null);
   // A later Applied row at a manual employer just adds its link; the entry stays manual.
   const later = addAppliedCompanies(map, [{ company: "Humana", link: "humana.wd5.myworkdayjobs.com/x" }], { src: "mark" });
   assert.equal(later.added, 0);

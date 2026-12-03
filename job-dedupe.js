@@ -168,20 +168,19 @@ export function isPlaceholderCompany(name) {
 
 /**
  * Opt-in "Skip other titles at companies already applied to" (`skip_same_company_any_title`):
- * first Applied row (other than excludeCsvRow) at the same normalized employer as `job`, any
- * title. Placeholder / blank employers never match.
+ * first Applied row (other than excludeCsvRow) at the same employer as `job` (companyNamesMatch),
+ * any title. Placeholder / blank employers never match.
  * @returns {{ row: object, reason: string } | null}
  */
 export function findAppliedSameCompany(job = {}, queue, { excludeCsvRow, belongs } = {}) {
   const name = job.company ?? job.companyName;
   if (isPlaceholderCompany(name)) return null;
-  const key = normalizeCompanyName(name);
   for (const j of Array.isArray(queue) ? queue : []) {
     if (!j || !j.applied) continue;
     if (excludeCsvRow != null && Number(j.csvRow) === Number(excludeCsvRow)) continue;
     if (belongs && !belongs(j)) continue;
     const other = j.company ?? j.companyName;
-    if (isPlaceholderCompany(other) || normalizeCompanyName(other) !== key) continue;
+    if (!companyNamesMatch(name, other)) continue;
     const label = String(other || name).trim();
     return { row: j, reason: `already applied ${label} (row ${j.csvRow}, other title)` };
   }
@@ -213,13 +212,10 @@ const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io|org)$/;
 const HISTORY_DOTTED_DOMAIN_RE = /[a-z0-9]\.(?:net|com|io|org)(?![a-z0-9.])/i;
 
 /**
- * Key for the applied-company history: normalizeCompanyName plus a few safe equivalences
- * (leading "The", Mgmt / Intl / Svcs, a trailing Net / Com / io / Org, spaces removed so
- * "Info Origin Inc" = "Infoorigin Inc"). Matching is by equal keys only — never by prefix or
- * partial name, so "Delta" and "Delta Dental" stay different companies. "" for blank /
- * placeholder employers.
+ * Word form of the history key: normalizeCompanyName plus a few safe equivalences (leading
+ * "The", Mgmt / Intl / Svcs, a trailing Net / Com / io / Org). "" for blank / placeholder.
  */
-export function companyHistoryKey(name) {
+function companyHistoryWords(name) {
   if (isPlaceholderCompany(name)) return "";
   let key = normalizeCompanyName(name)
     .split(" ")
@@ -230,7 +226,70 @@ export function companyHistoryKey(name) {
   const minLeft = HISTORY_DOTTED_DOMAIN_RE.test(String(name || "")) ? 4 : 5;
   if (cut !== key && cut.length >= minLeft) key = cut;
   if (key.length < 2 || key === "the" || isPlaceholderCompany(key)) return "";
-  return key.replace(/ /g, "");
+  return key;
+}
+
+/**
+ * Key for the applied-company history: companyHistoryWords with spaces removed so
+ * "Info Origin Inc" = "Infoorigin Inc". Stored keys stay equal-key only; the wider "same
+ * employer" rule (a leading-words name variant) is companyNamesMatch. "" for blank /
+ * placeholder employers.
+ */
+export function companyHistoryKey(name) {
+  return companyHistoryWords(name).replace(/ /g, "");
+}
+
+/**
+ * Words that do not identify one employer on their own: a shorter name made only of these
+ * never matches a longer one by its leading words ("American" ≠ "American Express", "Delta" ≠
+ * "Delta Dental", "Texas" ≠ "Texas Instruments").
+ */
+const GENERIC_COMPANY_WORDS = new Set(
+  (
+    "the global american america national united first digital health solutions services " +
+    "service group systems system technologies technology tech consulting consultants company " +
+    "international general advanced applied integrated strategic professional premier prime " +
+    "core capital pacific atlantic summit apex alliance liberty delta pinnacle frontier guardian " +
+    "horizon phoenix eagle legacy insight vista sterling keystone central southern northern " +
+    "western eastern north south east west new metro city state federal regional community " +
+    "partners partner associates data software cloud network networks labs media energy " +
+    "financial bank insurance medical care healthcare enterprise enterprises industries " +
+    "holdings management resources marketing security defense research science sciences " +
+    "alabama alaska arizona arkansas california colorado connecticut delaware florida georgia " +
+    "hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland massachusetts " +
+    "michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon " +
+    "pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming carolina " +
+    "dakota jersey york mexico boston chicago dallas houston atlanta denver seattle"
+  ).split(" ")
+);
+
+/**
+ * Extra words that make a different (usually staffing / recruiting) business:
+ * "Salesforce" ≠ "Salesforce Talent Partners". Skipping a real employer because of a
+ * staffing-firm prefix collision is worse than a missed repeat, so these never match by
+ * leading words.
+ */
+const STAFFING_TAIL_RE =
+  /\b(?:talent|staffing|recruit\w*|placements?|search|workforce|personnel|resources|partners|hiring|careers|jobs|agency)\b/;
+
+/**
+ * Same employer by name (2026-12-03): equal history keys, or one name's leading whole words are
+ * the entire other name ("Koniag" = "Koniag Professional Services, LLC" / "Koniag Management
+ * Solutions", "Veeam" = "Veeam Software"). The shorter name needs 5+ letters ("IES" ≠ "IES
+ * Abroad"), must not be only generic words, and the longer name's extra words must not be a
+ * staffing tail. Placeholders ("Company", "Confidential") never match.
+ */
+export function companyNamesMatch(a, b) {
+  const x = companyHistoryWords(a);
+  const y = companyHistoryWords(b);
+  if (!x || !y) return false;
+  if (x.replace(/ /g, "") === y.replace(/ /g, "")) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (!long.startsWith(`${short} `)) return false;
+  if ((short.match(/[a-z]/g) || []).length < 5) return false;
+  if (short.split(" ").every((w) => GENERIC_COMPANY_WORDS.has(w))) return false;
+  if (STAFFING_TAIL_RE.test(long.slice(short.length + 1))) return false;
+  return true;
 }
 
 /**
@@ -321,18 +380,29 @@ export function appliedHistoryOfPerson(all, profileId) {
 }
 
 /**
- * Same-company check against the history map (same opt-in toggle as findAppliedSameCompany).
+ * Same-company check against the history map (same opt-in toggle as findAppliedSameCompany):
+ * the entry with an equal history key, else (2026-12-03) a recorded employer whose name is a
+ * leading-words variant of this one (companyNamesMatch: "Koniag" vs "Koniag Management Solutions").
  * `linkKey` = this job's normalized link: when a recorded application IS this job it is not
  * "another title" and nothing is returned — that case belongs to sameJobAppliedVerdict below.
  * @returns {{ name: string, reason: string } | null}
  */
 export function findAppliedCompanyInHistory(job = {}, map, { linkKey = "" } = {}) {
   if (!map || typeof map !== "object") return null;
-  const key = companyHistoryKey(job.company ?? job.companyName);
-  const stored = key ? historyKeyIndex(map).get(key) : undefined;
+  const company = job.company ?? job.companyName;
+  const key = companyHistoryKey(company);
+  if (!key) return null;
+  const own = historyLinkKey(linkKey);
+  let stored = historyKeyIndex(map).get(key);
+  if (stored === undefined) {
+    stored = Object.keys(map).find(
+      (k) =>
+        companyNamesMatch(company, map[k]?.name || k) &&
+        !(own && historyEntryLinks(map[k]).includes(own))
+    );
+  }
   if (stored === undefined) return null;
   const entry = map[stored] || {};
-  const own = historyLinkKey(linkKey);
   if (own && historyEntryLinks(entry).includes(own)) return null;
   const name = String(entry.name || job.company || job.companyName || "").trim();
   return { name, reason: `already applied ${name} (applied history, other title)` };

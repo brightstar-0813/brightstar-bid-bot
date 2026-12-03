@@ -43,7 +43,7 @@ test("the exact US option wins (native select texts and [role=option] listbox te
 
 test("optionMatches and pickOptionIndex use the guard and the exact pick", () => {
   assert.match(src, /if \(usCountryOptionConflict\(optionText, desired\)\) return false;/);
-  assert.match(src, /const exact = exactOptionIndex\(optionTexts, candidates\);/);
+  assert.match(src, /const exact = exactOptionIndex\(optionTexts\.map\(stripRequiredMarker\), candidates\.map\(stripRequiredMarker\)\);/);
   // fillSelect (native) and pickOptionNode (listbox / [role=option]) both go through pickOptionIndex.
   assert.match(src, /function pickOptionNode\(nodes, candidates, key = null\) \{\s*const i = pickOptionIndex\(/);
   assert.match(src, /selectOptions\[\s*pickOptionIndex\(/);

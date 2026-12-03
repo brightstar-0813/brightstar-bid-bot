@@ -245,6 +245,7 @@ vm.runInNewContext(
     block("option-polarity"),
     block("phone-dial"),
     block("us-country-option"),
+    block("required-marker"),
     cutDecl("expandValueCandidates"),
     cutDecl("expandValueCandidatesRaw"),
     cutDecl("optionMatches"),
