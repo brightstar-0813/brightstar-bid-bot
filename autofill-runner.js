@@ -85,6 +85,17 @@ import {
   simplyHiredHopState,
   boardHopHandoff
 } from "./job-board-apply.js";
+import {
+  isHimalayasSignInBlock,
+  himalayasCompanyPageUrl,
+  pickEmployerWebsiteUrl,
+  pickCareersUrl,
+  pickPostingUrl,
+  routeHopAllowed,
+  routeFailureDetail,
+  isLinkedInHost,
+  isHimalayasHost
+} from "./himalayas-employer-route.js";
 import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "./indeed-resume.js";
 import { mergeJobLocationFrames, nonUsEmployerPageReason, shouldCheckEmployerLocation } from "./job-prefilter.js";
 import {
@@ -3877,6 +3888,122 @@ export async function startMultiStepApplyOnTab(
     });
   }
 
+  // Himalayas signed out (2026-12-03, Q63): Apply now is only a Himalayas sign-up link. Follow
+  // the employer's own route once per run: company page → website → careers → posting with the
+  // row's title (himalayas-employer-route.js pickers). Never LinkedIn; any miss pauses the row
+  // on the page reached with the step that failed. Not in assist mode (the user's own tab).
+  let triedHimalayasRoute = false;
+  function shouldTryHimalayasRoute(reason) {
+    return !triedHimalayasRoute && !assistMode && isHimalayasSignInBlock(reason);
+  }
+
+  async function rowTitleForRoute() {
+    try {
+      const data = await chrome.storage.local.get(["job_queue", "last_job_title"]);
+      const queue = Array.isArray(data.job_queue) ? data.job_queue : [];
+      const n =
+        applyHint?.csvRow != null && String(applyHint.csvRow).trim() !== "" ? Number(applyHint.csvRow) : NaN;
+      const row = Number.isFinite(n) ? queue.find((j) => Number(j.csvRow) === n) : null;
+      return String(row?.jobTitle || row?.title || data.last_job_title || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  async function readRouteLinks() {
+    const frames = await sendMessageToAllFrames(currentTabId, { type: "list_page_links" }).catch(() => []);
+    return frames.flatMap((f) => (Array.isArray(f?.links) ? f.links : []));
+  }
+
+  async function routeNavigate(url) {
+    await chrome.tabs.update(currentTabId, { url });
+    await waitForTabComplete(currentTabId, 30000).catch(() => {});
+    await sleep(1500);
+    return (await chrome.tabs.get(currentTabId).catch(() => null))?.url || url;
+  }
+
+  async function routeFail(step, ctx = {}) {
+    summary.status = "needs_review";
+    summary.detail = routeFailureDetail(step, ctx);
+    summary.pauseKind = "himalayas_route";
+    summary.tabId = currentTabId;
+    summary.tabUrl = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || summary.tabUrl;
+    await setApplyStatus(`Apply: ${summary.detail}`);
+    return summary;
+  }
+
+  /** summary (stopped, or the handed-off run's result) | null (posting open — keep looping). */
+  async function runHimalayasRoute() {
+    triedHimalayasRoute = true;
+    const startUrl = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || "";
+    const title = await rowTitleForRoute();
+    const companyUrl = himalayasCompanyPageUrl(startUrl);
+    if (!companyUrl) return routeFail("company");
+    await setApplyStatus("Apply: Himalayas signed out — following the employer's site…");
+    let landed = await routeNavigate(companyUrl);
+    if (!isHimalayasHost(landed)) return routeFail("load", { host: hostnameFromUrl(landed) });
+    let companyLinks = [];
+    for (let i = 0; i < 3 && !pickEmployerWebsiteUrl(landed, companyLinks); i += 1) {
+      if (i) await sleep(1500);
+      companyLinks = await readRouteLinks();
+    }
+    const website = pickEmployerWebsiteUrl(landed, companyLinks);
+    if (!website) return routeFail("website");
+
+    const visited = [landed];
+    let target = website;
+    let stage = "website";
+    let hops = 0;
+    for (;;) {
+      const allowed = routeHopAllowed(target, hops);
+      if (!allowed.ok) {
+        return routeFail(allowed.why === "url" ? "load" : allowed.why, { title, host: hostnameFromUrl(landed) });
+      }
+      await setApplyStatus(`Apply: Himalayas → ${hostnameFromUrl(target) || "employer site"} (${stage})…`);
+      const prev = landed;
+      landed = await routeNavigate(target);
+      hops += 1;
+      visited.push(target, landed);
+      if (isLinkedInHost(landed)) {
+        // Redirected onto LinkedIn: never stay there.
+        await routeNavigate(prev).catch(() => {});
+        return routeFail("linkedin");
+      }
+      if (stage === "posting") break;
+      // Careers lists render late (client apps, ATS iframes): a few reads until a posting shows.
+      let links = [];
+      let posting = null;
+      for (let i = 0; i < 4; i += 1) {
+        if (i) await sleep(2000);
+        links = await readRouteLinks();
+        posting = pickPostingUrl(landed, links, title);
+        if (posting) break;
+      }
+      const host = hostnameFromUrl(landed);
+      if (posting?.ambiguous) return routeFail("ambiguous", { title, host });
+      if (posting?.url) {
+        target = posting.url;
+        stage = "posting";
+        continue;
+      }
+      const careers = pickCareersUrl(landed, links, { visited });
+      if (careers?.url) {
+        target = careers.url;
+        stage = "careers";
+        continue;
+      }
+      return routeFail(stage === "website" ? "careers" : "posting", { title, host });
+    }
+
+    summary.tabUrl = landed;
+    await rememberApplyTab(currentTabId);
+    const handedOff = await handOffBoardHop("Himalayas", landed);
+    if (handedOff) return handedOff;
+    syncLiveSiteFromUrl(landed);
+    triedKnownFormOpener = false; // the employer page may need its own fixed opener step
+    return null;
+  }
+
   try {
   for (let step = 0; step < stepBudget; step += 1) {
     if (typeof shouldAbort === "function" && shouldAbort()) {
@@ -4022,6 +4149,12 @@ export async function startMultiStepApplyOnTab(
       return summary;
     }
 
+    if (shouldTryHimalayasRoute(probe.blockedReason)) {
+      const routed = await runHimalayasRoute();
+      if (routed) return routed;
+      step -= 1; // the route to the employer posting is not a form step
+      continue;
+    }
     if (probe.blockedReason) {
       summary.status = "needs_review";
       summary.detail = probe.blockedReason;
@@ -4287,6 +4420,12 @@ export async function startMultiStepApplyOnTab(
         } else if (opened?.blockedReason) {
           // e.g. Himalayas signed out: Apply now is only a sign-up link (2026-12-03).
           probe = { ...probe, blockedReason: String(opened.blockedReason) };
+          if (shouldTryHimalayasRoute(probe.blockedReason)) {
+            const routed = await runHimalayasRoute();
+            if (routed) return routed;
+            step -= 1; // the route to the employer posting is not a form step
+            continue;
+          }
         }
       }
 
