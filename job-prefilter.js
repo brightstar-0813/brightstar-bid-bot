@@ -115,6 +115,127 @@ export function detectRequiredResidencyStates({ title = "", jdText = "" } = {}) 
   return [...found];
 }
 
+/* ------------------------------------------------------------------------------------------
+ * State lists in the posting body (2026-12-02): remote jobs that hire only in listed states
+ * ("we can only hire in the following states: AZ, CO, FL", "open to residents of Colorado,
+ * Utah or Texas") or that exclude listed states ("we are unable to hire in the following
+ * states: …", "Restricted states: AK, AL, …", "Remote (US) excluding CA and NY"). Seen:
+ * Intermountain Health (VA excluded), Penn State (MI in the restricted-state list).
+ * A list is read only right after its trigger (state names / UPPERCASE codes, separated by
+ * commas, "and" / "or", bullets, line breaks). Ambiguous wording keeps the row: lists given as
+ * examples ("such as", "including", "e.g.", "etc."), preferences, office lists ("offices in the
+ * following states") with no hiring / residency word, and any unknown candidate state.
+ * ---------------------------------------------------------------------------------------- */
+const LIST_STATE_TOKEN = `(?:${STATE_NAME_ALT}|Washington,?\\s+D\\.?C\\.?|D\\.C\\.|(?-i:${STATE_ABBR_ALT}))`;
+const LIST_ITEM_RE = buildRe(`^(${LIST_STATE_TOKEN})(?![A-Za-z])`, "i");
+const LIST_SEP_RE = /^(?:[\s,;/&•·*▪●◦|()–—-]|\b(?:and|or|plus|the\s+state\s+of|state\s+of)\b)+/i;
+const LIST_TRIGGER_RES = [
+  // "the following states:", "these U.S. states -", "one of our approved states:"
+  /\b(?:following|these|select|approved|eligible|permitted|supported|qualifying|listed|registered|restricted|excluded|ineligible|prohibited)\s+(?:U\.?S\.?\s+)?states?\b\s*(?:\([^)\n]{0,40}\)\s*)?(?:(?:for|in|of|where|that|which|we|to)\b[^:\n.]{0,60}:|(?:only\s*)?[:\-–—]?)/gi,
+  // label "Eligible states:", "Hiring states -", "States we hire in:"
+  /\b(?:eligible|approved|hiring|permitted|supported|restricted|excluded|ineligible|non-?eligible)\s+(?:work\s+)?(?:locations?\s*\/\s*)?states?\s*[:\-–—]/gi,
+  /\bstates?\s+(?:we\s+(?:currently\s+)?(?:hire|employ)\s+in|where\s+we\s+(?:can\s+|currently\s+)?(?:hire|employ))\s*[:\-–—]?/gi,
+  // direct: "residents of CO, UT or TX", "hire in AZ, CO", "excluding CA and NY"
+  /\b(?:residents?\s+of|resid(?:e|ing)\s+in|liv(?:e|ing)\s+in|located\s+in|based\s+in|hire\s+in|hiring\s+in|employ(?:ees)?\s+in|work\s+from|excluding|except(?:\s+for)?|other\s+than|with\s+the\s+exception\s+of)\s*:?\s*(?:the\s+states?\s+of\s+)?/gi
+];
+const LIST_DIRECT_RE = /^(?:residents?|resid|liv|located|based|hire|hiring|employ|work)/i;
+const LIST_NEGATIVE_RE =
+  /\b(?:not|unable|cannot|can['’]t|no\s+longer|exclud\w*|except\w*|other\s+than|restricted|ineligible|non-?eligible|prohibited|outside\s+of)\b/i;
+const LIST_INCLUDE_CONTEXT_RE =
+  /\b(?:hire|hires|hiring|employ\w*|eligib\w+|open\s+to|available\s+to|reside|residing|residen(?:ts?|cy)|candidates?|applicants?|(?:you|individuals|employees)\s+(?:must\s+)?(?:live|be\s+located|be\s+based|reside|work))\b/i;
+const LIST_EXCLUDE_CONTEXT_RE =
+  /\b(?:hire|hiring|employ\w*|eligib\w+|resid\w+|candidates?|applicants?|remote(?:ly)?|work\s+from|located|based|live|states?|U\.?S\.?|USA|United\s+States|nationwide|anywhere|locations?)\b/i;
+const LIST_VAGUE_RE =
+  /\b(?:such\s+as|including|includes|e\.g\.|for\s+example|for\s+instance|etc\.?|and\s+more|among\s+others|and\s+others|prefer\w*|ideally|a\s+plus|expanding|soon|may\s+(?:also\s+)?(?:be\s+)?consider\w*)\b/i;
+/** Pay-transparency / privacy notices ("For candidates located in CA, CO, NY, the salary range is …"). */
+const LIST_BOILERPLATE_RE =
+  /\b(?:salary|salaries|pay|compensation|wages?|ranges?|disclos\w*|notices?|privacy|laws?|benefits?|tax(?:es)?|if|for\s+(?:candidates|applicants|residents|employees|those|individuals))\b/i;
+
+/** States listed right after `from` (stops at the first word that is not a state / separator). */
+function readStateList(text, from) {
+  const out = [];
+  let rest = text.slice(from, from + 900);
+  let tail = "";
+  for (let i = 0; i < 60; i += 1) {
+    const sep = rest.match(LIST_SEP_RE);
+    const m = (sep ? rest.slice(sep[0].length) : rest).match(LIST_ITEM_RE);
+    if (!m) {
+      // Keep the separator so a line break / sentence end still ends the tail.
+      tail = rest.slice(0, 80);
+      break;
+    }
+    if (sep) rest = rest.slice(sep[0].length);
+    const st = /^(?:Washington,?\s+D\.?C|D\.C)/i.test(m[1]) ? "DC" : stateFromToken(m[1]);
+    if (!st) break;
+    if (!out.includes(st)) out.push(st);
+    rest = rest.slice(m[0].length);
+  }
+  return { states: out, tail };
+}
+
+/** The sentence before `index` on its line (polarity / context of a list trigger). */
+function sentenceBefore(text, index) {
+  const lineStart = text.lastIndexOf("\n", index - 1) + 1;
+  let s = text.slice(lineStart, index);
+  const cut = [...s.matchAll(SENTENCE_END_RE)].pop();
+  if (cut) s = s.slice(cut.index + cut[0].length);
+  return s.slice(-200);
+}
+
+/**
+ * State lists the posting hires in (`include`) or will not hire in (`exclude`), each with its
+ * evidence. Lists given as examples / preferences are not returned.
+ * @returns {{ include: Array<{states: string[], evidence: string}>, exclude: Array<{states: string[], evidence: string}> }}
+ */
+export function detectStateLists({ title = "", jdText = "" } = {}) {
+  const text = `${String(title || "")}\n${String(jdText || "")}`;
+  const include = [];
+  const exclude = [];
+  const seen = new Set();
+  for (const re of LIST_TRIGGER_RES) {
+    for (const m of text.matchAll(re)) {
+      const end = m.index + m[0].length;
+      if (seen.has(end)) continue;
+      const { states, tail } = readStateList(text, end);
+      // A direct "residents of CO" with one state is the single-state rule's job.
+      if (!states.length || (LIST_DIRECT_RE.test(m[0]) && states.length < 2)) continue;
+      seen.add(end);
+      const before = sentenceBefore(text, m.index);
+      const around = `${before} ${m[0]} ${tail.split(/(?<=[.;!?])\s|\n/)[0]}`;
+      if (LIST_VAGUE_RE.test(around) || LIST_BOILERPLATE_RE.test(around)) continue;
+      const negative = LIST_NEGATIVE_RE.test(`${before} ${m[0]}`);
+      const evidence = quoteEvidence(`${m[0].trim()} ${states.join(", ")}`, 90);
+      if (negative) {
+        if (LIST_EXCLUDE_CONTEXT_RE.test(around)) exclude.push({ states, evidence });
+      } else if (LIST_INCLUDE_CONTEXT_RE.test(`${before} ${m[0]}`)) {
+        include.push({ states, evidence });
+      }
+    }
+  }
+  return { include, exclude };
+}
+
+/**
+ * Verdict of the state lists for a candidate in `home` (a code): skip only when the posting
+ * clearly rules that state out. Unknown state, conflicting lists → keep.
+ * @returns {{ skip: boolean, reason: string, allowed: boolean }} allowed = an include list names `home`
+ */
+export function stateListVerdict(lists, home) {
+  const st = normalizeUsState(home);
+  const inc = lists?.include || [];
+  const exc = lists?.exclude || [];
+  const allowed = Boolean(st) && inc.some((l) => l.states.includes(st));
+  if (!st) return { skip: false, reason: "", allowed: false };
+  const excluded = exc.find((l) => l.states.includes(st));
+  if (excluded && !allowed) {
+    return { skip: true, reason: `cannot hire in ${st} (${excluded.evidence})`, allowed };
+  }
+  if (inc.length && !allowed && !excluded) {
+    return { skip: true, reason: `hires only in listed states, not ${st} (${inc[0].evidence})`, allowed };
+  }
+  return { skip: false, reason: "", allowed };
+}
+
 const RELOCATION_REQUIRED_RES = [
   /\bmust\s+(?:be\s+(?:willing|able)\s+to\s+)?relocate\b/i,
   /\brelocation\s+(?:is\s+)?(?:required|mandatory|a\s+must)\b/i,
@@ -488,6 +609,86 @@ export function detectGermanPosting({ title = "", jdText = "" } = {}) {
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Non-US "Remote" (2026-12-02): the title says Remote, but Built In's header reads "Hiring
+ * Remotely in <Country>" (Ciklum: Slovakia, Avid: India, BeyondMenu: "Cairo, EGY"), the hours
+ * are set in a non-US time zone ("Remote (1-10 pm IST)"), or the body requires residence in a
+ * non-US country ("must be based in India"). Kept: "Hiring Remotely in USA / <US city, ST>",
+ * "Remote (US)", and anything that names the US next to the other country.
+ *  - "Hiring Remotely in": only the FIRST such line counts (later ones are similar-job cards).
+ *  - time zone: a non-US zone with an hour range or "shift / hours / time zone" next to it, in a
+ *    sentence with no US zone and no "overlap / collaborate" wording; never when the posting is
+ *    clearly US remote (title / "Remote (US)" / US work-authorization sentence).
+ *  - residence: residence / based / located in + a non-US country or region, a requirement word
+ *    in the same sentence, nothing soft (prefer, ideally, a plus) and no US mention there.
+ * ---------------------------------------------------------------------------------------- */
+const HIRING_REMOTELY_RE = /\bHiring\s+Remotely\s+in\s+([^\n]{2,80})/i;
+const NON_US_EXTRA_PLACE_RE = buildRe(
+  String.raw`\b(?:Slovakia|Slovak\s+Republic|Bratislava|Slovenia|Egypt|Cairo|Turkey|T[üu]rkiye|Istanbul|Morocco|Tunisia|Ghana|Jordan|Lebanon|UAE|United\s+Arab\s+Emirates|Dubai|Saudi\s+Arabia|Qatar|Bangladesh|Sri\s+Lanka|Nepal|China|Hong\s+Kong|Taiwan|Korea|Peru|Ecuador|Venezuela|Guatemala|Panama|Dominican\s+Republic|Jamaica|Armenia|Moldova|Belarus|Kazakhstan|Uzbekistan|Russia|Luxembourg|Cyprus|Malta|Iceland|Albania|Bosnia|Macedonia|Montenegro|Kosovo)\b|,\s*(?-i:(?!USA\b)[A-Z]{3})\s*$`,
+  "i"
+);
+const NON_US_TZ_RE = buildRe(
+  String.raw`(?-i:\b(?:IST|CET|CEST|EET|EEST|BST|AEST|AEDT|ACST|AWST|NZST|NZDT|SGT|PHT|PKT|JST|KST|HKT|WIB|BRT)\b)|\b(?:India|Indian|Central\s+European|Eastern\s+European|British\s+Summer|Philippine|Singapore|Australian\s+Eastern|Japan|Brasilia)\s+(?:Standard\s+)?Time\b|\b(?:GMT|UTC)\s*\+\s*(?:[1-9]|1[0-4])(?::?[0-5]\d)?\b`,
+  "i"
+);
+const US_TZ_RE = buildRe(
+  String.raw`(?-i:\b(?:EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|HST|ET|CT|MT|PT)\b)|\b(?:Eastern|Central|Mountain|Pacific|Alaska|Hawaii)\s+(?:Standard\s+|Daylight\s+)?(?:time|hours|zone)\b|\bU\.?S\.?\s+(?:time\s*zones?|hours|business\s+hours|shift)\b|\b(?:GMT|UTC)\s*-\s*(?:[4-9]|10)\b`,
+  "i"
+);
+const TZ_WORK_RE =
+  /\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?\s*(?:-|–|—|to)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)?|\b(?:shifts?|hours|time\s*zones?|timezones?|working\s+day|business\s+day)\b/i;
+const TZ_COLLAB_RE =
+  /\b(?:overlap\w*|collaborat\w*|coordinat\w*|partner\w*|teams?\s+(?:in|across|based)|offshore|onshore|stakeholders?|clients?\s+in|flexib\w+|some\s+early|occasional\w*|across\s+time\s*zones|multiple\s+time\s*zones)\b/i;
+const US_REMOTE_CLEAR_RE = buildRe(
+  String.raw`\bremote\s*[-–—,:/]?\s*\(?\s*(?:(?-i:US|USA|U\.S\.A?\.?)|United\s+States)\b|\b(?:(?-i:US|USA|U\.S\.)|United\s+States)[\s-]*(?:based\s+)?remote\b|\bHiring\s+Remotely\s+in\s+(?:the\s+)?(?:(?-i:US|USA|U\.S\.A?\.?)|United\s+States)\b|\b(?:anywhere|nationwide)\s+in\s+the\s+(?:(?-i:US|U\.S\.)|United\s+States)\b`,
+  "i"
+);
+const NON_US_RESIDENCE_PLACE_SRC =
+  String.raw`(?:the\s+)?(?:India|Canada|United\s+Kingdom|UK|U\.K\.|Ireland|Germany|France|Spain|Portugal|Italy|Netherlands|Belgium|Poland|Romania|Bulgaria|Ukraine|Slovakia|Czech\s+Republic|Czechia|Hungary|Serbia|Croatia|Greece|Sweden|Denmark|Norway|Finland|Switzerland|Austria|Mexico|Brazil|Argentina|Colombia|Chile|Peru|Costa\s+Rica|Philippines|Australia|New\s+Zealand|Singapore|Japan|Israel|Egypt|South\s+Africa|Nigeria|Kenya|Pakistan|Vietnam|Indonesia|Malaysia|Thailand|Europe|the\s+EU|EU|EMEA|LATAM|Latin\s+America|APAC|Asia)\b`;
+const NON_US_RESIDENCE_RE = buildRe(
+  String.raw`\b(?:residen(?:ce|cy|ts?)|resid(?:e|ing)|(?:be|are|is)\s+(?:currently\s+)?(?:based|located|domiciled)|live|living|work\s+from)\s+(?:of\s+|in\s+|within\s+)${NON_US_RESIDENCE_PLACE_SRC}`,
+  "gi"
+);
+const RESIDENCE_REQUIRED_RE = /\b(?:must|required|requirement|mandatory|only|have\s+to|has\s+to|needs?\s+to|should)\b/i;
+const RESIDENCE_SOFT_RE =
+  /\b(?:prefer\w*|ideally|a\s+plus|bonus|anywhere|worldwide|global(?:ly)?|america\w*|or\s+(?:the\s+)?(?:US|USA|United\s+States))\b/i;
+
+/** Reason text when a "Remote" posting is for a non-US location / time zone / residence, else "". */
+export function detectNonUsRemote({ title = "", jdText = "" } = {}) {
+  const t = String(title || "");
+  const jd = String(jdText || "");
+  const text = `${t}\n${jd}`;
+
+  const hr = text.match(HIRING_REMOTELY_RE);
+  if (hr) {
+    const place = hr[1].replace(/\s+/g, " ").trim();
+    const kind = classifyLocationLine(place);
+    if (kind === "non_us" || (kind !== "us" && NON_US_EXTRA_PLACE_RE.test(place)) || (kind !== "us" && PAN_INDIA_RE.test(place))) {
+      return `non-US remote ("Hiring Remotely in ${place.slice(0, 50)}")`;
+    }
+    if (kind === "us") return "";
+  }
+
+  const usClear =
+    LOC_US_RE.test(t) || US_REMOTE_CLEAR_RE.test(text) || US_ELIGIBILITY_RE.test(text);
+  if (usClear) return "";
+
+  for (const m of text.matchAll(new RegExp(NON_US_TZ_RE.source, "gi"))) {
+    const sentence = sentenceAt(text, m.index, 120);
+    if (US_TZ_RE.test(sentence) || US_MENTION_RE.test(sentence) || TZ_COLLAB_RE.test(sentence)) continue;
+    if (!TZ_WORK_RE.test(sentence)) continue;
+    return `non-US remote (time zone ${quoteEvidence(sentence, 60)})`;
+  }
+
+  for (const m of text.matchAll(NON_US_RESIDENCE_RE)) {
+    const sentence = sentenceAt(text, m.index);
+    if (!RESIDENCE_REQUIRED_RE.test(sentence)) continue;
+    if (RESIDENCE_SOFT_RE.test(sentence) || US_MENTION_RE.test(sentence)) continue;
+    return `non-US remote (residence required: ${quoteEvidence(sentence, 70)})`;
+  }
+  return "";
+}
+
+/* ------------------------------------------------------------------------------------------
  * Hybrid / on-site postings (2026-12-01) — opt-in "remote only" rule (`skip_hybrid_onsite`,
  * popup "Skip hybrid / on-site postings"). Seen: a workplace-type label "Hybrid", "N days per
  * week in the office", "this role is hybrid", "will become hybrid" (office opening later),
@@ -838,12 +1039,20 @@ export function prefilterJob(
   const nonUs =
     detectNonUsListing({ title, jdText }) ||
     detectNonUsPayOrLocation({ title, jdText }) ||
-    detectGermanPosting({ title, jdText });
+    detectGermanPosting({ title, jdText }) ||
+    detectNonUsRemote({ title, jdText });
   if (nonUs) return { skip: true, code: "non_us", reason: nonUs };
 
   const home = normalizeUsState(candidateState);
+  // State lists ("we can only hire in: AZ, CO, TX", "unable to hire in: … VA …").
+  const listVerdict = stateListVerdict(detectStateLists({ title, jdText }), home);
+  if (listVerdict.skip) {
+    return { skip: true, code: "state_residency", reason: `state residency: ${listVerdict.reason}` };
+  }
   const states = detectRequiredResidencyStates({ title, jdText });
-  if (states.length && !(home && states.includes(home))) {
+  // A list that names the candidate's state wins over one state picked out of it
+  // ("must be residents of Colorado, Utah or Virginia" for a VA candidate).
+  if (states.length && !listVerdict.allowed && !(home && states.includes(home))) {
     return {
       skip: true,
       code: "state_residency",
@@ -854,7 +1063,7 @@ export function prefilterJob(
   if (willingToRelocate !== true && detectRelocationRequired({ title, jdText })) {
     // Living in the required state already means no move — only skip when the posting names
     // a state the candidate is not in, or names none at all.
-    if (!(home && states.includes(home))) {
+    if (!listVerdict.allowed && !(home && states.includes(home))) {
       return {
         skip: true,
         code: "relocation_required",

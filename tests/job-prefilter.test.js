@@ -7,6 +7,9 @@ import {
   detectNonUsListing,
   detectNonUsPayOrLocation,
   detectGermanPosting,
+  detectNonUsRemote,
+  detectStateLists,
+  stateListVerdict,
   detectActiveClearanceRequired,
   profileListsClearance,
   qaBankListsClearance,
@@ -592,5 +595,97 @@ test("German posting: an English JD with German words, names or offices stays in
   ]) {
     assert.equal(detectGermanPosting({ title, jdText }), "", `${title} | ${jdText.slice(-90)}`);
     assert.equal(prefilterJob({ title, jdText }, MI).code, "", `${title} | ${jdText.slice(-90)}`);
+  }
+});
+
+const VA = { candidateState: "Virginia", willingToRelocate: null };
+
+test("state lists: hire-only lists skip a candidate whose state is missing", () => {
+  const only = { title: "Salesforce Developer (Remote)", jdText: "We can only hire in the following states: AZ, CO, FL, TX." };
+  const res = prefilterJob(only, VA);
+  assert.equal(res.code, "state_residency");
+  assert.match(res.reason, /not VA/);
+  assert.match(res.reason, /AZ, CO, FL, TX/);
+  assert.equal(prefilterJob({ ...only, jdText: "We can only hire in the following states: AZ, CO, FL, TX, VA." }, VA).skip, false);
+  // Bulleted list on the lines after the trigger, full state names.
+  const bullets = {
+    title: "CPQ Developer",
+    jdText: "This is a remote role. Candidates must reside in one of the following states:\n• Colorado\n• Utah\n• Arizona\n\nAbout us"
+  };
+  assert.equal(prefilterJob(bullets, VA).code, "state_residency");
+  assert.equal(prefilterJob(bullets, { candidateState: "UT" }).skip, false);
+  // "residents of A, B or C" — one state picked out of the list never skips a candidate in C.
+  const residents = { title: "Engineer", jdText: "Candidates must be residents of Colorado, Utah or Virginia." };
+  assert.equal(prefilterJob(residents, VA).skip, false);
+  assert.equal(prefilterJob(residents, MI).code, "state_residency");
+  assert.deepEqual(detectStateLists({ jdText: "Eligible states: CO, TX" }).include[0].states, ["CO", "TX"]);
+});
+
+test("state lists: excluded / restricted states skip only a candidate in the list", () => {
+  const imh = {
+    title: "Salesforce Developer - Remote",
+    jdText: "Intermountain Health is unable to hire remote caregivers in the following states:\n- Alaska\n- Hawaii\n- Virginia\n- New York\nBenefits start day one."
+  };
+  const r = prefilterJob(imh, VA);
+  assert.equal(r.code, "state_residency");
+  assert.match(r.reason, /cannot hire in VA/);
+  assert.equal(prefilterJob(imh, MI).skip, false);
+  const psu = {
+    title: "Systems Analyst",
+    jdText: "Restricted states for full-time remote work: AL, AK, AR, ID, IA, KS, LA, ME, MA, MI, MS, MT, NE, NV, NM, ND, OK, OR, RI, SD, UT, VT, WY"
+  };
+  assert.match(prefilterJob(psu, MI).reason, /cannot hire in MI/);
+  assert.equal(prefilterJob(psu, VA).skip, false);
+  assert.equal(prefilterJob({ title: "Dev", jdText: "Remote (US), excluding CA and VA." }, VA).code, "state_residency");
+  assert.equal(prefilterJob({ title: "Dev", jdText: "Remote (US), excluding CA and NY." }, VA).skip, false);
+});
+
+test("state lists: boilerplate, office lists, examples and unknown state keep the row", () => {
+  for (const jdText of [
+    "For candidates located in CA, CO, NY and WA, the salary range is $100,000 - $120,000.",
+    "We have offices in the following states: CA, NY, TX.",
+    "Our team hires across many states, such as the following states: CA, NY, TX.",
+    "If you live in CA, CO, NY or WA, please read our privacy notice.",
+    "Remote within the United States. Candidates must be located in, or willing to relocate to, one of the states supported by Tripoint.",
+    "We are expanding and will soon hire in the following states: CA, NY."
+  ]) {
+    assert.equal(prefilterJob({ title: "Salesforce Developer", jdText }, VA).skip, false, jdText);
+  }
+  const lists = detectStateLists({ jdText: "We can only hire in the following states: AZ, CO." });
+  assert.equal(stateListVerdict(lists, "").skip, false);
+  assert.equal(prefilterJob({ title: "Dev", jdText: "We can only hire in the following states: AZ, CO." }, { candidateState: "" }).skip, false);
+});
+
+test("non-US remote: Built In 'Hiring Remotely in <Country>', non-US time zone, non-US residence", () => {
+  for (const [jdText, re] of [
+    ["Hiring Remotely in Bratislava, Slovakia\nAbout the role", /Slovakia/],
+    ["Hiring Remotely in India", /India/],
+    ["Hiring Remotely in Pan India", /India/],
+    ["Hiring Remotely in Cairo, EGY", /Cairo/],
+    ["Remote (1-10 pm IST)\nWe build healthcare software.", /IST/],
+    ["Working hours: 9:00 AM - 6:00 PM CET, Monday to Friday.", /CET/],
+    ["Candidates must be based in India.", /India/],
+    ["You must reside in Canada to be considered for this remote role.", /Canada/]
+  ]) {
+    assert.match(detectNonUsRemote({ title: "Salesforce Developer (Remote)", jdText }), re, jdText);
+    assert.equal(prefilterJob({ title: "Salesforce Developer (Remote)", jdText }, VA).code, "non_us", jdText);
+  }
+});
+
+test("non-US remote: US remote rows and US-plus-other-country rows stay in", () => {
+  for (const [title, jdText] of [
+    ["Salesforce Developer (Remote)", "Hiring Remotely in USA"],
+    ["Salesforce Developer (Remote)", "Hiring Remotely in United States"],
+    ["Salesforce Developer (Remote)", "Hiring Remotely in Denver, CO\nSimilar jobs\nHiring Remotely in India"],
+    ["Salesforce Developer - Remote (US)", "Our engineering hub is in Bengaluru. Hours 1-10 pm IST for the India team."],
+    ["Salesforce Developer (Remote)", "Remote (US). Overlap with IST hours for our offshore team."],
+    ["Salesforce Developer (Remote)", "Work hours 9-5 EST. Collaborate with teams in IST."],
+    ["Salesforce Developer (Remote)", "Candidates must be based in the US or Canada."],
+    ["Salesforce Developer (Remote)", "Open to candidates in the United States, India and the Philippines."],
+    ["Salesforce Developer (Remote)", "Must be authorized to work in the United States. Some calls with our London team (BST)."],
+    ["Salesforce Developer (Remote)", "SAST and DAST tooling experience; ICT background a plus."]
+  ]) {
+    assert.equal(detectNonUsRemote({ title, jdText }), "", `${title} | ${jdText}`);
+    assert.equal(prefilterJob({ title, jdText }, VA).skip, false, `${title} | ${jdText}`);
   }
 });
