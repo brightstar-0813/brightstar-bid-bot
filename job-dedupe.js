@@ -339,6 +339,115 @@ export function findAppliedCompanyInHistory(job = {}, map, { linkKey = "" } = {}
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Manual import (2026-12-02, popup "Add to applied companies"). Applications confirmed only by
+ * an Outlook receipt (no Applied row, not on the sheet) never reached the history, so the
+ * same-company skip missed their reposts. The user pastes employer names; they are stored in
+ * the same per-person map with `src: "manual"` and an ISO `at`, no link. Readers are unchanged.
+ * ---------------------------------------------------------------------------------------- */
+
+export const MANUAL_HISTORY_SRC = "manual";
+
+/** "Acme, Inc." must stay one name when the list is comma separated. */
+const LEGAL_SUFFIX_ONLY_RE =
+  /^(?:inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|co|company|plc|gmbh|lp|llp|pllc|pc|sa|ag|bv|nv)\.?$/i;
+
+/**
+ * Company names out of pasted text: one per line, or separated by commas / semicolons.
+ * Bullets and "1." numbering are dropped; a lone legal suffix after a comma ("Acme, Inc.")
+ * stays with the name before it; the same employer twice (same history key) is kept once.
+ * Entries that are not a company name (placeholders, "Inc") are kept so the caller can count
+ * them as skipped.
+ * @returns {string[]}
+ */
+export function parseCompanyList(text) {
+  const raw = Array.isArray(text) ? text.join("\n") : String(text || "");
+  const out = [];
+  const seen = new Set();
+  for (const line of raw.split(/\r?\n|;/)) {
+    const parts = [];
+    for (const piece of line.split(",")) {
+      const p = piece
+        .replace(/^\s*(?:[-*•·]+|\d+[.)])\s*/, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!p) continue;
+      if (parts.length && LEGAL_SUFFIX_ONLY_RE.test(p)) {
+        parts[parts.length - 1] = `${parts[parts.length - 1]}, ${p}`;
+      } else {
+        parts.push(p);
+      }
+    }
+    for (const name of parts) {
+      const key = companyHistoryKey(name) || `\u0000${name.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+    }
+  }
+  return out;
+}
+
+/**
+ * Add pasted employer names to one person's history map as manual entries
+ * ({ name, at, src: "manual", link: "" }). Employers already in the map (any source, also an
+ * old-style key) are left as they are.
+ * @param {object} map one person's map
+ * @param {string | string[]} input pasted text or names
+ * @returns {{ map: object, added: string[], already: string[], invalid: string[] }} a new map —
+ *   the input is not changed
+ */
+export function importManualCompanies(map, input, { at = "" } = {}) {
+  const base = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const index = historyKeyIndex(base);
+  const added = [];
+  const already = [];
+  const invalid = [];
+  for (const name of parseCompanyList(input)) {
+    const key = companyHistoryKey(name);
+    if (!key) invalid.push(name);
+    else if (index.has(key)) already.push(name);
+    else added.push(name);
+  }
+  if (!added.length) return { map: base, added, already, invalid };
+  const res = addAppliedCompanies(base, added, { at, src: MANUAL_HISTORY_SRC });
+  return { map: res.map, added, already, invalid };
+}
+
+/**
+ * Remove one manual entry (by stored key, current key or name). Entries from Applied rows or
+ * the sheet are never removed here.
+ * @returns {{ map: object, removed: string }} removed = the entry's name, "" when nothing changed
+ */
+export function removeManualCompany(map, keyOrName) {
+  const base = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const want = String(keyOrName || "").trim();
+  if (!want) return { map: base, removed: "" };
+  const stored = Object.hasOwn(base, want)
+    ? want
+    : historyKeyIndex(base).get(companyHistoryKey(want));
+  const entry = stored !== undefined ? base[stored] : null;
+  if (!entry || entry.src !== MANUAL_HISTORY_SRC) return { map: base, removed: "" };
+  const out = { ...base };
+  delete out[stored];
+  return { map: out, removed: String(entry.name || stored) };
+}
+
+/**
+ * Popup view of one person's map: employer count and the manual entries (newest first).
+ * @returns {{ total: number, manual: Array<{ key: string, name: string, at: string }> }}
+ */
+export function appliedHistorySummary(map) {
+  const base = map && typeof map === "object" && !Array.isArray(map) ? map : {};
+  const manual = [];
+  for (const [key, entry] of Object.entries(base)) {
+    if (entry?.src !== MANUAL_HISTORY_SRC) continue;
+    manual.push({ key, name: String(entry.name || key), at: String(entry.at || "") });
+  }
+  manual.sort((a, b) => b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
+  return { total: Object.keys(base).length, manual };
+}
+
+/* ------------------------------------------------------------------------------------------
  * Same job, earlier run (2026-12-01). A fresh Load from sheet brought 28 jobs back as pending
  * whose link was in the applied history: their Applied mark lived only in the old queue (the
  * link was not on the person's bid tab, so the sheet duplicate check could not know them), and
