@@ -10244,6 +10244,23 @@
     return out;
   }
 
+  /**
+   * Every http(s) <a href> of this frame (text, absolute href, visible) for the Himalayas
+   * employer route (himalayas-employer-route.js: company website, careers link, posting by
+   * title). Read-only, no clicks.
+   */
+  function listPageLinks() {
+    const out = [];
+    for (const el of queryAllDeep("a[href]")) {
+      const href = String(el.href || "");
+      if (!/^https?:/i.test(href)) continue;
+      const text = elActionText(el) || cleanLabelText(el.textContent || "");
+      out.push({ text: String(text || "").slice(0, 160), href, visible: isElVisible(el) });
+      if (out.length >= 600) break;
+    }
+    return out;
+  }
+
   // @pure-begin job-location-read (tests/job-location-read.test.js runs this block alone)
   /**
    * Employer job page location (2026-11-29, rows #82 Everway "Remote- UK", #128 Instacart
@@ -15210,6 +15227,14 @@
         sendResponse({ ok: true, anchors: listApplyAnchors() });
       } catch (err) {
         sendResponse({ ok: false, anchors: [], error: String(err?.message || err) });
+      }
+      return false;
+    }
+    if (message?.type === "list_page_links") {
+      try {
+        sendResponse({ ok: true, url: location.href, links: listPageLinks() });
+      } catch (err) {
+        sendResponse({ ok: false, url: location.href, links: [], error: String(err?.message || err) });
       }
       return false;
     }
