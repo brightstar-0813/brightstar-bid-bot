@@ -37,7 +37,9 @@ import {
 import { extractGreenhouseSecurityCode } from "./greenhouse-security-code.js";
 import {
   isCompensationQuestion,
+  isPriorEmploymentQuestion,
   isScreeningConsentQuestion,
+  PRIOR_EMPLOYMENT_ANSWER,
   SCREENING_CONSENT_ANSWER,
   standardPayAnswer
 } from "./standard-answers.js";
@@ -1793,6 +1795,7 @@ async function resolveQuestionAnswers(
 
   let postedPay = null;
   let rowCover = null;
+  let rowCompany = null;
   for (const q of list) {
     if (isJunkQuestionLabel(q.label)) continue;
     // Cover-letter text box: this row's own letter, or left empty (never bank / extras / AI).
@@ -1832,6 +1835,23 @@ async function resolveQuestionAnswers(
         extraHits += 1;
         continue;
       }
+    }
+    // "Previously worked for / with <company> or its affiliates?" → standard No, before the bank
+    // or AI can say Yes (Indeed SmartApply Siemens #20, 2026-12-02). Free-text follow-ups
+    // ("If yes, list the dates") are left alone.
+    if (rowCompany === null) {
+      rowCompany = await chrome.storage.local
+        .get("last_job_company")
+        .then((s) => String(s?.last_job_company || ""))
+        .catch(() => "");
+    }
+    if (isPriorEmploymentQuestion(q.label, rowCompany)) {
+      const opts = choice ? q.options || [] : [];
+      if (choice && (!opts.length || choiceAnswerMatchesOptions(PRIOR_EMPLOYMENT_ANSWER, opts))) {
+        resolved.push({ id: q.id, answer: PRIOR_EMPLOYMENT_ANSWER, source: "standard", options: opts });
+        extraHits += 1;
+      }
+      continue;
     }
     // Name/phone/email/address/etc. — profile autofill only; never bank or AI fiction.
     if (shouldExcludeFromAiAndBank(q.label, q.options)) continue;

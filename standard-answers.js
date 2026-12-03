@@ -93,3 +93,60 @@ export { screeningConsentKind };
 
 /** Standard answer for background-check / drug-screen consent (user rule, all profiles). */
 export const SCREENING_CONSENT_ANSWER = "Yes";
+
+// @pure-begin prior-employment (same rule as content/autofill.js block prior-employment)
+/**
+ * "Have you previously worked for / with <company> (or its affiliates / subsidiaries)?",
+ * "Are you a current or former employee of …?", "Have you worked here before?".
+ * Standard answer (all profiles, user rule): No. Indeed SmartApply 2026-12-02 (Siemens #20):
+ * "Have you previously worked with Varian / Siemens Healthineers / Siemens AG?" got Yes
+ * ("worked with" was no alias, so the bank / AI answered) and a required dates box opened.
+ * Skill questions ("Have you worked with Apex before?", "worked for a startup?") never match:
+ * an employer target is required (this company / us / here / subsidiaries / affiliates /
+ * a corporate suffix / the row's company for "for / at / by").
+ * @param {string} label
+ * @param {string} [company] the row's employer (optional)
+ * @returns {boolean}
+ */
+function priorEmploymentQuestion(label, company = "") {
+  const t = String(label || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return false;
+  // Someone else's employment, government service, or a free-text list / count question.
+  if (/\b(relative|relatives|family|spouse|related|relationship|friend|friends|referr\w*|government|federal|military|public sector)\b/.test(t)) {
+    return false;
+  }
+  if (/^(which|what|list|name|describe|how many|how long|please (list|describe|name))\b/.test(t)) return false;
+  if (/\b(current or former|former|previous|past|ex) (employee|employees|worker|contractor|intern)s? (of|at|with)\b/.test(t)) return true;
+  if (/\b(worked|been employed|employed) (here|for us|with us)\b/.test(t)) return true;
+  const verb = /\b(worked|work|been employed|employed|been an employee|interned|contracted) (\w+ ){0,3}?(for|at|with|by)\b/.exec(t);
+  if (!verb) return false;
+  if (!/\b(previously|formerly|ever|before|in the past|prior|past|already)\b/.test(t)) return false;
+  const after = t.slice(verb.index + verb[0].length);
+  const target =
+    /^ (this|the|our) (company|organization|organisation|firm|employer|business)\b/.test(after) ||
+    /^ us\b(?! (based|compan\w*|client\w*|citizen\w*|employer\w*))/.test(after) ||
+    /\b(subsidiar\w*|affiliat\w*|parent company|sister compan\w*)\b/.test(after) ||
+    /\b(inc|llc|ltd|ag|gmbh|corp|corporation|plc|llp)\b/.test(after);
+  if (target) return true;
+  const co = String(company || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(inc|llc|ltd|corp|corporation|co|company|the|group|plc|ag|gmbh)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!co || /\bwith\b/.test(verb[0].slice(-5))) return false;
+  const first = co.split(" ")[0];
+  return first.length >= 3 && new RegExp(`\\b${first}\\b`).test(after);
+}
+// @pure-end prior-employment
+
+export function isPriorEmploymentQuestion(label, company = "") {
+  return priorEmploymentQuestion(label, company);
+}
+
+/** Standard answer for "worked here / for this company before?" (user rule, all profiles). */
+export const PRIOR_EMPLOYMENT_ANSWER = "No";

@@ -244,6 +244,7 @@ vm.runInNewContext(
     block("eeo-guard"),
     block("option-polarity"),
     block("phone-dial"),
+    block("us-country-option"),
     cutDecl("expandValueCandidates"),
     cutDecl("expandValueCandidatesRaw"),
     cutDecl("optionMatches"),
@@ -269,6 +270,17 @@ test("a decline profile value picks nothing (field left for the gate / user)", (
   for (const [k, v] of [["veteranStatus", "not_veteran"], ["raceEthnicity", "asian"], ["disabilityStatus", "no"]]) {
     assert.equal([...matcher.candidates(k, v)].some((c) => /decline|prefer not|wish to/i.test(c)), false, k);
   }
+});
+
+test("country 'US' never picks 'United States Minor Outlying Islands' (Indeed #20, 2026-12-02)", () => {
+  const opts = ["United Kingdom", "United States Minor Outlying Islands", "United States", "Uruguay"];
+  for (const v of ["United States", "United States of America"]) {
+    assert.equal(matcher.pick("country", v, opts), "United States", v);
+  }
+  assert.equal(
+    matcher.pick("country", "United States", ["United States Minor Outlying Islands", "United States of America"]),
+    "United States of America"
+  );
 });
 
 test("EEO keys skip decline options even when a 'No' candidate would match them", () => {

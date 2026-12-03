@@ -1,4 +1,5 @@
 import { isCoverLetterTextQuestion } from "./cover-letter-source.js";
+import { isPriorEmploymentQuestion } from "./standard-answers.js";
 
 /**
  * Heuristics for rejecting polluted Q&A bank entries and learn-mode captures.
@@ -167,7 +168,12 @@ export function motivationBankRowAllowed(questionLabel, record) {
  * questions (the Q&A bank may still answer those from a user/profile record).
  */
 export function shouldExcludeFromAi(label, options = []) {
-  return shouldExcludeFromAiAndBank(label, options) || isYearsOfExperienceQuestion(label);
+  return (
+    shouldExcludeFromAiAndBank(label, options) ||
+    isYearsOfExperienceQuestion(label) ||
+    // Standard answer No (worked for this company / its affiliates before) — never a model's Yes.
+    isPriorEmploymentQuestion(label)
+  );
 }
 
 /** Option texts that only appear on EEO / self-ID questions (gender, race, veteran, disability). */
