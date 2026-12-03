@@ -4284,6 +4284,9 @@ export async function startMultiStepApplyOnTab(
             return summary;
           }
           probe = await getApplyActionFromTab(currentTabId).catch(() => probe);
+        } else if (opened?.blockedReason) {
+          // e.g. Himalayas signed out: Apply now is only a sign-up link (2026-12-03).
+          probe = { ...probe, blockedReason: String(opened.blockedReason) };
         }
       }
 
