@@ -4848,6 +4848,89 @@ skipSameCompanyToggleEl?.addEventListener("change", () => {
       : "Skip other titles at companies already applied to: off."
   );
 });
+
+/* Applied-company history of the active person (2026-12-02): count, add names by hand (employers
+ * confirmed only by a mail receipt), remove a manual entry. Saved by the service worker
+ * (applied_companies_* messages) into the same per-person map the same-company skip reads. */
+const appliedCompaniesSummaryEl = document.getElementById("appliedCompaniesSummary");
+const appliedCompaniesImportEl = document.getElementById("appliedCompaniesImport");
+const appliedCompaniesImportBtn = document.getElementById("appliedCompaniesImportBtn");
+const appliedCompaniesImportStatusEl = document.getElementById("appliedCompaniesImportStatus");
+const appliedCompaniesManualListEl = document.getElementById("appliedCompaniesManualList");
+
+function renderAppliedCompanies(res) {
+  const summary = res?.summary || { total: 0, manual: [] };
+  if (appliedCompaniesSummaryEl) {
+    const who = res?.person ? ` — ${res.person}` : "";
+    appliedCompaniesSummaryEl.textContent = `Applied companies (${summary.total})${who}`;
+  }
+  if (!appliedCompaniesManualListEl) return;
+  appliedCompaniesManualListEl.replaceChildren();
+  for (const item of summary.manual || []) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = item.at ? `${item.name} (manual, ${item.at.slice(0, 10)})` : `${item.name} (manual)`;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ghost";
+    btn.textContent = "Remove";
+    btn.title = `Remove ${item.name} from the applied companies`;
+    btn.dataset.appliedCompanyKey = item.key;
+    li.append(label, " ", btn);
+    appliedCompaniesManualListEl.append(li);
+  }
+}
+
+async function refreshAppliedCompanies() {
+  if (!appliedCompaniesSummaryEl) return;
+  const res = await chrome.runtime.sendMessage({ type: "applied_companies_list" });
+  if (res?.ok) renderAppliedCompanies(res);
+}
+
+appliedCompaniesImportBtn?.addEventListener("click", async () => {
+  const text = String(appliedCompaniesImportEl?.value || "");
+  if (!text.trim()) {
+    if (appliedCompaniesImportStatusEl) appliedCompaniesImportStatusEl.textContent = "Enter company names first.";
+    return;
+  }
+  appliedCompaniesImportBtn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({ type: "applied_companies_import", text });
+    if (!res?.ok) throw new Error(res?.error || "Could not save.");
+    const parts = [`Added ${res.added.length}`, `${res.already.length} already listed`];
+    if (res.invalid.length) parts.push(`${res.invalid.length} not a company name`);
+    if (appliedCompaniesImportStatusEl) appliedCompaniesImportStatusEl.textContent = parts.join(", ");
+    if (appliedCompaniesImportEl) appliedCompaniesImportEl.value = "";
+    renderAppliedCompanies(res);
+  } catch (err) {
+    if (appliedCompaniesImportStatusEl) {
+      appliedCompaniesImportStatusEl.textContent = String(err?.message || err);
+    }
+  } finally {
+    appliedCompaniesImportBtn.disabled = false;
+  }
+});
+
+appliedCompaniesManualListEl?.addEventListener("click", async (ev) => {
+  const btn = ev.target instanceof Element ? ev.target.closest("button[data-applied-company-key]") : null;
+  if (!btn) return;
+  btn.disabled = true;
+  const res = await chrome.runtime
+    .sendMessage({ type: "applied_companies_remove", key: btn.dataset.appliedCompanyKey })
+    .catch((err) => ({ ok: false, error: String(err?.message || err) }));
+  if (appliedCompaniesImportStatusEl) {
+    appliedCompaniesImportStatusEl.textContent = res?.ok
+      ? res.removed
+        ? `Removed ${res.removed}`
+        : "Nothing removed"
+      : res?.error || "Could not remove.";
+  }
+  if (res?.ok) renderAppliedCompanies(res);
+  else btn.disabled = false;
+});
+
+refreshAppliedCompanies().catch(() => {});
+
 skipHybridOnsiteToggleEl?.addEventListener("change", () => {
   const on = Boolean(skipHybridOnsiteToggleEl.checked);
   chrome.storage.local.set({ [SKIP_HYBRID_ONSITE_KEY]: on }).catch(() => {});
@@ -5271,6 +5354,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[SKIP_HYBRID_ONSITE_KEY] && skipHybridOnsiteToggleEl) {
     skipHybridOnsiteToggleEl.checked = changes[SKIP_HYBRID_ONSITE_KEY].newValue === true;
   }
+  if (changes.applied_companies || changes.active_person_id) refreshAppliedCompanies().catch(() => {});
   if (
     changes[DELETE_AI_CHAT_HISTORY_KEY] &&
     deleteAiChatToggleEl &&

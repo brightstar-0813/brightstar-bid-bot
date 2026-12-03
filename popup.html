@@ -303,6 +303,18 @@
               title="Pre-check: skip a row when another row at the same employer is already Applied (any title). Placeholder names like Company / Confidential never match."
             />
           </label>
+          <details class="applied-companies-import" id="appliedCompaniesPanel">
+            <summary id="appliedCompaniesSummary">Applied companies</summary>
+            <textarea
+              id="appliedCompaniesImport"
+              rows="3"
+              placeholder="One company per line, or comma separated"
+              title="Employers already applied to outside the queue (e.g. confirmed only by an email receipt). Added to the active person's applied-company history used by the skip above."
+            ></textarea>
+            <button type="button" id="appliedCompaniesImportBtn" class="ghost">Add to applied companies</button>
+            <p class="hint" id="appliedCompaniesImportStatus" role="status"></p>
+            <ul id="appliedCompaniesManualList" class="applied-companies-manual"></ul>
+          </details>
           <label class="checkbox-field toggle-field">
             <span>Skip hybrid / on-site postings (remote only)</span>
             <input
