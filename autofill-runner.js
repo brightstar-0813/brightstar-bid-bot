@@ -96,7 +96,12 @@ import {
   isLinkedInHost,
   isHimalayasHost
 } from "./himalayas-employer-route.js";
-import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "./indeed-resume.js";
+import {
+  indeedResumeGateDecision,
+  isSmartApplyUrl,
+  smartApplyResumePageKind,
+  smartApplySelectionUploadNeeded
+} from "./indeed-resume.js";
 import { mergeJobLocationFrames, nonUsEmployerPageReason, shouldCheckEmployerLocation } from "./job-prefilter.js";
 import {
   generateHumanizedApplicationAnswers,
@@ -3718,6 +3723,7 @@ export async function startMultiStepApplyOnTab(
   // Hosted Indeed (SmartApply): the row's resume must be the one attached before Submit.
   let indeedResumeSwapped = false;
   let indeedResumeSwapAttempted = false;
+  let indeedSelectionUploadTried = false;
   let rowResumeDoc;
 
   async function loadRowResumeDoc() {
@@ -3798,6 +3804,43 @@ export async function startMultiStepApplyOnTab(
         continue;
       }
       return false;
+    }
+    return false;
+  }
+
+  /**
+   * SmartApply resume-selection page (12-03): choose upload (Resume options → Upload a different
+   * file) and set the row's resume on the file input, instead of the resume stored in the Indeed
+   * account. The step loop's normal Continue click follows; the gate checks Review later.
+   */
+  async function uploadRowResumeOnSmartApplySelection() {
+    const url = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || "";
+    if (!isSmartApplyUrl(url) || indeedResumeSwapped || indeedSelectionUploadTried) return false;
+    let pageKind = "";
+    if (!smartApplyResumePageKind(url)) {
+      pageKind = (await sendResumeStepToFrames(currentTabId, { op: "read" }).catch(() => null))?.kind || "";
+    }
+    const needed = smartApplySelectionUploadNeeded({
+      url,
+      pageKind,
+      swappedThisRun: indeedResumeSwapped,
+      tried: indeedSelectionUploadTried
+    });
+    if (!needed) return false;
+    indeedSelectionUploadTried = true;
+    const doc = await loadRowResumeDoc();
+    if (!doc) return false; // the gate before Submit reports "no resume file found"
+    await setApplyStatus(`Apply: Indeed — uploading ${doc.fileName}…`);
+    for (let round = 0; round < 4; round += 1) {
+      const res = await sendResumeStepToFrames(currentTabId, { op: "upload", resume: doc }).catch(() => null);
+      if (res?.uploaded) {
+        indeedResumeSwapped = true;
+        summary.uploadResumeName = doc.fileName;
+        await sleep(1200);
+        return true;
+      }
+      if (!res?.clicked) return false;
+      await sleep(1200); // Resume options menu / upload area opened
     }
     return false;
   }
@@ -4486,6 +4529,9 @@ export async function startMultiStepApplyOnTab(
     summary.steps = step + 1;
     summary.tabId = currentTabId;
     summary.tabUrl = (await chrome.tabs.get(currentTabId).catch(() => null))?.url || summary.tabUrl;
+    if (isSmartApplyUrl(summary.tabUrl) && !indeedResumeSwapped && !indeedSelectionUploadTried) {
+      await uploadRowResumeOnSmartApplySelection().catch(() => false);
+    }
 
     reportAutofillProgress(currentTabId, onProgress, {
       phase: "filled",

@@ -266,7 +266,13 @@ import {
 } from "./email-bid.js";
 import { harvestContactsFromAiText } from "./email-contacts.js";
 import { harvestEmailDraftFromAiText } from "./prompts/email-compose.js";
-import { codexFailureReason, shouldFallbackCodexToChatgpt } from "./codex-fallback.js";
+import {
+  batchControlAbortCheck,
+  CODEX_QA_TOTAL_DEADLINE_MS,
+  codexFailureReason,
+  raceWithDeadline,
+  shouldFallbackCodexToChatgpt
+} from "./codex-fallback.js";
 import {
   dropTrailingSignoff,
   stripWritingBlockFence,
@@ -1557,7 +1563,11 @@ function customQaLimitHoldError(engineLabel) {
   return new Error(`${engineLabel} is at its message limit — not asked again for a few minutes.`);
 }
 
-async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuestion = "" } = {}) {
+async function askCustomQaEngineOnce(
+  questionText,
+  preferredEngine,
+  { bankQuestion = "", shouldAbort = null } = {}
+) {
   const text = String(questionText || "").trim();
   if (!text) return { answer: "", source: "" };
   const bankLabel = String(bankQuestion || text).trim() || text;
@@ -1635,16 +1645,40 @@ async function askCustomQaEngineOnce(questionText, preferredEngine, { bankQuesti
   if (engine === "chatgpt") {
     return tryAiTab();
   }
+  // Both Codex attempts share one deadline (12-03: a hung Codex call held the row forever);
+  // Pause / Stop / Skip end the wait at once (no AI tab fallback then).
+  const codexDeadlineAt = Date.now() + CODEX_QA_TOTAL_DEADLINE_MS;
+  const runCodex = (opts) =>
+    raceWithDeadline(() => tryCodex(opts), {
+      timeoutMs: codexDeadlineAt - Date.now(),
+      shouldAbort: typeof shouldAbort === "function" ? shouldAbort : () => false,
+      label: "Codex"
+    });
+  const afterCodexError = async (err, note) => {
+    if (err?.code === "deadline_aborted") throw err;
+    if (err?.code === "deadline_timeout") {
+      await setStatus(`Apply Q&A: ${String(err.message)} Falling back to AI tab…`).catch(() => {});
+      const fallback = await tryAiTab();
+      return { ...fallback, codexTimedOut: true };
+    }
+    await setStatus(note).catch(() => {});
+    return null;
+  };
   try {
-    return await tryCodex();
+    return await runCodex();
   } catch (err) {
-    await setStatus(
+    const handled = await afterCodexError(
+      err,
       `Apply Q&A: Codex failed (${String(err?.message || err)}). Retrying Codex on a new thread…`
-    ).catch(() => {});
+    );
+    if (handled) return handled;
   }
   try {
-    return await tryCodex({ freshThread: true });
+    return await runCodex({ freshThread: true });
   } catch (err) {
+    if (err?.code === "deadline_aborted" || err?.code === "deadline_timeout") {
+      return afterCodexError(err, "");
+    }
     await setStatus(
       `Apply Q&A: Codex failed again (${String(err?.message || err)}). Falling back to AI tab…`
     ).catch(() => {});
@@ -1658,14 +1692,22 @@ setCustomQaEngineAsker(async (questions = [], { choice = false, engine = "" } = 
     .filter((q) => q?.id && !shouldExcludeFromAi(q.label, q.options))
     .slice(0, 8);
   const preferred = normalizeCustomQaEngine(engine) || (await getStoredCustomQaEngine());
+  // Pause / Stop / Skip pressed while waiting on Codex ends this call (12-03).
+  const shouldAbort = batchControlAbortCheck(() => batchControl);
+  let codexTimedOut = false;
   const out = [];
   for (const q of list) {
+    if (shouldAbort()) break;
     const promptText = formatEngineQaQuestion(q, { choice });
     if (!promptText || !q?.id) continue;
     try {
-      const { answer, source } = await askCustomQaEngineOnce(promptText, preferred, {
-        bankQuestion: String(q.label || "").trim()
+      // After one Codex timeout the rest of this form goes straight to the AI tab fallback.
+      const result = await askCustomQaEngineOnce(promptText, codexTimedOut ? "chatgpt" : preferred, {
+        bankQuestion: String(q.label || "").trim(),
+        shouldAbort
       });
+      if (result?.codexTimedOut) codexTimedOut = true;
+      const { answer, source } = result || {};
       if (!answer) continue;
       out.push({
         id: q.id,
@@ -1674,6 +1716,11 @@ setCustomQaEngineAsker(async (questions = [], { choice = false, engine = "" } = 
         options: Array.isArray(q.options) ? q.options : []
       });
     } catch (err) {
+      if (err?.code === "deadline_aborted") {
+        await setStatus("Apply Q&A: Codex wait stopped (Pause / Stop).").catch(() => {});
+        break;
+      }
+      if (err?.code === "deadline_timeout") codexTimedOut = true;
       await setStatus(
         `Apply Q&A skipped for “${String(q.label || "").slice(0, 60)}”: ${String(err?.message || err)}`
       ).catch(() => {});
