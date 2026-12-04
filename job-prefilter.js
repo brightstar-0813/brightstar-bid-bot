@@ -913,6 +913,78 @@ export function hybridOnsiteVerdict(job = {}) {
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Federal / government-contractor projects (user, 2026-12-04: "skip always these kind of
+ * federal projects" — Trilogy Federal, Koniag, Powerhouse, Anduril all stalled on clearance,
+ * NACI, ANC-shareholder or Java-years questions). Always on, for every person.
+ * Signals: a title naming federal / clearance / public trust; a company with "Federal" in its
+ * name or on the gov-contractor list; a JD sentence naming a security clearance or public trust
+ * (any wording, also "able to obtain"), a federal background investigation (NACI, MBI, Tier 2/4),
+ * Alaska Native / ANC shareholder / tribal or 8(a) preference, a federal agency client.
+ * Not: EEO / VEVRAA / E-Verify boilerplate ("federal, state and local laws", "as a federal
+ * contractor"), a clearance sentence that only says none is needed, "fingerprint clearance",
+ * banks / credit unions named "Federal", "Federal University".
+ * ---------------------------------------------------------------------------------------- */
+const FED_TITLE_RE =
+  /\b(?:federal|fed\s+civ|public\s+trust|(?:security|secret|ts\s?\/\s?sci)\s+clearance|clearance\s+required|cleared|ts\s?\/\s?sci|top\s+secret|dod|govcon)\b/i;
+const FED_COMPANY_RE = /\bfederal\b/i;
+const FED_COMPANY_NOT_RE =
+  /\bfederal\s+(?:credit\s+union|savings|home\s+loan|reserve|express|signal|mogul|realty|agricultural\s+mortgage|university)\b|\bfederated\b/i;
+const GOV_CONTRACTORS = [
+  "koniag", "anduril", "booz allen", "leidos", "saic", "science applications international",
+  "caci", "mantech", "general dynamics", "gdit", "peraton", "lockheed martin",
+  "northrop grumman", "raytheon", "rtx", "bae systems", "l3harris", "maximus", "icf",
+  "perspecta", "unisys federal", "accenture federal", "deloitte government", "guidehouse",
+  "nana", "chugach", "arctic slope", "asrc", "bristol bay", "ahtna", "doyon", "calista",
+  "sealaska", "cook inlet region", "ciri", "trilogy federal"
+].map((s) => s.toLowerCase());
+const FED_JD_RES = [
+  /\b(?:security|secret|government|federal|dod|doe|dhs|ts\s?\/\s?sci|top\s+secret|interim)\s+clearances?\b/i,
+  /\b(?:active|current|obtain|maintain|eligib\w*|hold)\b[^.\n]{0,40}\bclearances?\b/i,
+  /\bts\s?\/\s?sci\b|\bpublic\s+trust\b/i,
+  /\bNACI\b|\bMBI\b|\bmoderate\s+background\s+investigation\b|\btier\s+[1-5]\s+(?:background\s+)?investigation\b|\bsuitability\s+determination\b/i,
+  /\balaska\s+native\b|\bANC\s+(?:shareholder|descendant)|\bshareholders?\s+(?:of|in)\s+[A-Z][\w\s,.]{0,40}\b(?:corporation|inc)\b|\btribal(?:ly)?\s+owned\b|\b8\s?\(a\)/i,
+  /\b(?:federal|government)\s+(?:client|customer|agenc(?:y|ies)|program|project|contract|sector|civilian|health\s+agency)s?\b|\bfederal\s+government\b/i,
+  /\bdepartment\s+of\s+(?:defense|veterans\s+affairs|homeland\s+security|state|energy|justice|the\s+(?:army|navy|air\s+force|treasury|interior))\b|\b(?:DoD|USCIS|CBP|FEMA|FAA|NIH|CDC)\b/,
+  /\bcenters\s+for\s+medicare\b|\bveterans\s+affairs\b|\b(?:U\.?S\.?|united\s+states)\s+(?:army|navy|air\s+force|marine\s+corps|coast\s+guard|space\s+force)\b/i
+];
+const FED_BOILERPLATE_RE =
+  /\bequal\s+(?:employment\s+)?opportunity\b|\be-?verify\b|\bvevraa\b|\baffirmative\s+action\b|\bprotected\s+veteran|\bofccp\b|\bdiscriminat\w*|\bpay\s+transparency\b|\bfederal,\s+state(?:,)?\s+(?:and|or)\s+local\b|\bas\s+a\s+federal\s+contractor\b|\bapplicable\s+(?:federal|law)|\bsocial\s+security\s+administration\b/i;
+const FED_NOT_CLEARANCE_RE = /\bfingerprint\w*[-\s]+(?:based\s+)?(?:background\s+)?clearance\b|\bclearance\s+from\s+HR\b|\bmedical\s+clearance\b|\bcredit\s+clearance\b/i;
+
+/** Evidence text when the row looks like a federal / government-contractor project, else "". */
+export function detectFederalProject({ title = "", company = "", jdText = "" } = {}) {
+  const t = String(title || "");
+  if (FED_TITLE_RE.test(t) && !/\bfederal\s+university\b/i.test(t)) return `title ${quoteEvidence(t, 90)}`;
+  const c = String(company || "").trim();
+  const cl = c.toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ");
+  if (c && FED_COMPANY_RE.test(c) && !FED_COMPANY_NOT_RE.test(c)) return `company ${quoteEvidence(c, 60)}`;
+  if (cl && GOV_CONTRACTORS.some((n) => cl === n || cl.startsWith(`${n} `))) {
+    return `company ${quoteEvidence(c, 60)} (government contractor)`;
+  }
+  const jd = String(jdText || "");
+  for (const re of FED_JD_RES) {
+    const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+    for (const m of jd.matchAll(g)) {
+      const sentence = sentenceAt(jd, m.index);
+      if (FED_BOILERPLATE_RE.test(sentence) || FED_NOT_CLEARANCE_RE.test(sentence)) continue;
+      return quoteEvidence(sentence, 90);
+    }
+  }
+  return "";
+}
+
+/** Pre-check verdict for the federal-project rule (code `federal_project`, always on). */
+export function federalProjectVerdict(job = {}) {
+  const evidence = detectFederalProject({
+    title: job.title ?? job.jobTitle ?? "",
+    company: job.company ?? job.companyName ?? "",
+    jdText: job.jdText || ""
+  });
+  if (!evidence) return { skip: false, code: "", reason: "" };
+  return { skip: true, code: "federal_project", reason: `federal / government project (${evidence})` };
+}
+
+/* ------------------------------------------------------------------------------------------
  * Clearance the candidate must hold today (2026-12-02): "Looking for candidates with
  * active/past Security Clearance only" was built and sent to apply for a person without one.
  * Fires only when ONE sentence names a clearance as active / current / existing / past /
