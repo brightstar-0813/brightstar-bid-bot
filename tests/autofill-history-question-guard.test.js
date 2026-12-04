@@ -92,8 +92,10 @@ test("history block: an employer question in a text box is never a job summary f
 });
 
 test("history block: the guard runs before any history kind is returned", () => {
-  const fn = /function classifyHistoryField\(el, sectionKind\) \{([\s\S]*?)\n  \}\n/.exec(src);
-  assert.ok(fn, "classifyHistoryField not found");
+  // 12-03: the kind logic lives in classifyHistoryFieldKind; classifyHistoryField wraps it with
+  // the screener-question guard (tests/autofill-screener-question-guard.test.js).
+  const fn = /function classifyHistoryFieldKind\(el, sectionKind\) \{([\s\S]*?)\r?\n  \}\r?\n/.exec(src);
+  assert.ok(fn, "classifyHistoryFieldKind not found");
   const body = fn[1];
   const guardAt = body.indexOf('isHistoryQuestionLabel(rawLabel, el.tagName === "TEXTAREA")) return null;');
   assert.ok(guardAt > 0, "guard missing");

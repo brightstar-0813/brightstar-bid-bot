@@ -2192,6 +2192,9 @@
           continue;
         }
         if (key === "relevantExperience" && /\byears?\b/.test(primary)) continue;
+        // "Bachelor's degree + 5 years …?" / "Do you have a degree in …" are screeners, not the
+        // education entry (Indeed 2026-12-03 typed the degree history into one).
+        if (EDUCATION_ENTRY_KEYS.has(key) && isScreenerQuestionNorm(primary)) continue;
         if (key === "yearsExperience" && /\b(describe|summary|tell us|detail)\b/.test(primary)) {
           continue;
         }
@@ -4667,7 +4670,17 @@
       if (SELECT_LIKE_KEYS.has(key) || isYesNoValue(fillValue) || looksLikeCombobox(el)) {
         const ok = await fillCustomDropdown(el, fillValue, key);
         if (ok) return true;
-        if (isYesNoValue(fillValue) || SELECT_LIKE_KEYS.has(key)) return false;
+        if (isYesNoValue(fillValue) || SELECT_LIKE_KEYS.has(key)) {
+          // Plain free-text box asking a yes/no screener ("Are you a US citizen?"): type the
+          // profile's own Yes / No (Indeed 2026-12-03 left it empty; the AI step skips known keys).
+          const typed = looksLikeCombobox(el)
+            ? ""
+            : freeTextYesNoAnswer(key, fillValue, questionLabelForControl(el) || labelTextForControl(el));
+          if (!typed) return false;
+          const yesNoWriter = onWorkday ? setReactFriendlyValue : setNativeValue;
+          yesNoWriter(el, typed);
+          return Boolean(String(el.value || "").trim());
+        }
         if (looksLikeCombobox(el) && !(key && FREE_TEXT_FILL_KEYS.has(key))) return false;
       }
       const writer = onWorkday ? setReactFriendlyValue : setNativeValue;
@@ -6703,7 +6716,88 @@
   }
   // @pure-end history-question-guard
 
+  // @pure-begin screener-question-guard (tests/autofill-screener-question-guard.test.js runs this block alone)
+  /**
+   * Indeed screener 2026-12-03: "Bachelor's degree + 5 years … Salesforce development?" (free
+   * text) got an education entry ("Certificate of Professional Studies…") because the label said
+   * "degree". A question-shaped label (ends in "?", starts Do / Are / Have / Will / Can …, or asks
+   * about "years") is a screener for the profile yes/no keys / Q&A bank / AI step, never an
+   * education or work history entry field.
+   */
+  const SCREENER_AUX_START_RE = /^(do|does|did|are|is|was|were|have|has|had|will|would|can|could|should|shall|may)\b/;
+
+  function screenerLabelText(label) {
+    return String(label || "")
+      .toLowerCase()
+      .replace(/[‘’`]/g, "'")
+      .replace(/\(\s*(required|optional)\s*\)/g, " ")
+      .replace(/[*✱]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /** Raw label (keeps "?"): question-shaped screener, not an entry field label. */
+  function isScreenerQuestionLabel(label) {
+    const t = screenerLabelText(label);
+    if (!t) return false;
+    if (/\?\s*$/.test(t)) return true;
+    return isScreenerQuestionNorm(t.replace(/[^a-z0-9]+/g, " ").trim());
+  }
+
+  /** Normalized label (no punctuation): yes/no-shaped or a "years" question. */
+  function isScreenerQuestionNorm(norm) {
+    const t = String(norm || "").trim();
+    if (!t) return false;
+    if (SCREENER_AUX_START_RE.test(t)) return true;
+    return /\byears\b/.test(t) && !/\byears? (attended|of attendance)\b/.test(t);
+  }
+
+  /** History entry kinds that take entry TEXT (school / degree / employer names …). */
+  const HISTORY_ENTRY_TEXT_KINDS = new Set(["school", "degree", "fieldOfStudy", "company", "title", "location", "summary"]);
+
+  /** Education keys that hold degree-history text, never an answer to a screener question. */
+  const EDUCATION_ENTRY_KEYS = new Set(["highestDegree", "schoolName", "fieldOfStudy"]);
+
+  /**
+   * Free-text box (textarea) asking a yes/no screener ("Are you a US citizen?") whose profile
+   * key is a choice: the profile's own Yes / No, never a status token ("us_citizen") or a guess.
+   * "" = leave it (no clear profile answer, or not a yes/no question).
+   */
+  function freeTextYesNoAnswer(key, value, label) {
+    const t = screenerLabelText(label);
+    if (!t || !SCREENER_AUX_START_RE.test(t)) return "";
+    const v = String(value ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    if (!v) return "";
+    if (key === "citizenship") {
+      if (!/\b(u ?s|united states|american) citizen/.test(t.replace(/\./g, ""))) return "";
+      if (/\b(prefer not|decline|not wish)\b/.test(v)) return "";
+      if (/^(yes|y|true)$/.test(v)) return "Yes";
+      if (/\b(permanent resident|green card|lpr|visa|h ?1b|ead|employment authorization|non citizen)\b/.test(v)) return "No";
+      if (/^(no|n|false)$/.test(v)) return "No";
+      if (/\b(not|non)\b/.test(v)) return "No";
+      if (/citizen/.test(v)) return "Yes";
+      return "";
+    }
+    if (/^(yes|y|true)$/.test(v)) return "Yes";
+    if (/^(no|n|false)$/.test(v)) return "No";
+    return "";
+  }
+  // @pure-end screener-question-guard
+
   function classifyHistoryField(el, sectionKind) {
+    const kind = classifyHistoryFieldKind(el, sectionKind);
+    if (!kind || !HISTORY_ENTRY_TEXT_KINDS.has(kind)) return kind;
+    const type = (el.type || "").toLowerCase();
+    if (type === "checkbox" || type === "radio") return kind;
+    // Screener questions go to the profile / Q&A bank / AI step, never get entry text.
+    const rawLabel = questionLabelForControl(el) || labelTextForControl(el);
+    return isScreenerQuestionLabel(rawLabel) ? null : kind;
+  }
+
+  function classifyHistoryFieldKind(el, sectionKind) {
     const type = (el.type || "").toLowerCase();
     const rawLabel = questionLabelForControl(el) || labelTextForControl(el);
     const label = normalize(rawLabel);

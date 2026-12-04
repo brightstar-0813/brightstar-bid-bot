@@ -25,6 +25,20 @@ export function smartApplyResumePageKind(url) {
   return "";
 }
 
+/**
+ * SmartApply resume step (12-03): the page pre-selects the resume stored in the Indeed account.
+ * On the selection page the bot uploads the row's *_Resume.pdf once per run (also on hand-off
+ * runs without auto submit), before the normal Continue click.
+ * @param {{url: string, pageKind?: string, swappedThisRun?: boolean, tried?: boolean}} state
+ *   `pageKind` = kind read from the page when the URL does not tell.
+ */
+export function smartApplySelectionUploadNeeded(state = {}) {
+  if (!isSmartApplyUrl(state.url)) return false;
+  if (state.swappedThisRun || state.tried) return false;
+  const kind = smartApplyResumePageKind(state.url) || String(state.pageKind || "");
+  return kind === "selection";
+}
+
 function sameFileName(a, b) {
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   const shown = norm(a);
