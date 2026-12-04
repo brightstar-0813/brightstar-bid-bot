@@ -252,6 +252,8 @@ function isTransientSheetFetchError(err) {
   return /failed to fetch|networkerror|network request failed|load failed/i.test(msg);
 }
 
+const SHEET_FETCH_TIMEOUT_MS = 90_000;
+
 function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -270,25 +272,38 @@ async function postSheetWebApp(webAppUrl, payload) {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let response;
+    let text = "";
+    // The web app runs "as me, anyone can access": no Google cookies needed. Sending them made the
+    // Apps Script redirect hang forever in a profile with several Google logins (Lewis, 2026-12-03),
+    // and the load sat on "Checking Google Sheet…" with no timeout.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SHEET_FETCH_TIMEOUT_MS);
     try {
       response = await fetch(endpoint, {
         method: "POST",
         redirect: "follow",
+        credentials: "omit",
         headers: {
           "Content-Type": "text/plain;charset=utf-8"
         },
-        body
+        body,
+        signal: controller.signal
       });
+      text = await response.text();
     } catch (fetchErr) {
-      lastFetchErr = fetchErr;
-      if (!isTransientSheetFetchError(fetchErr) || attempt === maxAttempts) {
-        throw fetchErr;
+      const err = controller.signal.aborted
+        ? new Error(`Sheet request timed out after ${Math.round(SHEET_FETCH_TIMEOUT_MS / 1000)} s.`)
+        : fetchErr;
+      lastFetchErr = err;
+      if (!(controller.signal.aborted || isTransientSheetFetchError(fetchErr)) || attempt === maxAttempts) {
+        throw err;
       }
       await sleepMs(400 * attempt);
       continue;
+    } finally {
+      clearTimeout(timer);
     }
 
-    const text = await response.text();
     let parsed = null;
     try {
       parsed = JSON.parse(text);

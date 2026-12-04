@@ -212,8 +212,42 @@ const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io|org)$/;
 const HISTORY_DOTTED_DOMAIN_RE = /[a-z0-9]\.(?:net|com|io|org)(?![a-z0-9.])/i;
 
 /**
+ * Subsidiary / brand → parent employer (user OK 2026-12-04, Q70): Lewis applied to CVS Health,
+ * then an Omnicare (a CVS Health company) row came in and the same-company skip missed it.
+ * Keys and values are companyHistoryWords forms (lower case, suffixes like Inc / Group already
+ * cut). A key matches the whole name or its leading words ("Aetna Better Health of Texas").
+ * Only distinctive names here: a generic word as a key would skip unrelated employers.
+ */
+const PARENT_COMPANY_ALIASES = new Map([
+  ["cvs", "cvs health"],
+  ["cvs pharmacy", "cvs health"],
+  ["cvs caremark", "cvs health"],
+  ["caremark", "cvs health"],
+  ["omnicare", "cvs health"],
+  ["aetna", "cvs health"],
+  ["optum", "unitedhealth"],
+  ["unitedhealthcare", "unitedhealth"],
+  ["united healthcare", "unitedhealth"],
+  ["anthem", "elevance health"],
+  ["carelon", "elevance health"],
+  ["evernorth", "cigna"],
+  ["express scripts", "cigna"]
+]);
+
+/** Parent employer words for a companyHistoryWords key, else the key itself. */
+function parentCompanyWords(key) {
+  if (!key) return key;
+  if (PARENT_COMPANY_ALIASES.has(key)) return PARENT_COMPANY_ALIASES.get(key);
+  for (const [alias, parent] of PARENT_COMPANY_ALIASES) {
+    if (key.startsWith(`${alias} `) && !key.startsWith(`${parent} `)) return parent;
+  }
+  return key;
+}
+
+/**
  * Word form of the history key: normalizeCompanyName plus a few safe equivalences (leading
- * "The", Mgmt / Intl / Svcs, a trailing Net / Com / io / Org). "" for blank / placeholder.
+ * "The", Mgmt / Intl / Svcs, a trailing Net / Com / io / Org) and the parent-company map above.
+ * "" for blank / placeholder.
  */
 function companyHistoryWords(name) {
   if (isPlaceholderCompany(name)) return "";
@@ -226,7 +260,7 @@ function companyHistoryWords(name) {
   const minLeft = HISTORY_DOTTED_DOMAIN_RE.test(String(name || "")) ? 4 : 5;
   if (cut !== key && cut.length >= minLeft) key = cut;
   if (key.length < 2 || key === "the" || isPlaceholderCompany(key)) return "";
-  return key;
+  return parentCompanyWords(key);
 }
 
 /**
