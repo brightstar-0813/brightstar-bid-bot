@@ -43,6 +43,8 @@ test("federal: commercial postings and boilerplate stay in", () => {
     { company: "Navy Federal Credit Union" },
     { company: "FedEx" },
     { company: "Omnicell" },
+    { jdText: "Cynet Systems is a leading technology staffing company serving Fortune 500 companies and government agencies." },
+    { jdText: "Better Impact provides software that helps nonprofits, government agencies, healthcare organizations manage volunteers." },
     { jdText: "We comply with all applicable federal, state and local laws." },
     { jdText: "As a federal contractor, we are subject to VEVRAA." },
     { jdText: "This employer participates in E-Verify and will provide the Department of Homeland Security with information." },

@@ -943,7 +943,8 @@ const FED_JD_RES = [
   /\bts\s?\/\s?sci\b|\bpublic\s+trust\b/i,
   /\bNACI\b|\bMBI\b|\bmoderate\s+background\s+investigation\b|\btier\s+[1-5]\s+(?:background\s+)?investigation\b|\bsuitability\s+determination\b/i,
   /\balaska\s+native\b|\bANC\s+(?:shareholder|descendant)|\bshareholders?\s+(?:of|in)\s+[A-Z][\w\s,.]{0,40}\b(?:corporation|inc)\b|\btribal(?:ly)?\s+owned\b|\b8\s?\(a\)/i,
-  /\b(?:federal|government)\s+(?:client|customer|agenc(?:y|ies)|program|project|contract|sector|civilian|health\s+agency)s?\b|\bfederal\s+government\b/i,
+  // "government agencies" alone is a customer list in company blurbs (Cynet, Better Impact, 12-04) → federal only.
+  /\bfederal\s+(?:client|customer|agenc(?:y|ies)|program|project|contract|sector|civilian|health\s+agency)s?\b|\bgovernment\s+(?:client|customer|program|project|contract)s?\b|\bfederal\s+government\b/i,
   /\bdepartment\s+of\s+(?:defense|veterans\s+affairs|homeland\s+security|state|energy|justice|the\s+(?:army|navy|air\s+force|treasury|interior))\b|\b(?:DoD|USCIS|CBP|FEMA|FAA|NIH|CDC)\b/,
   /\bcenters\s+for\s+medicare\b|\bveterans\s+affairs\b|\b(?:U\.?S\.?|united\s+states)\s+(?:army|navy|air\s+force|marine\s+corps|coast\s+guard|space\s+force)\b/i
 ];
