@@ -2181,9 +2181,13 @@
         ) {
           continue;
         }
+        // "Referral Name or URL" / "Who referred you?" asks for a person or a link, not the source
+        // ("Job Board" went into Lever's optional referral box, 2026-12-04).
+        if (key === "howDidYouHear" && isReferralPersonOrLinkLabel(primary)) continue;
         if (key === "workAuthorized" && /\bsponsorship\b/.test(primary) && !isAuthorizedWithoutSponsorship(primary)) continue;
         if (key === "needsSponsorship" && isAuthorizedWithoutSponsorship(primary)) continue;
         if (key === "workAuthorized" && /\bcitizen/.test(primary)) continue;
+        if (key === "citizenship" && asksSponsorshipNotCitizenship(primary)) continue;
         if (key === "citizenship" && /\b(authorized|eligible)\b/.test(primary) && /\bwork\b/.test(primary) && !/\bcitizen/.test(primary)) {
           continue;
         }
@@ -2577,6 +2581,9 @@
     }
     if (/\bcurrent (job )?title\b/.test(primary) || /\bcurrent position\b/.test(primary)) {
       return workdayPolicyAllowsKey("currentJobTitle") ? "currentJobTitle" : null;
+    }
+    if (asksSponsorshipNotCitizenship(primary)) {
+      return workdayPolicyAllowsKey("needsSponsorship") ? "needsSponsorship" : null;
     }
     if (/\bcitizen/.test(primary) || /\bcitizenship\b/.test(primary) || /\bimmigration status\b/.test(primary)) {
       return workdayPolicyAllowsKey("citizenship") ? "citizenship" : null;
@@ -3142,6 +3149,19 @@
       /\bwithout\b[^.?]{0,40}\bsponsor/.test(s)
     );
   }
+
+  /**
+   * "Will you now or in the future require sponsorship for employment visa status?" is the
+   * sponsorship question even when its label text also carries "citizen" (Gusto 2026-12-04:
+   * routed to citizenship, the US-citizen value became "Yes"). A question that itself asks
+   * "Are you a US citizen …?" stays citizenship.
+   */
+  function asksSponsorshipNotCitizenship(primary) {
+    const s = String(primary || "").toLowerCase();
+    if (!/\b(require|requires|need|needs)\b/.test(s) || !/\bsponsor/.test(s)) return false;
+    if (isAuthorizedWithoutSponsorship(s)) return false;
+    return !/^(are you|is your|what is your|please (select|indicate) your)\b[^?]{0,40}\bcitizen/.test(s.trim());
+  }
   // @pure-end auth-without-sponsorship
 
   // @pure-begin us-country-option (tests/autofill-us-country-option.test.js runs this block alone)
@@ -3320,6 +3340,18 @@
         )
       ];
     if (!match) return false;
+    // Never pick the "Select a country" prompt row, and never re-set a choice that already
+    // fits: Deloitte (Avature) 2026-12-04 reset a selected Country to "Select a country".
+    const current = selectOptions[select.selectedIndex];
+    const currentEmpty = selectedOptionIsEmpty(select);
+    const matchEmpty = selectOptionIsEmpty({
+      text: cleanLabelText(match.textContent || match.value || ""),
+      value: match.value,
+      index: match.index
+    });
+    if (selectKeepsCurrentChoice({ currentEmpty, matchEmpty, sameOption: current === match })) {
+      return !currentEmpty;
+    }
     select.value = match.value;
     select.dispatchEvent(new Event("input", { bubbles: true }));
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -3753,7 +3785,17 @@
     if (el.type === "checkbox") {
       // Greenhouse "question_<id>[]" groups: the value is a number, the option text is the sibling label.
       const ownLabel = isYesNoValue(value) ? "" : choiceLabelByFor(el);
-      const shouldCheck = isYesNoValue(value)
+      // A Yes / No checkbox pair (Lever state-residence question, 2026-12-04): tick only the box
+      // whose own text is the answer — "Yes" used to tick both boxes, "No" left both empty.
+      const pairPick = isYesNoValue(value)
+        ? yesNoPairBoxShouldCheck(
+            [radioOptionLabel(el), choiceLabelByFor(el), String(el.value || "")],
+            wantYes
+          )
+        : null;
+      const shouldCheck = pairPick !== null
+        ? pairPick
+        : isYesNoValue(value)
         ? wantYes
         : optionMatchesAny(optionSide, candidates, key) ||
           optionMatchesAny(label, candidates, key) ||
@@ -4170,6 +4212,7 @@
   function matchYesNoGroupKey(question) {
     const primary = normalize(question);
     if (!primary) return null;
+    if (asksSponsorshipNotCitizenship(primary)) return "needsSponsorship";
     if (/\bcitizen/.test(primary) || /\bcitizenship\b/.test(primary)) return "citizenship";
     if (isAuthorizedWithoutSponsorship(primary)) return "workAuthorized";
     if (/\b(require|need)\b/.test(primary) && /\bsponsorship\b/.test(primary)) {
@@ -4701,7 +4744,8 @@
         if (isYesNoValue(fillValue) || SELECT_LIKE_KEYS.has(key)) {
           // Plain free-text box asking a yes/no screener ("Are you a US citizen?"): type the
           // profile's own Yes / No (Indeed 2026-12-03 left it empty; the AI step skips known keys).
-          const typed = looksLikeCombobox(el)
+          // An "Add note" box under the question is not the answer box (Gusto 2026-12-04).
+          const typed = looksLikeCombobox(el) || isNoteBoxControl(el)
             ? ""
             : freeTextYesNoAnswer(key, fillValue, questionLabelForControl(el) || labelTextForControl(el));
           if (!typed) return false;
@@ -4840,6 +4884,14 @@
   function classifyFileInput(el) {
     let node = el;
     for (let i = 0; i < 8 && node && node !== document.body; i += 1) {
+      // A wrapper around several upload fields is not this field's section: its first heading
+      // belongs to the first field (Oracle HCM 2026-12-04 put the resume into the cover-letter
+      // slot because the shared wrapper's first heading read "Resume").
+      if (node !== el && sharesUploadWrapper(node)) {
+        const kind = uploadKindFromNearestHeadingBefore(node, el);
+        if (kind) return kind;
+        break;
+      }
       const fromAttrs = uploadKindFromText(uploadAttrBlob(node));
       if (fromAttrs) return fromAttrs;
       // Dice / ATS section headings often sit as siblings above the dropzone.
@@ -4866,6 +4918,35 @@
       return "coverLetter";
     }
     return "";
+  }
+
+  /** True when `node` holds more than one file input (a shared wrapper of several upload fields). */
+  function sharesUploadWrapper(node) {
+    try {
+      return (node?.querySelectorAll?.('input[type="file"]')?.length || 0) > 1;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Upload kind of the last heading / label inside `wrapper` that comes before `el`. */
+  function uploadKindFromNearestHeadingBefore(wrapper, el) {
+    let kind = "";
+    try {
+      const nodes = wrapper.querySelectorAll(
+        "h1, h2, h3, h4, h5, legend, label, [class*='title'], [class*='label'], [data-cy*='label']"
+      );
+      for (const n of nodes) {
+        if (n.contains(el)) continue;
+        // Node.DOCUMENT_POSITION_FOLLOWING (4): el comes after this heading.
+        if (!(n.compareDocumentPosition(el) & 4)) break;
+        const k = uploadKindFromText(n.textContent || "");
+        if (k) kind = k;
+      }
+    } catch {
+      return "";
+    }
+    return kind;
   }
 
   function setFileOnInput(input, file) {
@@ -5559,6 +5640,11 @@
       if (isPlaceholderFieldLabel(questionLabel) || isDomChromeQuestionLabel(questionLabel)) continue;
       if (isJunkLearnLabel(questionLabel) || isScanNoiseLabel(questionLabel)) continue;
       if (shouldSkipAiField(el, labelNorm || questionLabel)) continue;
+      // Optional "Add note" boxes and Line 2 boxes: never bank / AI text (2026-12-04).
+      if (isNoteBoxControl(el) || isAddressLineTwoControl(el)) continue;
+      // Twitter / website / referral text fields take a profile link or nothing — never AI or
+      // bank free text (Lever 2026-12-04). Their own hints decide, not the question above.
+      if (ownFieldHints(el).some(isUrlSocialOrReferralHint) || isUrlSocialOrReferralHint(questionLabel)) continue;
 
       const multiline = isMultilineControl(el);
       const key = matchApplicantKeyFromControl(el);
@@ -7506,6 +7592,140 @@
     return false;
   }
 
+  // @pure-begin field-safety-hints (tests/fix-pass-2026-12-04-safety.test.js runs this block alone)
+  /**
+   * An optional note / comment box under a question (Gusto "Add note", 2026-12-04: both got
+   * "yes" because the box inherited the Yes/No question's label). Hints are the box's own
+   * placeholder / aria-label / label / name / id and the "Add note" toggle's text.
+   */
+  function isNoteBoxHint(text) {
+    const t = String(text || "")
+      .toLowerCase()
+      .replace(/[_\-[\].]+/g, " ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/\(\s*optional\s*\)/g, " ")
+      .replace(/[*:]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return false;
+    return /^(\+ ?)?((add|leave|write|enter|type) (a |an |your )?)?(optional )?(note|notes|comment|comments|additional (notes?|comments?))( here)?( \.\.\.|…)?$/.test(t) ||
+      /(^| )(note|notes|comment|comments)$/.test(t) && t.split(" ").length <= 3;
+  }
+
+  /**
+   * Address Line 2 / apartment / suite boxes (Oracle HCM and Deloitte Avature 2026-12-04 got a
+   * copy of Line 1). Hints are label, name, id or autocomplete.
+   */
+  function addressLineTwoHint(text) {
+    const t = String(text || "")
+      .toLowerCase()
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[_\-[\].]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t) return false;
+    return /\b(address ?line ?2|address ?2|addr ?(line)? ?2|line ?2|street ?2|address line two|line two|address2|addressline2|address line2)\b/.test(t) ||
+      /\b(apt|apartment|suite|unit)\b/.test(t) && !/\b(line ?1|address ?1|street|po box|p o box)\b/.test(t);
+  }
+
+  /**
+   * URL / social / referral text fields (Lever 2026-12-04: AI text in "Twitter URL", a resume
+   * bullet in a referral box). Same rule as autofill-junk.js isUrlSocialOrReferralQuestion.
+   */
+  function isUrlSocialOrReferralHint(text) {
+    const t = String(text || "")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .replace(/[_\-[\]]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!t || t.length > 160) return false;
+    if (
+      /\b(twitter|facebook|instagram|github|gitlab|linkedin|dribbble|behance|stack ?overflow|portfolio|personal (website|site|blog)|website|web ?site|homepage|social media|social profile)\b/.test(t) ||
+      /(^|\s)x(\.com)?( profile| handle| url)\b/.test(t)
+    ) {
+      return true;
+    }
+    if (/\b(url|urls|link|links)\b/.test(t) && !/\b(why|describe|explain|tell us)\b/.test(t)) return true;
+    return /\b(referr(al|ed|er|ing)|refer(red)? by|who referred)\b/.test(t);
+  }
+
+  /** "Referral Name or URL" / "Who referred you?" — a person or a link, not a source list. */
+  function isReferralPersonOrLinkLabel(text) {
+    const t = String(text || "").toLowerCase();
+    if (!/\brefer/.test(t)) return false;
+    if (/\b(how|where) did you (hear|find|learn)\b|\bsource\b/.test(t)) return false;
+    return /\b(name|url|link|who|person|employee'?s?|email|contact)\b/.test(t);
+  }
+
+  /**
+   * One box of a Yes / No checkbox pair: true / false when its own option text is a bare Yes or
+   * No, null when it is a single consent-style box (then the old wantYes rule applies).
+   * @param {string[]} ownTexts the box's own option texts (label, label[for], value)
+   */
+  function yesNoPairBoxShouldCheck(ownTexts, wantYes) {
+    for (const raw of ownTexts || []) {
+      const t = String(raw || "").replace(/[*\s.]+$/g, "").trim().toLowerCase();
+      if (/^(yes|y)$/.test(t)) return Boolean(wantYes);
+      if (/^(no|n)$/.test(t)) return !wantYes;
+    }
+    return null;
+  }
+
+  /**
+   * fillSelect guard: keep the current choice when the pick is the empty prompt row or the very
+   * option already selected (no change event that a site could answer with a reset).
+   */
+  function selectKeepsCurrentChoice({ currentEmpty, matchEmpty, sameOption }) {
+    if (matchEmpty) return true;
+    return Boolean(sameOption && !currentEmpty);
+  }
+
+  /** Same street text (case / punctuation / spaces ignored). */
+  function sameStreetText(a, b) {
+    const n = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    return Boolean(n(a)) && n(a) === n(b);
+  }
+  // @pure-end field-safety-hints
+
+  /** Own hint texts of a control (never the question it sits under). */
+  function ownFieldHints(el) {
+    if (!el) return [];
+    return [
+      el.getAttribute?.("placeholder"),
+      el.getAttribute?.("aria-label"),
+      el.getAttribute?.("name"),
+      el.id,
+      el.getAttribute?.("autocomplete"),
+      el.getAttribute?.("data-automation-id"),
+      nearestOwnFieldLabel(el)
+    ]
+      .map((s) => String(s || "").trim())
+      .filter(Boolean);
+  }
+
+  /** Text box behind an "Add note" / "Comments" toggle: never filled by the bot. */
+  function isNoteBoxControl(el) {
+    if (!el || !(el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && /^(text|search|)$/i.test(el.type || "")))) {
+      return false;
+    }
+    if (ownFieldHints(el).some(isNoteBoxHint)) return true;
+    // The toggle link / button right before the box (or its wrapper) reads "Add note".
+    let node = el;
+    for (let i = 0; i < 3 && node; i += 1) {
+      const prev = node.previousElementSibling;
+      if (prev && /^(A|BUTTON|SPAN|LABEL|DIV)$/i.test(prev.tagName) && isNoteBoxHint(prev.textContent || "")) return true;
+      node = node.parentElement;
+      if (node && node.querySelectorAll("input, textarea, select").length > 1) break;
+    }
+    return false;
+  }
+
+  /** Address Line 2 / apartment / suite box (own hints only). */
+  function isAddressLineTwoControl(el) {
+    return ownFieldHints(el).some(addressLineTwoHint);
+  }
+
   async function autofillApplication(
     applicantInfo = {},
     uploadFiles = {},
@@ -7543,8 +7763,13 @@
       if (HISTORY_BLOCK_SKIP_KEYS.has(key) && isInsideFilledHistoryBlock(el)) continue;
       if (addressPicked && ADDRESS_PICK_FILLED_KEYS.has(key)) continue;
       if (standardChoiceDefaultBlocked(el, key, applicantInfo)) continue;
+      // "Add note" boxes under a question stay empty (Gusto typed "yes" in both, 2026-12-04).
+      if (isNoteBoxControl(el)) continue;
+      // Address Line 2 never gets the street (Oracle / Deloitte copied Line 1 into it).
+      if (key === "addressLine1" && isAddressLineTwoControl(el)) continue;
       const value = resolveApplicantValue(applicantInfo, key);
       if (!value) continue;
+      if (key === "addressLine2" && sameStreetText(value, resolveApplicantValue(applicantInfo, "addressLine1"))) continue;
       if (await fillControl(el, value, key)) {
         filled.push({ key, label });
         if (key === "addressLine1") {

@@ -246,3 +246,74 @@ export function contactScreenerAnswer(key, info = {}, options = []) {
   }
   return opts.find((o) => wanted.has(normOpt(o))) || "";
 }
+
+// @pure-begin work-eligibility (tests/fix-pass-2026-12-04-safety.test.js)
+/**
+ * Work-eligibility screeners whose answer is a profile fact (control rule 5), never the Q&A
+ * bank or a model. Gusto 2026-12-04 got "Yes" to "Will you now or in the future require
+ * sponsorship?" for a US citizen and left "Will you be working from within the U.S.?" empty.
+ * @returns {"" | "sponsorship" | "authorized" | "us_location"}
+ */
+function workEligibilityKind(label) {
+  const t = String(label || "")
+    .toLowerCase()
+    .replace(/[‘’`]/g, "'")
+    .replace(/\bu\.\s?s\.(\s?a\.)?/g, "us")
+    .replace(/[^a-z0-9' ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t || t.length > 300) return "";
+  // Follow-ups ("If yes, please explain") are not the screener itself.
+  if (/^(if (yes|no|so)|please (explain|describe|specify|add)|add (a )?note|notes?|comments?)\b/.test(t)) return "";
+  const sponsor = /\bsponsor(ship|ed|ing)?\b|\bh ?1 ?b\b|\bvisa\b/.test(t);
+  const without = /\bwithout\b[^?]{0,40}\bsponsor/.test(t);
+  if (sponsor && !without && /\b(require|requires|required|need|needs|needed|will you|would you|do you|now or in the future)\b/.test(t)) {
+    return "sponsorship";
+  }
+  if (/\b(legally )?(authori[sz]ed|eligible|entitled|permitted)\b[^?]{0,40}\bwork\b|\bwork authori[sz]ation\b|\bright to work\b/.test(t)) {
+    return "authorized";
+  }
+  if (
+    /\b(working|work|located|live|living|reside|residing|based)\b[^?]{0,25}\b(from |in |within |inside )(the )?(us|usa|united states)\b/.test(t) &&
+    !/\b(outside|relocat)/.test(t)
+  ) {
+    return "us_location";
+  }
+  return "";
+}
+
+function isUsCitizenValue(v) {
+  const t = String(v || "").toLowerCase();
+  return /\b(us|u s|united states|american)\b[^,;]{0,12}\bcitizen\b/.test(t.replace(/\./g, " ")) || /^citizen$/.test(t.trim());
+}
+
+function yesNoValue(v) {
+  const t = String(v || "").trim().toLowerCase();
+  if (/^(yes|y|true)$/.test(t)) return "Yes";
+  if (/^(no|n|false)$/.test(t)) return "No";
+  return "";
+}
+
+function isUsCountry(v) {
+  return /^(us|usa|u\.s\.?a?\.?|united states( of america)?|america)$/i.test(String(v || "").trim());
+}
+
+/**
+ * Profile answer for a workEligibilityKind, or "" when the profile does not settle it (the
+ * field stays empty and the row pauses — never a guess).
+ * @param {string} kind
+ * @param {Record<string, string>} info applicantInfo
+ */
+function workEligibilityAnswer(kind, info = {}) {
+  const citizen = isUsCitizenValue(info?.citizenship);
+  if (kind === "sponsorship") return yesNoValue(info?.needsSponsorship) || (citizen ? "No" : "");
+  if (kind === "authorized") return yesNoValue(info?.workAuthorized) || (citizen ? "Yes" : "");
+  if (kind === "us_location") {
+    const hasPlace = Boolean(String(info?.state || "").trim() || String(info?.city || "").trim());
+    return isUsCountry(info?.country) && hasPlace ? "Yes" : "";
+  }
+  return "";
+}
+// @pure-end work-eligibility
+
+export { workEligibilityKind, workEligibilityAnswer };
