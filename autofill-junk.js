@@ -1,5 +1,5 @@
 import { isCoverLetterTextQuestion } from "./cover-letter-source.js";
-import { isPriorEmploymentQuestion } from "./standard-answers.js";
+import { isPriorEmploymentQuestion, isSmsConsentQuestion } from "./standard-answers.js";
 
 /**
  * Heuristics for rejecting polluted Q&A bank entries and learn-mode captures.
@@ -172,7 +172,9 @@ export function shouldExcludeFromAi(label, options = []) {
     shouldExcludeFromAiAndBank(label, options) ||
     isYearsOfExperienceQuestion(label) ||
     // Standard answer No (worked for this company / its affiliates before) — never a model's Yes.
-    isPriorEmploymentQuestion(label)
+    isPriorEmploymentQuestion(label) ||
+    // SMS / text opt-in: the person's smsConsent field only — never a model's Yes.
+    isSmsConsentQuestion(label)
   );
 }
 

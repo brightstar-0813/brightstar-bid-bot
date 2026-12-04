@@ -300,6 +300,7 @@ export const BUILTIN_PROFILES = [
     workAuthorized: "Yes",
     sponsorship: "No",
     hispanicLatino: "No",
+    smsConsent: "Yes",
     signatureTitle: "Senior Salesforce Engineer | Administrator | Certified Data Architect",
     masterResume: AVASH_CHAPAGAIN_MASTER,
     coverLetterPrompt: coverLetterPrompt,
@@ -1400,6 +1401,7 @@ function normalizePerson(p) {
     workAuthorized: "",
     sponsorship: "",
     hispanicLatino: "",
+    smsConsent: "",
     masterResume: "",
     promptTemplate: "",
     coverLetterPrompt: "",
@@ -1451,6 +1453,7 @@ function normalizePerson(p) {
     workAuthorized: p.workAuthorized || "",
     sponsorship: p.sponsorship || "",
     hispanicLatino: p.hispanicLatino || "",
+    smsConsent: normalizeSmsConsent(p.smsConsent),
     masterResume: p.masterResume || "",
     promptTemplate: p.promptTemplate || "",
     coverLetterPrompt: p.coverLetterPrompt || "",
@@ -1703,6 +1706,7 @@ export async function addCustomProfile({
   workAuthorized = "",
   sponsorship = "",
   hispanicLatino = "",
+  smsConsent = "",
   masterResume = "",
   coverLetterPrompt = "",
   resumeFilePrefix = "",
@@ -1788,6 +1792,7 @@ export async function addCustomProfile({
     workAuthorized: seeded.workAuthorized,
     sponsorship: seeded.sponsorship,
     hispanicLatino: String(hispanicLatino || "").trim(),
+    smsConsent: normalizeSmsConsent(smsConsent),
     masterResume: String(masterResume || ""),
     coverLetterPrompt: String(coverLetterPrompt || "").trim(),
     resumeFilePrefix: normalizeResumeFilePrefix(
@@ -1859,6 +1864,7 @@ export async function savePersonProfile(person) {
     workAuthorized: String(person?.workAuthorized || "").trim(),
     sponsorship: String(person?.sponsorship || "").trim(),
     hispanicLatino: String(person?.hispanicLatino || "").trim(),
+    smsConsent: normalizeSmsConsent(person?.smsConsent),
     masterResume: String(person?.masterResume || ""),
     promptTemplate: prompt,
     coverLetterPrompt: cl,
@@ -2169,6 +2175,28 @@ const APPLICANT_KEY_TO_PERSON = {
   hispanicLatino: "hispanicLatino"
 };
 
+/** Stored SMS consent value: "Yes", "No" or "" (unset). */
+export function normalizeSmsConsent(value) {
+  const t = String(value ?? "").trim().toLowerCase();
+  if (t === "yes" || t === "y" || t === "true") return "Yes";
+  if (t === "no" || t === "n" || t === "false") return "No";
+  return "";
+}
+
+/**
+ * SMS / text-message opt-in answer for a person (user rule 2026-12-04): the person's own
+ * `smsConsent`, else the built-in profile with the same id (saved custom copies predate the
+ * field), else "No". Only a resolved "Yes" ever opts in.
+ * @returns {"Yes" | "No"}
+ */
+export function resolveSmsConsent(person = {}) {
+  const own = normalizeSmsConsent(person?.smsConsent);
+  if (own) return own;
+  const id = String(person?.id || "").trim();
+  const builtin = id ? BUILTIN_PROFILES.find((b) => b.id === id) : null;
+  return normalizeSmsConsent(builtin?.smsConsent) || "No";
+}
+
 function splitPersonName(name) {
   const parts = String(name || "")
     .trim()
@@ -2326,6 +2354,7 @@ function emptyApplicantInfo() {
     earliestStartDate: "",
     backgroundCheckConsent: "",
     drugTestConsent: "",
+    smsConsent: "no",
     termsConsent: "yes",
     howDidYouHear: "",
     signatureName: "",
@@ -2464,6 +2493,8 @@ export function personToApplicantInfo(person = {}) {
   // The fill only routes CONSENT questions here (screeningConsentKind), never "ever failed …".
   if (!String(info.backgroundCheckConsent || "").trim()) info.backgroundCheckConsent = "yes";
   if (!String(info.drugTestConsent || "").trim()) info.drugTestConsent = "yes";
+  // SMS / text-message opt-in: per person (smsConsent → built-in with the same id → No).
+  info.smsConsent = resolveSmsConsent(person) === "Yes" ? "yes" : "no";
 
   // Compensation: only fill when person extras explicitly provide values.
   if (!String(info.salaryExpectation || "").trim()) {

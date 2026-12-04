@@ -39,6 +39,8 @@ import {
   isCompensationQuestion,
   isPriorEmploymentQuestion,
   isScreeningConsentQuestion,
+  isSmsConsentQuestion,
+  smsConsentAnswer,
   PRIOR_EMPLOYMENT_ANSWER,
   SCREENING_CONSENT_ANSWER,
   contactScreenerAnswer,
@@ -1867,6 +1869,17 @@ async function resolveQuestionAnswers(
       const opts = choice ? q.options || [] : [];
       if (choice && (!opts.length || choiceAnswerMatchesOptions(PRIOR_EMPLOYMENT_ANSWER, opts))) {
         resolved.push({ id: q.id, answer: PRIOR_EMPLOYMENT_ANSWER, source: "standard", options: opts });
+        extraHits += 1;
+      }
+      continue;
+    }
+    // SMS / text-message opt-in → the person's smsConsent (Yes only when the resolved profile
+    // value is Yes, else No); never the bank's or a model's answer.
+    if (isSmsConsentQuestion(q.label)) {
+      const opts = choice ? q.options || [] : [];
+      const answer = smsConsentAnswer(applicantInfo);
+      if (choice && (!opts.length || choiceAnswerMatchesOptions(answer, opts))) {
+        resolved.push({ id: q.id, answer, source: "standard", options: opts });
         extraHits += 1;
       }
       continue;

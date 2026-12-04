@@ -836,13 +836,15 @@ export function wrapHtmlDocument({ title, css, body }) {
   <style>
 ${css}
     /* Body copy fills the column. Last line stays left so PDF print does not stretch leftover words.
-       Do not hyphenate: Chrome splits words like "enterprise" in the middle of a line. */
+       Never split a word: no hyphenation (not even soft hyphens), no mid-word breaks. */
     p, li {
       text-align: justify;
       text-justify: inter-word;
       text-align-last: left;
-      hyphens: manual;
-      -webkit-hyphens: manual;
+      hyphens: none;
+      -webkit-hyphens: none;
+      word-break: normal;
+      overflow-wrap: normal;
     }
   </style>
 </head>

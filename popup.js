@@ -668,6 +668,7 @@ function ensurePromptsOnPerson(person, { resetEeo = false, resetPrompts = false 
       workAuthorized: "",
       sponsorship: "",
       hispanicLatino: "",
+      smsConsent: "",
       autofillExtras: {}
     };
     next = applyUsApplicantDefaults(next);
@@ -698,6 +699,7 @@ async function persistImportedPerson(merged, { asNew = false } = {}) {
       workAuthorized: person.workAuthorized,
       sponsorship: person.sponsorship,
       hispanicLatino: person.hispanicLatino,
+      smsConsent: person.smsConsent,
       autofillExtras: person.autofillExtras,
       masterResume: person.masterResume,
       requiredExperience: person.requiredExperience,

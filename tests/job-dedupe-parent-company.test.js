@@ -19,6 +19,25 @@ test("subsidiaries share the parent's history key", () => {
   assert.equal(companyHistoryKey("Express Scripts"), companyHistoryKey("The Cigna Group"));
 });
 
+test("COMPANY_ALIAS_GROUPS: CVS family, Koniag variants, Veeam (user list 2026-12-04)", () => {
+  assert.equal(companyNamesMatch("CVS Health", "Omnicare"), true);
+  assert.equal(companyNamesMatch("Oak Street Health", "CVS Pharmacy"), true);
+  assert.equal(companyNamesMatch("Signify Health, Inc.", "Aetna"), true);
+  assert.equal(companyNamesMatch("Caremark", "CVS Caremark"), true);
+  // Koniag subsidiaries match each other, not only the bare parent name.
+  assert.equal(companyNamesMatch("Koniag Professional Services, LLC", "Koniag Government Services"), true);
+  assert.equal(companyNamesMatch("Koniag Management Solutions", "Koniag Government Services"), true);
+  assert.equal(companyHistoryKey("Koniag Government Services"), companyHistoryKey("Koniag"));
+  assert.equal(companyNamesMatch("Veeam Software", "Veeam"), true);
+  const { map } = addAppliedCompanies({}, [{ company: "Koniag Professional Services, LLC", link: "https://k.example/1" }]);
+  assert.ok(findAppliedCompanyInHistory({ company: "Koniag Government Services" }, map, { linkKey: "https://k.example/2" }));
+  // Unrelated employers stay apart.
+  assert.equal(companyNamesMatch("CVS Health", "Walgreens"), false);
+  assert.equal(companyNamesMatch("Omnicare", "Omnicell"), false);
+  assert.equal(companyNamesMatch("Veeam", "Veeam Talent Partners"), false);
+  assert.equal(findAppliedCompanyInHistory({ company: "Walgreens Boots Alliance" }, map), null);
+});
+
 test("unrelated names are not pulled into a parent", () => {
   assert.notEqual(companyHistoryKey("Omnicell"), "cvshealth");
   assert.notEqual(companyHistoryKey("Anthemis"), companyHistoryKey("Elevance Health"));

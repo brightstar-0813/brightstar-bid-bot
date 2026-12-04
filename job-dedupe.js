@@ -212,34 +212,48 @@ const HISTORY_DOMAIN_TAIL_RE = / (?:net|com|io|org)$/;
 const HISTORY_DOTTED_DOMAIN_RE = /[a-z0-9]\.(?:net|com|io|org)(?![a-z0-9.])/i;
 
 /**
- * Subsidiary / brand → parent employer (user OK 2026-12-04, Q70): Lewis applied to CVS Health,
- * then an Omnicare (a CVS Health company) row came in and the same-company skip missed it.
- * Keys and values are companyHistoryWords forms (lower case, suffixes like Inc / Group already
- * cut). A key matches the whole name or its leading words ("Aetna Better Health of Texas").
- * Only distinctive names here: a generic word as a key would skip unrelated employers.
+ * Parent / subsidiary / brand groups = one employer for the "already applied to this company"
+ * checks (user OK 2026-12-04, Q70): an applied CVS Health row, then an Omnicare (a CVS Health
+ * company) row came in and the same-company skip missed it.
+ *
+ * To extend: add a group, or a name to a group. The FIRST name is the canonical employer; every
+ * name is written in companyHistoryWords form (lower case, & → and, suffixes such as Inc / LLC /
+ * Group / Corp already cut, Mgmt / Intl / Svcs spelled out). A name matches the whole employer
+ * name or its leading words ("Aetna Better Health of Texas" → Aetna → CVS Health). Only
+ * distinctive names: a generic word here would merge unrelated employers.
  */
-const PARENT_COMPANY_ALIASES = new Map([
-  ["cvs", "cvs health"],
-  ["cvs pharmacy", "cvs health"],
-  ["cvs caremark", "cvs health"],
-  ["caremark", "cvs health"],
-  ["omnicare", "cvs health"],
-  ["aetna", "cvs health"],
-  ["optum", "unitedhealth"],
-  ["unitedhealthcare", "unitedhealth"],
-  ["united healthcare", "unitedhealth"],
-  ["anthem", "elevance health"],
-  ["carelon", "elevance health"],
-  ["evernorth", "cigna"],
-  ["express scripts", "cigna"]
-]);
+export const COMPANY_ALIAS_GROUPS = [
+  [
+    "cvs health",
+    "cvs",
+    "cvs pharmacy",
+    "cvs caremark",
+    "caremark",
+    "omnicare",
+    "aetna",
+    "oak street health",
+    "signify health"
+  ],
+  ["koniag", "koniag professional services", "koniag management solutions", "koniag government services"],
+  ["veeam", "veeam software"],
+  ["unitedhealth", "optum", "unitedhealthcare", "united healthcare"],
+  ["elevance health", "anthem", "carelon"],
+  ["cigna", "evernorth", "express scripts"]
+];
+
+/** Alias → canonical employer, built from COMPANY_ALIAS_GROUPS. */
+const PARENT_COMPANY_ALIASES = new Map(
+  COMPANY_ALIAS_GROUPS.flatMap(([parent, ...aliases]) => [parent, ...aliases].map((a) => [a, parent]))
+);
 
 /** Parent employer words for a companyHistoryWords key, else the key itself. */
 function parentCompanyWords(key) {
   if (!key) return key;
   if (PARENT_COMPANY_ALIASES.has(key)) return PARENT_COMPANY_ALIASES.get(key);
   for (const [alias, parent] of PARENT_COMPANY_ALIASES) {
-    if (key.startsWith(`${alias} `) && !key.startsWith(`${parent} `)) return parent;
+    // Leading-words variant ("koniag data solutions"), unless the extra words make a staffing
+    // business ("veeam talent partners" stays its own name).
+    if (key.startsWith(`${alias} `) && !STAFFING_TAIL_RE.test(key.slice(alias.length + 1))) return parent;
   }
   return key;
 }

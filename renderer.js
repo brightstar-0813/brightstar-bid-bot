@@ -190,6 +190,10 @@ export function toCoverLetterHtml(rawText) {
     p {
       margin: 0 0 12px 0;
       text-align: justify;
+      hyphens: none;
+      -webkit-hyphens: none;
+      word-break: normal;
+      overflow-wrap: normal;
     }
   </style>
 </head>
