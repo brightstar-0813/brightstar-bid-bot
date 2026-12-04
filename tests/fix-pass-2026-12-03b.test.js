@@ -147,7 +147,9 @@ test("history keys are unchanged (equal-key storage)", () => {
   assert.equal(companyHistoryKey("The Cigna Group"), "cigna");
   assert.equal(companyHistoryKey("Info Origin Inc"), "infoorigin");
   assert.equal(companyHistoryKey("Gaggle.Net"), "gaggle");
-  assert.equal(companyHistoryKey("Koniag Management Solutions"), "koniagmanagementsolutions");
+  // Alias group (2026-12-04): every Koniag company is one employer.
+  assert.equal(companyHistoryKey("Koniag Management Solutions"), "koniag");
+  assert.equal(companyHistoryKey("Salesforce Talent Partners"), "salesforcetalentpartners");
   assert.equal(companyHistoryKey("Company"), "");
 });
 

@@ -16,6 +16,7 @@ import {
   emailBidSheetFields
 } from "./sheets.js";
 import { captureRowsToJobs } from "./sheet-jobs.js";
+import { applyNoWordSplit } from "./pdf-word-split.js";
 import {
   formatSheetSyncStatus,
   reconcileQueueWithSheetRows
@@ -4084,6 +4085,10 @@ p, li {
   text-align: justify !important;
   text-justify: inter-word !important;
   text-align-last: left !important;
+  hyphens: none !important;
+  -webkit-hyphens: none !important;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
 }
 ul { margin-top: 0 !important; margin-bottom: 6px !important; }
 li { margin-bottom: 3px !important; }
@@ -4513,7 +4518,7 @@ async function htmlToPdfBase64(html, { attempts = 3 } = {}) {
             ? "Generating PDF… (click Allow if Chrome asks about debugging)"
             : `Generating PDF… retry ${attempt}/${attempts}`
         );
-        return await htmlToPdfBase64Once(html);
+        return await htmlToPdfBase64Once(applyNoWordSplit(html));
       } catch (err) {
         lastErr = err;
         const msg = String(err?.message || err);
@@ -5122,7 +5127,7 @@ function buildCoverLetterHtml(rawText, contact = {}) {
     color: #000;
     margin: 0;
   }
-  p { margin: 0 0 12px 0; text-align: justify; }
+  p { margin: 0 0 12px 0; text-align: justify; text-align-last: left; hyphens: none; -webkit-hyphens: none; word-break: normal; overflow-wrap: normal; }
   a, a:visited { color: #000; text-decoration: underline; }
   .signature { margin-top: 6px; }
   .signature p { margin: 0 0 2px 0; text-align: left; }

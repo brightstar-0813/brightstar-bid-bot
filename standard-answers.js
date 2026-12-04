@@ -151,6 +151,39 @@ export function isPriorEmploymentQuestion(label, company = "") {
 /** Standard answer for "worked here / for this company before?" (user rule, all profiles). */
 export const PRIOR_EMPLOYMENT_ANSWER = "No";
 
+// @pure-begin sms-consent (same rule as content/autofill.js block sms-consent)
+/**
+ * SMS / text-message opt-in questions ("I agree to receive text messages about my application",
+ * "Do you consent to be contacted via SMS?", "Opt in to text alerts"). The answer is the person's
+ * smsConsent field (profile, else the built-in profile with the same id, else No) — never a
+ * model's or the Q&A bank's Yes. A bare phone / mobile number label is not a consent question.
+ * @returns {boolean}
+ */
+function smsConsentQuestion(label) {
+  const t = String(label || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return false;
+  const sms =
+    /\b(sms|text message|text messages|text messaging|texts|text alerts?|text notifications?|text updates?|via text|by text|through text|mobile messages?|mobile alerts?)\b/.test(t);
+  if (!sms) return false;
+  return /\b(consent|consents|opt in|opt into|optin|agree|agrees|authori[sz]e|permission|subscribe|sign up|wish to receive|want to receive|would like to receive|like to receive|ok to receive|okay to receive|agree to receive|contact(ed)? you|contact me|be contacted|reach (you|me)|may we)\b/.test(t);
+}
+// @pure-end sms-consent
+
+export function isSmsConsentQuestion(label) {
+  return smsConsentQuestion(label);
+}
+
+export { smsConsentQuestion };
+
+/** Resolved applicantInfo.smsConsent ("yes" / "no") → the answer text. Anything else → No. */
+export function smsConsentAnswer(info = {}) {
+  return String(info?.smsConsent || "").trim().toLowerCase() === "yes" ? "Yes" : "No";
+}
+
 const US_STATE_NAMES = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado",
   CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia",

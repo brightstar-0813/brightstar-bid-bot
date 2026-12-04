@@ -35,6 +35,7 @@ export const PERSON_FIELD_GROUPS = {
     "workAuthorized",
     "sponsorship",
     "hispanicLatino",
+    "smsConsent",
     "autofillExtras"
   ],
   resume: ["resumeFilePrefix", "signatureTitle", "masterResume", "requiredExperience"],
@@ -62,6 +63,7 @@ export const PERSON_FIELD_IDS = {
   workAuthorized: "personWorkAuthorized",
   sponsorship: "personSponsorship",
   hispanicLatino: "personHispanicLatino",
+  smsConsent: "personSmsConsent",
   autofillExtras: "personAutofillExtras",
   resumeFilePrefix: "personResumePrefix",
   signatureTitle: "personSignatureTitle",
@@ -149,6 +151,7 @@ export function fillPersonForm(root, person, opts = {}) {
   set("workAuthorized", person.workAuthorized);
   set("sponsorship", person.sponsorship);
   set("hispanicLatino", person.hispanicLatino);
+  set("smsConsent", person.smsConsent || "");
   set("autofillExtras", extrasToText(person.autofillExtras));
   set("resumeFilePrefix", person.resumeFilePrefix || "");
   set("signatureTitle", person.signatureTitle || "");
@@ -229,6 +232,7 @@ export function readPersonFromForm(root, opts = {}) {
     workAuthorized: val("workAuthorized"),
     sponsorship: val("sponsorship"),
     hispanicLatino: val("hispanicLatino"),
+    smsConsent: val("smsConsent"),
     autofillExtras: textToExtras(val("autofillExtras")),
     resumeFilePrefix: normalizeResumeFilePrefix(
       val("resumeFilePrefix"),
@@ -356,6 +360,7 @@ export function mergeExtractedProfileIntoPerson(person, parsed, resumeText, { re
     next.workAuthorized = "";
     next.sponsorship = "";
     next.hispanicLatino = "";
+    next.smsConsent = "";
     next.autofillExtras = {};
   }
   return next;
@@ -408,6 +413,7 @@ export async function savePersonFromForm(root, opts = {}) {
       workAuthorized: person.workAuthorized,
       sponsorship: person.sponsorship,
       hispanicLatino: person.hispanicLatino,
+      smsConsent: person.smsConsent,
       autofillExtras: person.autofillExtras,
       masterResume: person.masterResume,
       requiredExperience: person.requiredExperience,
