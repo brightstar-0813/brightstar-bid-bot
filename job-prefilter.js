@@ -986,6 +986,42 @@ export function federalProjectVerdict(job = {}) {
 }
 
 /* ------------------------------------------------------------------------------------------
+ * Faith / belief attestation (user, 2026-12-04: always skip, every person). Prison Fellowship
+ * asked for a signed Statement of Faith (full legal name). Fires on a statement / confession /
+ * affirmation of faith or belief, a pastor / church reference, or a personal-faith essay —
+ * not on "faith-based" mission blurbs, "good faith", EEO religion clauses or "Faith" as a name.
+ */
+const FAITH_JD_RES = [
+  /\b(?:statement|confession|affirmation|declaration)\s+of\s+(?:faith|belief)\b/i,
+  /\b(?:sign|agree\s+(?:to|with)|affirm|adhere\s+to|attest\s+to|subscribe\s+to)\s+(?:our|the|its)\s+(?:statement\s+of\s+faith|doctrinal\s+statement|beliefs?\s+statement|lifestyle\s+(?:statement|covenant)|community\s+covenant)\b/i,
+  /\bdoctrinal\s+statement\b|\blifestyle\s+covenant\b/i,
+  /\b(?:pastor(?:al)?|church|ministry|spiritual)\s+reference\b/i,
+  /\b(?:personal\s+)?(?:relationship\s+with\s+(?:jesus|christ|god)|testimony\s+of\s+(?:your\s+)?faith|describe\s+your\s+(?:christian\s+)?faith|(?:committed|born[-\s]again|practicing)\s+(?:christian|believer)s?\b)/i
+];
+const FAITH_NOT_RE = /\bgood[-\s]faith\b|\bregardless\s+of\b|\bwithout\s+regard\s+to\b|\bdiscriminat\w*|\bequal\s+(?:employment\s+)?opportunity\b/i;
+
+/** Evidence text when the posting asks for a faith / belief attestation, else "". */
+export function detectFaithAttestation({ title = "", jdText = "" } = {}) {
+  const text = `${String(title || "")}. ${String(jdText || "")}`;
+  for (const re of FAITH_JD_RES) {
+    const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+    for (const m of text.matchAll(g)) {
+      const sentence = sentenceAt(text, m.index);
+      if (FAITH_NOT_RE.test(sentence)) continue;
+      return quoteEvidence(sentence, 90);
+    }
+  }
+  return "";
+}
+
+/** Pre-check verdict for the faith-attestation rule (code `faith_attestation`, always on). */
+export function faithAttestationVerdict(job = {}) {
+  const evidence = detectFaithAttestation({ title: job.title ?? job.jobTitle ?? "", jdText: job.jdText || "" });
+  if (!evidence) return { skip: false, code: "", reason: "" };
+  return { skip: true, code: "faith_attestation", reason: `faith attestation (${evidence})` };
+}
+
+/* ------------------------------------------------------------------------------------------
  * Clearance the candidate must hold today (2026-12-02): "Looking for candidates with
  * active/past Security Clearance only" was built and sent to apply for a person without one.
  * Fires only when ONE sentence names a clearance as active / current / existing / past /
