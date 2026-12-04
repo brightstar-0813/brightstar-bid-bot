@@ -199,6 +199,7 @@ import {
 import {
   prefilterJob,
   hybridOnsiteVerdict,
+  federalProjectVerdict,
   normalizeUsState,
   parseYesNo,
   profileListsClearance,
@@ -2957,6 +2958,18 @@ function precheckVerdictForJob(job, ctx) {
   return prefilterJob(job, ctx);
 }
 
+/**
+ * Federal / government-contractor project (user, 2026-12-04: always skip, every person):
+ * job-prefilter.js federalProjectVerdict, code `federal_project`. Independent of the toggles;
+ * never skips applied rows, forced rebuilds or rows the user restored (precheck_restore).
+ */
+function federalVerdictForJob(job) {
+  if (!job || job.applied || job.forceRebuild || job.precheckOverride) {
+    return { skip: false, code: "", reason: "" };
+  }
+  return federalProjectVerdict(job);
+}
+
 async function appendPrecheckLog(entries = []) {
   if (!entries.length) return;
   const data = await chrome.storage.local.get([PRECHECK_LOG_KEY]);
@@ -3019,6 +3032,7 @@ async function precheckPendingQueue({ dryRun = false, rules, sameCompany, hybrid
     // Already applied to this very job in an earlier run — first, and whatever the toggles say.
     let verdict = sameJobVerdictForJob(j, history);
     if (!verdict.skip && runRules) verdict = precheckVerdictForJob(j, ctx);
+    if (!verdict.skip) verdict = federalVerdictForJob(j);
     if (!verdict.skip && runHybrid) verdict = hybridVerdictForJob(j);
     if (!verdict.skip && runSameCompany) {
       verdict = sameCompanyVerdictForJob(j, queue, person, history);
@@ -3115,6 +3129,7 @@ function formatPrecheckSummary(result = {}) {
     relocation_required: "relocation",
     clearance_required: "clearance",
     hybrid_onsite: "hybrid / on-site",
+    federal_project: "federal project",
     same_company_applied: "company already applied",
     same_job_applied: "same job already applied"
   };
@@ -12211,6 +12226,8 @@ async function runBatchLoop(outputDir) {
         if (!verdict.skip && precheckRulesOn) {
           verdict = precheckVerdictForJob(next, await precheckContextForPerson(activePerson));
         }
+        // Always on (user, 2026-12-04): federal / government-contractor projects.
+        if (!verdict.skip) verdict = federalVerdictForJob(next);
         // Opt-in remote-only: the posting is clearly hybrid / on-site.
         if (!verdict.skip && hybridOn) verdict = hybridVerdictForJob(next);
         // Fresh queue: another row at this employer may have been Applied since Start.
