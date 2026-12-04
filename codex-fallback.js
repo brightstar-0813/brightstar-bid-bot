@@ -32,6 +32,80 @@ export function shouldFallbackCodexToChatgpt(err, backend, batchControl, progres
   return true;
 }
 
+/**
+ * Apply Q&A (required-field answers): total wait for Codex, both attempts (job thread + the one
+ * retry on a new thread) together (12-03). After it the AI tab fallback runs, then the runner's
+ * "required field unanswered" pause.
+ */
+export const CODEX_QA_TOTAL_DEADLINE_MS = 4 * 60 * 1000;
+
+/**
+ * Pause / Stop / Skip pressed after `snapshot` was taken (a flag already set before the wait
+ * started — e.g. a stale Pause outside a batch — does not count).
+ * @param {() => ({ pauseAfterCurrent?: boolean, stop?: boolean, skipCurrent?: boolean } | null | undefined)} readControl
+ */
+export function batchControlAbortCheck(readControl) {
+  const read = () => {
+    try {
+      return readControl() || {};
+    } catch {
+      return {};
+    }
+  };
+  const keys = ["pauseAfterCurrent", "stop", "skipCurrent"];
+  const live = read();
+  const start = Object.fromEntries(keys.map((k) => [k, Boolean(live[k])])); // copy, not the live object
+  return () => {
+    const now = read();
+    return keys.some((k) => Boolean(now[k]) && !start[k]);
+  };
+}
+
+/**
+ * Runs `task()` but gives up after `timeoutMs` (error code "deadline_timeout") or as soon as
+ * `shouldAbort()` turns true (error code "deadline_aborted"). The task itself cannot be
+ * cancelled; its late result / error is swallowed.
+ * @template T
+ * @param {() => Promise<T>} task
+ * @param {{ timeoutMs: number, shouldAbort?: () => boolean, pollMs?: number, label?: string }} opts
+ * @returns {Promise<T>}
+ */
+export function raceWithDeadline(task, { timeoutMs, shouldAbort = () => false, pollMs = 500, label = "Task" } = {}) {
+  const fail = (code, message) => Object.assign(new Error(message), { code });
+  const secs = Math.round(Math.max(0, Number(timeoutMs) || 0) / 1000);
+  if (!(Number(timeoutMs) > 0)) {
+    return Promise.reject(fail("deadline_timeout", `${label} timed out after ${secs}s.`));
+  }
+  if (shouldAbort()) return Promise.reject(fail("deadline_aborted", `${label} wait stopped (Pause / Stop).`));
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      fn(value);
+    };
+    const timer = setTimeout(
+      () => finish(reject, fail("deadline_timeout", `${label} timed out after ${secs}s.`)),
+      Number(timeoutMs)
+    );
+    const poll = setInterval(() => {
+      if (shouldAbort()) finish(reject, fail("deadline_aborted", `${label} wait stopped (Pause / Stop).`));
+    }, Math.max(20, Number(pollMs) || 500));
+    let p;
+    try {
+      p = Promise.resolve(task());
+    } catch (err) {
+      p = Promise.reject(err);
+    }
+    p.then(
+      (v) => finish(resolve, v),
+      (e) => finish(reject, e)
+    );
+  });
+}
+
 /** One-line reason for the status bar: "Codex failed (<reason>)". */
 export function codexFailureReason(err, max = 80) {
   const raw = String(err?.message ?? err ?? "").trim();
