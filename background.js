@@ -200,6 +200,7 @@ import {
   prefilterJob,
   hybridOnsiteVerdict,
   federalProjectVerdict,
+  faithAttestationVerdict,
   normalizeUsState,
   parseYesNo,
   profileListsClearance,
@@ -2967,7 +2968,10 @@ function federalVerdictForJob(job) {
   if (!job || job.applied || job.forceRebuild || job.precheckOverride) {
     return { skip: false, code: "", reason: "" };
   }
-  return federalProjectVerdict(job);
+  const fed = federalProjectVerdict(job);
+  if (fed.skip) return fed;
+  // Faith / belief attestation (Statement of Faith …; user, 2026-12-04: always skip).
+  return faithAttestationVerdict(job);
 }
 
 async function appendPrecheckLog(entries = []) {
@@ -3130,6 +3134,7 @@ function formatPrecheckSummary(result = {}) {
     clearance_required: "clearance",
     hybrid_onsite: "hybrid / on-site",
     federal_project: "federal project",
+    faith_attestation: "faith attestation",
     same_company_applied: "company already applied",
     same_job_applied: "same job already applied"
   };
