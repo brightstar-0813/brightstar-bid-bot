@@ -41,6 +41,8 @@ import {
   isScreeningConsentQuestion,
   isSmsConsentQuestion,
   smsConsentAnswer,
+  workEligibilityAnswer,
+  workEligibilityKind,
   PRIOR_EMPLOYMENT_ANSWER,
   SCREENING_CONSENT_ANSWER,
   contactScreenerAnswer,
@@ -1880,6 +1882,19 @@ async function resolveQuestionAnswers(
       const answer = smsConsentAnswer(applicantInfo);
       if (choice && (!opts.length || choiceAnswerMatchesOptions(answer, opts))) {
         resolved.push({ id: q.id, answer, source: "standard", options: opts });
+        extraHits += 1;
+      }
+      continue;
+    }
+    // Work eligibility (sponsorship / authorized to work / working from within the US) → the
+    // profile's value only; never the bank or a model (Gusto 2026-12-04 got sponsorship "Yes"
+    // for a US citizen). Free-text boxes and unsettled values stay empty (the row pauses).
+    const eligibilityKind = workEligibilityKind(q.label);
+    if (eligibilityKind) {
+      const opts = choice ? q.options || [] : [];
+      const answer = workEligibilityAnswer(eligibilityKind, applicantInfo);
+      if (choice && answer && (!opts.length || choiceAnswerMatchesOptions(answer, opts))) {
+        resolved.push({ id: q.id, answer, source: "profile", options: opts });
         extraHits += 1;
       }
       continue;

@@ -1,5 +1,5 @@
 import { isCoverLetterTextQuestion } from "./cover-letter-source.js";
-import { isPriorEmploymentQuestion, isSmsConsentQuestion } from "./standard-answers.js";
+import { isPriorEmploymentQuestion, isSmsConsentQuestion, workEligibilityKind } from "./standard-answers.js";
 
 /**
  * Heuristics for rejecting polluted Q&A bank entries and learn-mode captures.
@@ -86,8 +86,47 @@ export function shouldExcludeFromAiAndBank(label, options = []) {
     isSensitiveProfileQuestion(label) ||
     hasEeoChoiceOptions(options) ||
     // A cover letter is this row's own letter only (cover-letter-source.js), never bank / AI.
-    isCoverLetterTextQuestion({ label, options: Array.isArray(options) ? options : [] })
+    isCoverLetterTextQuestion({ label, options: Array.isArray(options) ? options : [] }) ||
+    // Sponsorship / work authorization / working from within the US: profile value only.
+    Boolean(workEligibilityKind(label)) ||
+    // "How many core values do we have?": a quiz about the employer, never AI / bank fiction.
+    isCompanyCultureQuizQuestion(label) ||
+    // Twitter / GitHub / website / referral text fields: profile value or empty, never free
+    // text. Choice questions ("Were you referred by an employee?") keep their normal path.
+    (!(Array.isArray(options) && options.length) && isUrlSocialOrReferralQuestion(label))
   );
+}
+
+/**
+ * Quiz questions about the employer's own culture ("How many core values do we have?", "Which
+ * of our values resonates most with you?", 2026-12-04). The answer is a fact about the company
+ * the bot cannot check, so AI and the bank never answer them; the field stays empty.
+ * "Why our mission?" stays a motivation question.
+ */
+export function isCompanyCultureQuizQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || "")).toLowerCase().replace(/[‘’`]/g, "'");
+  if (!t) return false;
+  if (/\b(our|company|company's|core|corporate|cultural)\s+(core\s+)?(values|principles|tenets)\b/.test(t)) return true;
+  if (/\bhow many\b[^?.]{0,30}\b(values|principles|tenets|pillars)\b/.test(t)) return true;
+  return /\b(leadership principles|culture code|which of (our|the company's|these) (values|principles))\b/.test(t);
+}
+
+/**
+ * URL / social / referral fields (Lever 2026-12-04: AI text in "Twitter URL", a resume bullet in
+ * a referral box, "Job Board" in "Referral Name or URL"). Profile links fill them by key; nothing
+ * else ever goes in, never AI or bank free text.
+ */
+export function isUrlSocialOrReferralQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || "")).toLowerCase();
+  if (!t || t.length > 160) return false;
+  if (
+    /\b(twitter|facebook|instagram|github|gitlab|linkedin|dribbble|behance|stack ?overflow|portfolio|personal (website|site|blog)|website|web ?site|homepage|social media|social profile)\b/.test(t) ||
+    /(^|\s)x(\.com)?( profile| handle| url)\b/.test(t)
+  ) {
+    return true;
+  }
+  if (/\b(url|urls|link|links)\b/.test(t) && !/\b(why|describe|explain|tell us)\b/.test(t)) return true;
+  return /\b(referr(al|ed|er|ing)|refer(red)? by|who referred)\b/.test(t);
 }
 
 /**
