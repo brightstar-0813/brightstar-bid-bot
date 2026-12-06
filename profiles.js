@@ -2507,6 +2507,12 @@ export function personToApplicantInfo(person = {}) {
       extras["hourly rate"] || extras["desired hourly"] || extras.hourly || ""
     ).trim();
   }
+  // Willing to travel (Lever 12-04 travel select): the person's own field or profile extra only.
+  if (!String(info.willingToTravel || "").trim()) {
+    info.willingToTravel = String(
+      person.willingToTravel || extras["willing to travel"] || extras.travel || ""
+    ).trim();
+  }
 
   return info;
 }

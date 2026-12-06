@@ -41,6 +41,10 @@ import {
   isScreeningConsentQuestion,
   isSmsConsentQuestion,
   smsConsentAnswer,
+  isStartDateQuestion,
+  startDateAnswer,
+  stateResidenceAnswer,
+  stateResidenceStates,
   workEligibilityAnswer,
   workEligibilityKind,
   PRIOR_EMPLOYMENT_ANSWER,
@@ -1886,6 +1890,29 @@ async function resolveQuestionAnswers(
       }
       continue;
     }
+    // Start date / date available → standard answer "immediately": today's date in a text /
+    // date field, the Immediately / ASAP option in a choice (Paylocity 12-04 got "To Be
+    // Confirmed" from a model). No such option → left for the bank / user, never AI.
+    if (isStartDateQuestion(q.label)) {
+      const opts = choice ? q.options || [] : [];
+      const answer = startDateAnswer(choice ? opts : [], new Date());
+      if (answer && (!choice || !opts.length || choiceAnswerMatchesOptions(answer, opts))) {
+        resolved.push({ id: q.id, answer, source: "standard", ...(choice ? { options: opts } : {}) });
+        extraHits += 1;
+      }
+      continue;
+    }
+    // "Do you reside in New York?" → Yes / No from the profile's state (Lever 12-04 left the
+    // NY-residence pair empty). Choice fields only; no profile state → left alone.
+    if (choice && stateResidenceStates(q.label).length) {
+      const opts = q.options || [];
+      const answer = stateResidenceAnswer(q.label, applicantInfo);
+      if (answer && (!opts.length || choiceAnswerMatchesOptions(answer, opts))) {
+        resolved.push({ id: q.id, answer, source: "profile", options: opts });
+        extraHits += 1;
+      }
+      continue;
+    }
     // Work eligibility (sponsorship / authorized to work / working from within the US) → the
     // profile's value only; never the bank or a model (Gusto 2026-12-04 got sponsorship "Yes"
     // for a US citizen). Free-text boxes and unsettled values stay empty (the row pauses).
@@ -1918,7 +1945,8 @@ async function resolveQuestionAnswers(
       !choice && isCertificationQuestion(q.label)
         ? answerCertificationQuestion(q.label, certs)
         : "";
-    if (certAnswer) {
+    // "How many years have you held X?" takes a count; a certification sentence is no answer.
+    if (certAnswer && !isJunkAutofillAnswer(certAnswer, { questionLabel: q.label })) {
       resolved.push({ id: q.id, answer: certAnswer, source: "profile" });
       saveQa({
         profileId: profileId || "",

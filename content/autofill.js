@@ -584,6 +584,8 @@
       "ethics official and recused"
     ],
     willingToRelocate: ["relocate", "willing to relocate", "relocation"],
+    // Profile willingToTravel only (Lever 12-04 travel select); empty profile → left alone.
+    willingToTravel: ["willing to travel", "able to travel", "travel required", "travel requirement", "travel up to", "require travel", "requires travel"],
     over18: ["over 18", "at least 18", "18 years of age", "age of majority"],
     felonyConviction: ["felony", "criminal conviction", "convicted of a crime", "criminal record"],
     felonyExplanation: ["please explain", "conviction explanation", "explain your"],
@@ -673,6 +675,9 @@
     earliestStartDate: [
       "start date",
       "earliest start",
+      "date available",
+      "available start date",
+      "availability date",
       "available to start",
       "when can you start",
       "when are you available to start"
@@ -785,6 +790,7 @@
     "governmentEmployee",
     "governmentEthicsRecusal",
     "willingToRelocate",
+    "willingToTravel",
     "over18",
     "felonyConviction",
     "felonyExplanation",
@@ -900,6 +906,7 @@
     "needsSponsorship",
     "postEmploymentRestrictions",
     "willingToRelocate",
+    "willingToTravel",
     "over18",
     "felonyConviction",
     "backgroundCheckConsent",
@@ -954,6 +961,7 @@
     workAuthorized: { yes: ["Yes"], no: ["No"] },
     needsSponsorship: { yes: ["Yes"], no: ["No"] },
     willingToRelocate: { yes: ["Yes"], no: ["No"] },
+    willingToTravel: { yes: ["Yes"], no: ["No"] },
     over18: { yes: ["Yes"], no: ["No"] },
     felonyConviction: { yes: ["Yes"], no: ["No"] },
     backgroundCheckConsent: { yes: ["Yes"], no: ["No"] },
@@ -1608,8 +1616,18 @@
     if (!currentValue && (isReactSelectInput(el) || looksLikeCombobox(el) || inferFieldType(el) === "select")) {
       currentValue = readReactSelectValue(el);
     }
-    // Greenhouse / custom selects sometimes mirror the chosen text in a sibling.
-    if (!currentValue) {
+    // Greenhouse / custom selects sometimes mirror the chosen text in a sibling. Typed inputs
+    // (phone beside a country-code select) never borrow it (Ashby 12-04).
+    if (
+      !currentValue &&
+      selectMirrorAppliesTo({
+        tag: el.tagName,
+        type: el.type,
+        role: el.getAttribute?.("role"),
+        popup: el.getAttribute?.("aria-haspopup"),
+        selectLike: isReactSelectInput(el) || looksLikeCombobox(el)
+      })
+    ) {
       const wrap =
         el.closest?.(".select, .select-shell, [data-provides='select'], [class*='select']") || el.parentElement;
       const mirror = cleanLabelText(
@@ -2205,6 +2223,8 @@
         // "Bachelor's degree + 5 years …?" / "Do you have a degree in …" are screeners, not the
         // education entry (Indeed 2026-12-03 typed the degree history into one).
         if (EDUCATION_ENTRY_KEYS.has(key) && isScreenerQuestionNorm(primary)) continue;
+        // "Mobile carrier" / "Wireless provider" is not the number (Lever 12-04 typed the phone).
+        if ((key === "phone" || key === "phoneDeviceType") && isPhoneCarrierLabel(primary)) continue;
         if (key === "yearsExperience" && /\b(describe|summary|tell us|detail)\b/.test(primary)) {
           continue;
         }
@@ -2506,6 +2526,8 @@
 
   function matchApplicantKeyFromControl(el) {
     const inputType = String(el.type || "").toLowerCase();
+    // A carrier / provider box never takes the phone, even when typed "tel" (Lever 12-04).
+    if (isPhoneCarrierLabel(labelTextForControl(el) || el.getAttribute?.("aria-label") || el.name || "")) return null;
     if (inputType === "email") {
       return workdayPolicyAllowsKey("email") ? "email" : null;
     }
@@ -4223,6 +4245,7 @@
     }
     if (/\bcountry where the job is located\b/.test(primary)) return "workAuthorized";
     if (/\brelocate\b/.test(primary)) return "willingToRelocate";
+    if (/\b(willing|able|open) to travel\b/.test(primary)) return "willingToTravel";
     if (/\bover 18\b|\bat least 18\b/.test(primary)) return "over18";
     return matchApplicantKey(primary, primary);
   }
@@ -4336,6 +4359,16 @@
     const usable = (label) =>
       !(skipSpecificDate && /specific date/.test(normalize(label))) &&
       !(key && EEO_FILL_KEYS.has(key) && isEeoDeclineText(label));
+    // EEO / self-ID chips and pills (Oracle HCM, Ashby 12-04 left gender, race and veteran
+    // empty): the profile token ("not_veteran", "asian") never equals the option text, so match
+    // through the per-key option lists like selects do. A decline-type value is no answer.
+    if (key && EEO_FILL_KEYS.has(key)) {
+      const candidates = expandValueCandidates(key, want);
+      if (!candidates.length) return false;
+      const eeoIdx = pickOptionIndex(labels, candidates, key);
+      if (eeoIdx >= 0 && usable(labels[eeoIdx])) return clickChip(group.buttons[eeoIdx]);
+      return false;
+    }
     let idx = labels.findIndex((label) => usable(label) && optionMatches(label, want));
     if (idx < 0 && Number.isFinite(wantNum)) {
       idx = labels.findIndex((label) => parseDollarAmount(label) === wantNum);
@@ -4656,6 +4689,8 @@
     if (value == null || String(value).trim() === "") return false;
     // A "decline" EEO profile value is no answer: leave the field for the self-ID gate / user.
     if (key && EEO_FILL_KEYS.has(key) && isEeoDeclineToken(value)) return false;
+    // "To Be Confirmed" / "Not provided" / "TBD" are never written (Paylocity 12-04).
+    if (isPlaceholderValueText(value)) return false;
     if (el.disabled || el.readOnly) return false;
     if (isEditorChrome(el) && !isRichTextEditor(el)) return false;
     const tag = el.tagName.toLowerCase();
@@ -6327,7 +6362,7 @@
   function resolveApplicantValue(applicantInfo, key) {
     if (key === "raceEthnicity") raceEthnicityDetailText = String(applicantInfo?.raceEthnicityDetail || "");
     const direct = applicantInfo?.[key];
-    if (direct != null && String(direct).trim()) return String(direct).trim();
+    if (direct != null && String(direct).trim() && !isPlaceholderValueText(direct)) return String(direct).trim();
     if (key === "timeZone") {
       // US profiles only; a state the table does not know stays unanswered.
       const country = String(applicantInfo?.country || "").trim();
@@ -7688,6 +7723,53 @@
   }
   // @pure-end field-safety-hints
 
+  // @pure-begin fill-value-sanity (tests/fix-pass-2026-12-05-safety.test.js runs this block alone)
+  /**
+   * Only select-like controls may borrow a "chosen value" mirror from their wrapper. A phone input
+   * beside a country-code select read the country chip as its own value (Ashby 12-04: phone
+   * counted as filled and skipped).
+   * @param {{ tag?: string, type?: string, role?: string, popup?: string, selectLike?: boolean }} c
+   */
+  function selectMirrorAppliesTo(c = {}) {
+    const tag = String(c.tag || "").toLowerCase();
+    const type = String(c.type || "text").toLowerCase();
+    const role = String(c.role || "").toLowerCase();
+    if (c.selectLike || tag === "select" || role === "combobox" || role === "listbox") return true;
+    if (String(c.popup || "").toLowerCase() === "listbox") return true;
+    if (tag === "textarea") return false;
+    if (tag === "input" && /^(text|tel|email|number|url|search|date|password)$/.test(type)) return false;
+    return tag !== "input";
+  }
+
+  /** A value that is only the field's own placeholder ("(555) 555-5555", "Type here") is empty. */
+  function valueEchoesPlaceholder(value, placeholder) {
+    const n = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+    return Boolean(n(value)) && n(value) === n(placeholder);
+  }
+
+  /** "Mobile carrier" / "Wireless provider": not the phone number itself (Lever 12-04). */
+  function isPhoneCarrierLabel(text) {
+    // Short labels only: SMS consent blurbs ("rates from your carrier may apply") are not labels.
+    if (String(text || "").length > 80) return false;
+    return /\b(carrier|wireless provider|mobile provider|cell(ular)? provider|phone provider|service provider|network provider)\b/i.test(
+      String(text || "")
+    );
+  }
+
+  /** Stand-in values ("To Be Confirmed", "Not provided", "TBD") are never typed (Paylocity 12-04). */
+  function isPlaceholderValueText(text) {
+    const t = String(text || "")
+      .trim()
+      .replace(/[.!]+$/, "")
+      .trim();
+    if (!t) return false;
+    if (/^\[[^\]]{1,60}\]$/.test(t) || /^<[^>]{1,60}>$/.test(t) || /^\{\{?[^}]{1,60}\}?\}$/.test(t)) return true;
+    return /^(to be (confirmed|determined|decided|provided|advised|discussed|announced)|tbd|tbc|tba|not (provided|specified|available|known|given)|unknown|placeholder|insert [a-z ]{1,30}|your (answer|response) here|enter [a-z ]{1,30} here|x{3,}|lorem ipsum.*)$/i.test(
+      t
+    );
+  }
+  // @pure-end fill-value-sanity
+
   /** Own hint texts of a control (never the question it sits under). */
   function ownFieldHints(el) {
     if (!el) return [];
@@ -8409,12 +8491,23 @@
     return false;
   }
 
+  /**
+   * Field name for a gap message: the label or question, never the placeholder ("(555) 555-5555"
+   * was reported as if it were the field, Ashby 12-04).
+   */
+  function gapLabelForControl(el) {
+    const ph = el?.getAttribute?.("placeholder") || "";
+    let label = cleanLabelText(labelTextForControl(el) || "");
+    if (!label || valueEchoesPlaceholder(label, ph)) label = cleanLabelText(questionTextForAi(el) || "");
+    return valueEchoesPlaceholder(label, ph) ? "" : label;
+  }
+
   function detectValidationIssue() {
     const invalid = queryAllDeep(
       'input:invalid, textarea:invalid, select:invalid, [aria-invalid="true"]'
     ).find((el) => isElVisible(el) && !isCustomSelectShowingChoice(el));
     if (invalid) {
-      const label = cleanLabelText(labelTextForControl(invalid) || questionTextForAi(invalid));
+      const label = gapLabelForControl(invalid);
       return label
         ? `Required or invalid answer needs review: ${label.slice(0, 120)}`
         : "A required or invalid answer needs review.";
@@ -8424,7 +8517,7 @@
       (el) => isControlRequired(el) && requiredControlIsEmpty(el) && !isCustomSelectShowingChoice(el)
     );
     if (required) {
-      const label = cleanLabelText(labelTextForControl(required) || questionTextForAi(required));
+      const label = gapLabelForControl(required);
       return label
         ? `Required answer is missing: ${label.slice(0, 120)}`
         : "A required answer is missing.";
@@ -8549,7 +8642,9 @@
       if (!el.checked) return "";
       return cleanLabelText(radioOptionLabel(el) || el.value);
     }
-    return String(el.value ?? "").trim();
+    const v = String(el.value ?? "").trim();
+    // A value equal to the placeholder (masked phone widgets) is no answer (Ashby 12-04).
+    return valueEchoesPlaceholder(v, el.getAttribute?.("placeholder")) ? "" : v;
   }
 
   /**

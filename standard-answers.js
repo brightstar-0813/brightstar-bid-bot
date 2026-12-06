@@ -317,3 +317,87 @@ function workEligibilityAnswer(kind, info = {}) {
 // @pure-end work-eligibility
 
 export { workEligibilityKind, workEligibilityAnswer };
+
+/**
+ * "Earliest start date" / "Date available" / "When can you start?" — standard answer: immediately
+ * (today). Paylocity 12-04 got "To Be Confirmed" from a model. Follow-ups ("If you need notice,
+ * explain") and end dates are not start-date questions.
+ * @param {string} label
+ */
+export function isStartDateQuestion(label) {
+  const t = String(label || "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!t || t.length > 200) return false;
+  if (/\b(end date|graduat|notice period|explain|describe|why|reason|shift|schedule|hours)\b/.test(t)) return false;
+  return /\b((earliest|available|availability|desired|anticipated|possible|preferred|expected) (start|starting) date|start date|date (you are |you're )?available( to start)?|available (start )?date|availability date|when (can|could|would) you (start|begin|join)|when are you available to (start|begin|join)|how soon (can|could) you (start|begin|join))\b/.test(
+    t
+  );
+}
+
+/**
+ * Start-date answer: today's date (MM/DD/YYYY) for text / date fields, or the "immediately /
+ * ASAP / right away" option for choice fields ("" when no such option — then the field stays
+ * for the user). @param {string[]} [options] @param {Date} [now]
+ */
+export function startDateAnswer(options = [], now = new Date()) {
+  const opts = Array.isArray(options) ? options.map((o) => String(o || "").trim()).filter(Boolean) : [];
+  if (opts.length) {
+    return opts.find((o) => /\b(immediate(ly)?|asap|as soon as possible|right away|now|today)\b/i.test(o)) || "";
+  }
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  return `${mm}/${dd}/${now.getFullYear()}`;
+}
+
+/**
+ * US states a residence screener names: "Do you reside in New York?", "Are you a resident of
+ * California or Colorado?" (Lever 12-04: the NY-residence Yes/No pair stayed empty). [] when the
+ * label is no state-residence question (relocation, "willing to", "plan to" are not residence).
+ * @param {string} label
+ * @returns {string[]} state codes
+ */
+export function stateResidenceStates(label) {
+  let t = String(label || "")
+    .toLowerCase()
+    .replace(/[‘’`]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t || t.length > 240) return [];
+  if (/\b(relocat|willing|plan(ning)? to|intend|commute|travel|licens|regist|certif|ever|previously|work(ed)? in)\b/.test(t)) return [];
+  if (!/\b(reside|residing|resident|residency|live|living|located|based|domiciled)\b/.test(t)) return [];
+  const codes = [];
+  if (/\b(washington,? d\.? ?c\.?|district of columbia)\b/.test(t)) {
+    codes.push("DC");
+    t = t.replace(/\b(washington,? d\.? ?c\.?|district of columbia)\b/g, " ");
+  }
+  const byLength = Object.entries(US_STATE_NAMES).sort((a, b) => b[1].length - a[1].length);
+  for (const [code, name] of byLength) {
+    const re = new RegExp(`\\b${name.toLowerCase()}\\b`, "g");
+    if (re.test(t)) {
+      codes.push(code);
+      t = t.replace(re, " ");
+    }
+  }
+  return codes;
+}
+
+/**
+ * Yes when the profile's state is one the question names, No when the profile has a different
+ * US state, "" when the profile has no state or the question narrows to a city of that state
+ * ("New York City") the bot cannot settle.
+ * @param {string} label @param {Record<string, string>} info applicantInfo (state, city, country)
+ */
+export function stateResidenceAnswer(label, info = {}) {
+  const codes = stateResidenceStates(label);
+  if (!codes.length) return "";
+  const raw = String(info?.state || "").trim();
+  if (!raw) return "";
+  if (info?.country && !isUsCountry(info.country)) return "No";
+  const up = raw.toUpperCase().replace(/\./g, "");
+  const code = US_STATE_NAMES[up]
+    ? up
+    : Object.keys(US_STATE_NAMES).find((c) => US_STATE_NAMES[c].toLowerCase() === raw.toLowerCase()) || "";
+  if (!code) return "";
+  if (!codes.includes(code)) return "No";
+  if (/\b(city|metro|county|area|borough|nyc)\b/i.test(String(label || ""))) return "";
+  return "Yes";
+}
