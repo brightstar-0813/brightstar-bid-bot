@@ -273,6 +273,7 @@ import {
   batchControlAbortCheck,
   CODEX_QA_TOTAL_DEADLINE_MS,
   codexFailureReason,
+  coverAttemptAction,
   raceWithDeadline,
   shouldFallbackCodexToChatgpt
 } from "./codex-fallback.js";
@@ -1136,7 +1137,8 @@ async function ensureAiTab(provider) {
 const CODEX_ACCOUNT_MODEL = "gpt-5.3-codex";
 const CODEX_QA_TIMEOUT_MS = 90 * 1000;
 const CODEX_RESUME_TIMEOUT_MS = 4 * 60 * 1000;
-const CODEX_COVER_TIMEOUT_MS = 2 * 60 * 1000;
+// 12-06: 2 min was short for a letter on the long resume thread; a timeout retries once, then ChatGPT.
+const CODEX_COVER_TIMEOUT_MS = 3 * 60 * 1000;
 
 function withCodexResumeInstruction(prompt) {
   return `Return only the resume JSON object requested below. No markdown fences, no commentary.\n\n${String(prompt || "")}`;
@@ -10234,11 +10236,14 @@ async function saveResumeAndCoverLetter(
             : attempt === 2
               ? "Stop. Do NOT return JSON or resume content. Write ONLY a plain-text cover letter body for this job: start with Dear Hiring Manager, then 3–4 short paragraphs. No markdown links, no email/URL lines, no signature block."
               : "IMPORTANT: Ignore the resume JSON above. Reply with ONLY the cover letter plain text starting with Dear Hiring Manager, — nothing else.";
+        // Codex session (ChatGPT-tab fallback present): retry once, then the fallback (12-06).
+        const hasFallback = typeof fallbackCoverLetter === "function";
         try {
           const reply = await fetchCoverLetter(prompt);
           coverOutput = pickCover(reply);
           if (finishedLetter(coverOutput)) break;
-          coverTrail.push(`${coverLabel} ${attempt}: ${coverLetterProblem(coverOutput)}`);
+          coverTrail.push(`${coverLabel} ${attempt}: ${coverLetterProblem(coverOutput) || "empty reply"}`);
+          if (coverAttemptAction(null, { attempt, hasFallback }) !== "retry") break;
           await setStatus(
             looksLikeCoverLetterBody(coverOutput)
               ? `Cover letter incomplete (${coverLetterCompleteness(coverOutput).reason}). Retrying…`
@@ -10248,14 +10253,15 @@ async function saveResumeAndCoverLetter(
           // Skip/Stop must end the row, not count as a failed letter attempt.
           if (/__SKIP__/.test(String(attemptErr?.message || attemptErr))) throw attemptErr;
           coverTrail.push(`${coverLabel} ${attempt}: ${String(attemptErr?.message || attemptErr)}`);
-          // The account's message limit: another prompt, or the ChatGPT tab, would hit it too.
-          if (attemptErr?.messageLimit) throw attemptErr;
-          // Codex already retried a cut-off letter: go to the ChatGPT fallback below.
-          if (attemptErr?.coverIncomplete && typeof fallbackCoverLetter === "function") {
-            codexIncomplete = true;
+          const action = coverAttemptAction(attemptErr, { attempt, hasFallback });
+          // Message limit / control errors end the letter here.
+          if (action === "rethrow") throw attemptErr;
+          // Timeout / empty / request error after one retry, or a cut-off letter Codex already
+          // retried: go to the ChatGPT fallback below (it used to rethrow and skip the fallback).
+          if (action === "fallback") {
+            codexIncomplete = Boolean(attemptErr?.coverIncomplete);
             break;
           }
-          if (attempt === 3) throw attemptErr;
           await setStatus(
             `Cover letter attempt ${attempt} failed (${String(attemptErr?.message || attemptErr)}). Retrying…`
           );
@@ -11351,7 +11357,8 @@ async function runAutoJobViaApi(
     {
       runCoverLetter: !isManualOneOffJob(enrichedMeta),
       fetchCoverLetter: (coverPrompt) => completeCover({ apiKey, model, prompt: coverPrompt }),
-      // Codex: a letter still cut off after its retry is written in the ChatGPT tab (this row only).
+      // Codex: a letter still failing after one retry (cut off, timeout, empty) is written in the
+      // ChatGPT tab (this row only).
       fallbackCoverLetter: backend?.session ? (coverPrompt) => writeCoverLetterInChatGptTab(coverPrompt) : null
     }
   );
