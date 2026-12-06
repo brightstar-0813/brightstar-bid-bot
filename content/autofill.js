@@ -10068,6 +10068,41 @@
   }
   // @pure-end share-send
 
+  // @pure-begin payment-cue (tests/autofill-payment-cue.test.js runs this block alone)
+  /**
+   * "Pay Now" / "Make a payment" / "Pay my bill" controls. Page-wide nav / header / footer
+   * links of that kind (a firm's client bill-pay link on its iCIMS careers page) were taken
+   * for the application's Submit: "Reached Submit (Pay Now)" (BerryDunn #19, 2026-12-03).
+   */
+  function isPaymentCueLabel(text) {
+    const t = String(text || "").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 60) return false;
+    return /\b(pay\s+(now|online|here|today|in\s+full|(my|your|a|an|the)\s+(bill|invoice|balance)|bills?|invoices?)|make\s+(a\s+)?payments?|bill\s*pay|online\s+payments?|payment\s+portal|checkout)\b/i.test(
+      t
+    );
+  }
+
+  /**
+   * A payment cue counts as a form step (and so still stops the run as "Reached Submit") only
+   * inside the application form or the iCIMS content iframe, never in page nav / header / footer.
+   */
+  function paymentCueCounts({ inChrome = false, inForm = false, inIcimsFrame = false } = {}) {
+    if (inChrome) return false;
+    return Boolean(inForm || inIcimsFrame);
+  }
+
+  /** iCIMS content iframe (#icims_content_iframe; its URL carries in_iframe=1). */
+  function isIcimsContentFrameInfo({ frameId = "", frameName = "", href = "" } = {}) {
+    if (frameId === "icims_content_iframe" || frameName === "icims_content_iframe") return true;
+    try {
+      const u = new URL(String(href || ""));
+      return /(^|\.)icims\.com$/i.test(u.hostname) && u.searchParams.get("in_iframe") === "1";
+    } catch {
+      return false;
+    }
+  }
+  // @pure-end payment-cue
+
   /** Bare "Send" of a share / alert widget, or one with no application form around it. */
   function isShareOrAlertSendControl(btn, text) {
     if (!isBareSendLabel(text)) return false;
@@ -10090,6 +10125,38 @@
         )
       ].filter((f) => isElVisible(f));
       return fields.length < 3;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Payment-cue control outside the application form / iCIMS content iframe (never a form step). */
+  function isPaymentCueOutsideForm(btn, text) {
+    if (!isPaymentCueLabel(text)) return false;
+    try {
+      const inChrome = Boolean(
+        btn.closest?.('footer, nav, header, [role="contentinfo"], [role="navigation"], [role="banner"]')
+      );
+      let inIcimsFrame = false;
+      try {
+        inIcimsFrame = isIcimsContentFrameInfo({
+          frameId: window.frameElement?.id || "",
+          frameName: window.name || "",
+          href: location.href
+        });
+      } catch {
+        inIcimsFrame = isIcimsContentFrameInfo({ frameName: window.name || "", href: location.href });
+      }
+      let inForm = false;
+      const form = btn.form || btn.closest?.("form");
+      if (form && !isSiteSearchControl(btn)) {
+        inForm = [
+          ...form.querySelectorAll(
+            "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=search]), textarea, select"
+          )
+        ].some((f) => isElVisible(f));
+      }
+      return !paymentCueCounts({ inChrome, inForm, inIcimsFrame });
     } catch {
       return false;
     }
@@ -10397,6 +10464,7 @@
         if (!autoCls && (isSiteSearchLabel(text) || isSiteSearchControl(btn))) continue;
         if (!autoCls && (isNonFormActionLabel(text) || isNotificationOrMenuControl(btn))) continue;
         if (!autoCls && isShareOrAlertSendControl(btn, text)) continue;
+        if (!autoCls && isPaymentCueOutsideForm(btn, text)) continue;
         if (isBoardSignInControl(btn)) continue;
         const cls = autoCls || classifyActionButton(text);
         if (cls === "next" && !next) next = { type: "next", el: btn, text: text || "Next" };
