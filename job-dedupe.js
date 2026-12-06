@@ -334,11 +334,37 @@ export function companyNamesMatch(a, b) {
   if (x.replace(/ /g, "") === y.replace(/ /g, "")) return true;
   const [short, long] = x.length <= y.length ? [x, y] : [y, x];
   if (!long.startsWith(`${short} `)) return false;
-  if ((short.match(/[a-z]/g) || []).length < 5) return false;
   if (short.split(" ").every((w) => GENERIC_COMPANY_WORDS.has(w))) return false;
-  if (STAFFING_TAIL_RE.test(long.slice(short.length + 1))) return false;
-  return true;
+  const tail = long.slice(short.length + 1);
+  if (STAFFING_TAIL_RE.test(tail)) return false;
+  const letters = (short.match(/[a-z]/g) || []).length;
+  if (letters >= 5) return true;
+  // Short names (2026-12-06, "BHG" = "BHG Financial"): 3–4 letters match only when the short
+  // name is written as an acronym (all capitals: "BHG", not the word "Peak") and every extra word
+  // is a generic corporate suffix ("IES" ≠ "IES Abroad", "BHG" = "BHG Financial Group").
+  const shortRaw = String(x.length <= y.length ? a : b);
+  const rawLetters = shortRaw.replace(/[^A-Za-z]/g, "");
+  const acronym = rawLetters.length >= 3 && rawLetters === rawLetters.toUpperCase();
+  return (
+    letters >= 3 &&
+    acronym &&
+    !/\d/.test(short) &&
+    tail.split(" ").every((w) => SHORT_NAME_SUFFIX_WORDS.has(w))
+  );
 }
+
+/**
+ * Generic corporate suffix words that may follow a 3–4 letter name and still be the same
+ * employer ("BHG Financial", "ACME Holdings", "XYZ Technologies"). Inc / LLC / Corp / Group are
+ * already cut by normalizeCompanyName.
+ */
+const SHORT_NAME_SUFFIX_WORDS = new Set(
+  (
+    "financial holdings holding solutions technologies technology tech systems services " +
+    "global international usa us america americas enterprises enterprise industries " +
+    "consulting software digital labs"
+  ).split(" ")
+);
 
 /**
  * Current key → stored key of one history map. Maps saved before 2026-12-01 evening have keys

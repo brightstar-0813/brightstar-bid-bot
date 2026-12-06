@@ -4257,6 +4257,7 @@ export async function startMultiStepApplyOnTab(
     if (probe.blockedReason) {
       summary.status = "needs_review";
       summary.detail = probe.blockedReason;
+      if (/^CAPTCHA \/ bot protection\b/.test(probe.blockedReason)) summary.pauseKind = "captcha";
       summary.tabId = currentTabId;
       return summary;
     }
