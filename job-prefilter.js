@@ -1126,6 +1126,44 @@ export function parseYesNo(value) {
 }
 
 /**
+ * Workday postings whose locations field reads "Remote - Texas" / "Texas - Remote" /
+ * "Remote, TX" are remote for that state only (Q76, user 12-05). Returns the states named by
+ * such lines, or [] when the posting is not on Workday, names no state-locked remote line, or
+ * has a US-wide remote line ("Remote - United States", "Remote - US", "Remote, USA").
+ */
+const WORKDAY_HOST_RE = /(^|\.)(myworkdayjobs\.com|myworkdaysite\.com|workday\.com|wd\d+\.myworkday\.com)$/i;
+const REMOTE_PLACE_LINE_RE =
+  /^(?:locations?\s*:?\s*)?(?:remote\s*[-–—,:|]\s*([A-Za-z][A-Za-z .]{1,30}?)|([A-Za-z][A-Za-z .]{1,30}?)\s*[-–—,|]\s*remote)\s*$/i;
+const US_WIDE_PLACE_RE = /^(?:u\.?s\.?a?\.?|united\s+states(?:\s+of\s+america)?|nationwide|anywhere(?:\s+in\s+the\s+u\.?s\.?)?)$/i;
+
+function isWorkdayJobLink(link) {
+  try {
+    return WORKDAY_HOST_RE.test(new URL(String(link || "")).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function detectWorkdayRemoteStates({ jdLink = "", jdText = "", location = "" } = {}) {
+  if (!isWorkdayJobLink(jdLink)) return [];
+  const lines = [String(location || ""), ...String(jdText || "").split(/\n/)]
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter((l) => l && l.length <= 60);
+  const states = [];
+  for (const line of lines) {
+    const m = REMOTE_PLACE_LINE_RE.exec(line);
+    if (!m) continue;
+    const place = String(m[1] || m[2] || "").trim();
+    if (US_WIDE_PLACE_RE.test(place)) return [];
+    // Two-letter codes only in capitals ("Remote - TX"), so "Remote - in" never reads as Indiana.
+    if (place.replace(/\./g, "").length === 2 && place !== place.toUpperCase()) continue;
+    const st = normalizeUsState(place);
+    if (st && !states.includes(st)) states.push(st);
+  }
+  return states;
+}
+
+/**
  * Run every text rule for one queue row.
  * @param {{title?:string,jdText?:string,jdLink?:string}} job
  * @param {{ candidateState?: string, willingToRelocate?: boolean|null, holdsClearance?: boolean|null }} candidate
@@ -1166,6 +1204,19 @@ export function prefilterJob(
       skip: true,
       code: "state_residency",
       reason: `requires ${states.join("/")} residency (candidate ${home ? `in ${home}` : "state unknown"})`
+    };
+  }
+  // Workday "Remote - <State>" for another state (only when the person's state is known).
+  const wdRemote = detectWorkdayRemoteStates({
+    jdLink: job.jdLink || job.link || job.url || "",
+    jdText,
+    location: job.location || ""
+  });
+  if (home && wdRemote.length && !wdRemote.includes(home) && !listVerdict.allowed) {
+    return {
+      skip: true,
+      code: "state_residency",
+      reason: `requires ${wdRemote.join("/")} residency (Workday location "Remote - ${wdRemote.join("/")}", candidate in ${home})`
     };
   }
 
