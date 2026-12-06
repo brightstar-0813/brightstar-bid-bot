@@ -8314,6 +8314,14 @@
 
   function detectPageBlocker() {
     const href = String(location.href || "");
+    // Cloudflare / bot-protection interstitial (Indeed viewjob "Just a moment...", 2026-12-04): its
+    // Turnstile sits in a closed shadow root and its hidden token input made the page look like a
+    // form, so the row was "filled" and finished. Pause before any autofill.
+    const botWall = botProtectionPageReason({
+      title: document.title || "",
+      text: document.body?.innerText || ""
+    });
+    if (botWall) return botWall;
     // Workday create-account / sign-in is handled by credential autofill — do not
     // treat login forms as blockers. Only pause on a real visible CAPTCHA challenge.
     if (isWorkdayPage()) {
@@ -8359,6 +8367,29 @@
     }
     return "";
   }
+
+  // @pure-begin bot-protection (tests/autofill-bot-protection.test.js runs this block alone)
+  /**
+   * Bot-protection / block page (Cloudflare "Just a moment...", "Additional Verification
+   * Required", "Sorry, you have been blocked"), else "". A title of its own counts; body phrases
+   * count only on a short page, so a job description that mentions "verify you are human" does
+   * not. Detection only — nothing here answers or skips the challenge.
+   * @param {{ title?: string, text?: string }} page
+   */
+  function botProtectionPageReason(page = {}) {
+    const title = String(page.title || "").replace(/\s+/g, " ").trim();
+    const text = String(page.text || "").replace(/\s+/g, " ").trim();
+    const REASON = "CAPTCHA / bot protection: the site shows a bot-check page";
+    const TITLE_RE =
+      /^(?:just a moment|attention required!?(?: \| cloudflare)?|additional verification required|access denied|please verify you are (?:a )?human|security check|one more step|are you a robot\??)\b|\| cloudflare$/i;
+    if (TITLE_RE.test(title)) return `${REASON} ("${title.slice(0, 60)}"). Solve it in this tab, then retry.`;
+    const BODY_RE =
+      /\b(?:verify(?:ing)? (?:that )?you are (?:a )?human|additional verification required|you have been blocked|checking (?:if the site connection is secure|your browser)|needs to review the security of your connection|enable javascript and cookies to continue|performance (?:&|and) security by cloudflare|press (?:&|and) hold to confirm)\b/i;
+    const m = BODY_RE.exec(text);
+    if (m && text.length <= 1500) return `${REASON} ("${m[0]}"). Solve it in this tab, then retry.`;
+    return "";
+  }
+  // @pure-end bot-protection
 
   // @pure-begin captcha-widget (tests/autofill-captcha-widget.test.js runs this block alone)
   /**
@@ -9300,6 +9331,11 @@
       if (m) return { kind: "navigate", url: `${u.origin}/${m[1]}/j/${m[2]}/apply/` };
       return null;
     }
+    // Indeed SmartApply preflight check (…/form/preflight-check, 2026-12-05): an info step with
+    // "Continue to employer questions" and no fields — paused "No application form found".
+    if (host === "smartapply.indeed.com" && /\/preflight(?:-check)?(?:[/-]|$)/i.test(u.pathname)) {
+      return { kind: "indeed-preflight" };
+    }
     if (/(^|\.)zohorecruit\.(com|eu|in|jp|ca|sa|com\.au|com\.cn)$/.test(host)) return { kind: "zoho-interested" };
     if (/(^|\.)himalayas\.app$/.test(host) && /^\/companies\/[^/]+\/jobs\/[^/]+\/?$/i.test(u.pathname)) {
       return { kind: "himalayas-apply" };
@@ -9309,6 +9345,13 @@
 
   function isZohoInterestedText(text) {
     return /^\s*i\s*['’]?\s*a?m\s+interested\b/i.test(String(text || ""));
+  }
+
+  /** SmartApply preflight "Continue to employer questions" (also "Continue to questions" / "Continue"). */
+  function isIndeedPreflightContinueText(text) {
+    return /^\s*continue(?:\s+to\s+(?:the\s+)?(?:employer(?:['’]s)?\s+)?(?:questions|application))?\s*$/i.test(
+      String(text || "")
+    );
   }
 
   /** First himalayas.app/apply/<id> href, else "". */
@@ -11205,6 +11248,19 @@
         (el) => isElVisible(el) && isElEnabled(el)
       );
     if (opener.kind === "navigate") return navigate(opener.url, "Workable apply form");
+    if (opener.kind === "indeed-preflight") {
+      // Prefer the explicit "Continue to employer questions" label over a bare "Continue".
+      const controls = visibleControls();
+      const label = (el) => elActionText(el) || el.value || "";
+      const btn =
+        controls.find((el) => /employer|questions/i.test(label(el)) && isIndeedPreflightContinueText(label(el))) ||
+        controls.find((el) => isIndeedPreflightContinueText(label(el)));
+      if (!btn) return { ok: false, opened: false };
+      scrollElIntoView(btn);
+      safeClick(btn);
+      await sleep(1200);
+      return { ok: true, opened: true, clicked: true, text: label(btn) || "Continue to employer questions" };
+    }
     if (opener.kind === "zoho-interested") {
       const btn = visibleControls().find((el) =>
         isZohoInterestedText(elActionText(el) || el.value || "")
@@ -11249,6 +11305,11 @@
     // smartapply href in this same tab, before any generic apply-host matching.
     const smartApply = openIndeedSmartApply();
     if (smartApply.clicked) return smartApply;
+    // SmartApply preflight check: "Continue to employer questions" opens the questions modules.
+    if (knownFormOpener(location.href)?.kind === "indeed-preflight") {
+      const preflight = await openKnownApplicationForm();
+      if (preflight.clicked) return preflight;
+    }
     if (isWorkdayPage()) {
       return clickWorkdayApplyEntry();
     }

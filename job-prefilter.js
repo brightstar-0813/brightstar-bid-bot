@@ -787,7 +787,7 @@ const REMOTE_ANY_RE =
   /\bremote(?:ly)?\b|\bwork(?:ing)?\s+from\s+(?:home|anywhere)\b|\bWFH\b|\btelecommut|\btelework|\bdistributed\s+team\b|\bvirtual\s+(?:role|position|office)\b/i;
 /** The posting calls itself remote. */
 const REMOTE_CLEAR_RE =
-  /(?<!\b(?:weeks?|days?|months?)\s+(?:(?:per|a|each)\s+year\s+)?of\s+)\b(?:fully|100\s?%|completely|entirely|permanently)[\s-]+remote\b|\bremote[\s-]first\b|\bremote\s*[-–—,]?\s*\(?\s*(?:USA?\b|U\.S\.|United\s+States|anywhere|nationwide)|\b(?:role|position|job|opportunity)\s+is\s+(?:an?\s+)?(?:fully\s+|100\s?%\s+)?remote\b|\bthis\s+is\s+an?\s+(?:fully\s+|100\s?%\s+)?remote\s+(?:role|position|job|opportunity)\b|\bwork\s+from\s+anywhere\b|\b(?:location|workplace)(?:\s*type)?\s*[:\-–—]\s*remote\b/i;
+  /(?<!\b(?:weeks?|days?|months?)\s+(?:(?:per|a|each)\s+year\s+)?of\s+)\b(?:fully|100\s?%|completely|entirely|permanently)[\s-]+remote\b|\bremote[\s-]first\b|\bremote\s*[-–—,]?\s*\(?\s*(?:USA?\b|U\.S\.|United\s+States|anywhere|nationwide)|\b(?:role|position|job|opportunity)\s+is\s+(?:an?\s+)?(?:fully\s+|100\s?%\s+)?remote\b(?![-\s]friendly)|\bthis\s+is\s+an?\s+(?:fully\s+|100\s?%\s+)?remote\s+(?:role|position|job|opportunity)\b|\bwork\s+from\s+anywhere\b|\b(?:location|workplace)(?:\s*type)?\s*[:\-–—]\s*remote\b/i;
 const HYBRID_TITLE_TAG_RE =
   /(?:^|[([\-–—|,:/]\s*)(hybrid|on-?site|in[-\s]office)\s*(?:$|[)\]\-–—|,:/])/i;
 // A title that states the office rhythm: "… - NYC (Onsite 4x week)", "(4 days onsite)",
@@ -813,7 +813,8 @@ const REMOTE_ALTERNATIVE_AFTER_RE =
   /^\s*remote\b|(?:\bor\b|\/|\()\s*(?:fully\s+|100\s?%\s+)?remote\b|\bremote\s+(?:for|option|if|is\s+(?:available|possible|an\s+option)|roles?|positions?|openings?)\b/i;
 // "may be performed remotely within the United States -OR- as a hybrid position"
 const REMOTE_ALTERNATIVE_BEFORE_RE =
-  /\bremote(?:ly)?\b[^.;]{0,30}$|\bremote(?:ly)?\b[^.;]{0,70}(?:\bor\b|\/)[^.;]{0,25}$/i;
+  // "remote-friendly" (2026-12-06) is not a remote alternative: "remote-friendly, one day per week in the office".
+  /\bremote(?:ly)?\b(?![-\s]friendly)[^.;]{0,30}$|\bremote(?:ly)?\b(?![-\s]friendly)[^.;]{0,70}(?:\bor\b|\/)[^.;]{0,25}$/i;
 
 /** False when the wording around a match makes it tech ("hybrid cloud"), optional or mixed with remote. */
 function hybridMatchCounts(text, m, { remoteBeforeOk = false } = {}) {
@@ -944,7 +945,10 @@ const FED_JD_RES = [
   /\bNACI\b|\bMBI\b|\bmoderate\s+background\s+investigation\b|\btier\s+[1-5]\s+(?:background\s+)?investigation\b|\bsuitability\s+determination\b/i,
   /\balaska\s+native\b|\bANC\s+(?:shareholder|descendant)|\bshareholders?\s+(?:of|in)\s+[A-Z][\w\s,.]{0,40}\b(?:corporation|inc)\b|\btribal(?:ly)?\s+owned\b|\b8\s?\(a\)/i,
   // "government agencies" alone is a customer list in company blurbs (Cynet, Better Impact, 12-04) → federal only.
-  /\bfederal\s+(?:client|customer|agenc(?:y|ies)|program|project|contract|sector|civilian|health\s+agency)s?\b|\bgovernment\s+(?:client|customer|program|project|contract)s?\b|\bfederal\s+government\b/i,
+  /\bfederal\s+(?:(?:and|&)\s+(?:state|defense|commercial|civilian)\s+|civilian\s+|defense\s+)?(?:client|customer|agenc(?:y|ies)|program|project|contract|sector|civilian|health\s+agency)s?\b|\bgovernment\s+(?:client|customer|program|project|contract)s?\b|\bfederal\s+government\b/i,
+  // 2026-12-06: "As a government contractor, …" (EEO sentences are dropped by FED_BOILERPLATE_RE),
+  // "U.S. Government agencies / missions".
+  /\bgovernment[-\s]contract(?:or|ing)s?\b|\b(?:U\.?S\.?|united\s+states)\s+(?:federal\s+)?government\s+(?:client|customer|agenc(?:y|ies)|partner|mission|program|project|contract|sector)s?\b/i,
   /\bdepartment\s+of\s+(?:defense|veterans\s+affairs|homeland\s+security|state|energy|justice|the\s+(?:army|navy|air\s+force|treasury|interior))\b|\b(?:DoD|USCIS|CBP|FEMA|FAA|NIH|CDC)\b/,
   /\bcenters\s+for\s+medicare\b|\bveterans\s+affairs\b|\b(?:U\.?S\.?|united\s+states)\s+(?:army|navy|air\s+force|marine\s+corps|coast\s+guard|space\s+force)\b/i
 ];

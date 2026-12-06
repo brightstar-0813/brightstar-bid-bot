@@ -113,3 +113,26 @@ export function codexFailureReason(err, max = 80) {
   if (line.length <= max) return line;
   return `${line.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
 }
+
+/**
+ * Cover letter loop (12-06: 7 of 12 Codex rows on 12-04 got no letter): what to do after one
+ * attempt failed. A thrown Codex error (timeout, empty stream, request error) used to be retried
+ * and then rethrown on the last attempt, so the ChatGPT-tab fallback never ran.
+ * With a fallback (Codex session): retry once, then "fallback". Without one: up to 3 attempts.
+ * @param {unknown} err Thrown error, or null when the attempt returned an unusable letter.
+ * @param {{ attempt: number, hasFallback: boolean }} opts
+ * @returns {"rethrow" | "fallback" | "stop" | "retry"} ("stop" = leave the loop, no fallback)
+ */
+export function coverAttemptAction(err, { attempt, hasFallback } = {}) {
+  const msg = err ? String(err?.message ?? err ?? "").trim() : "";
+  if (err && CONTROL_SENTINEL_RE.test(msg)) return "rethrow";
+  // The account's message limit: another prompt, or the ChatGPT tab, would hit it too.
+  if (err?.messageLimit) return "rethrow";
+  if (hasFallback) {
+    // Codex already retried a cut-off letter on a fresh thread.
+    if (err?.coverIncomplete) return "fallback";
+    return Number(attempt) >= 2 ? "fallback" : "retry";
+  }
+  if (Number(attempt) >= 3) return err ? "rethrow" : "stop";
+  return "retry";
+}
