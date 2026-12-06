@@ -1,5 +1,11 @@
 import { isCoverLetterTextQuestion } from "./cover-letter-source.js";
-import { isPriorEmploymentQuestion, isSmsConsentQuestion, workEligibilityKind } from "./standard-answers.js";
+import {
+  isPriorEmploymentQuestion,
+  isSmsConsentQuestion,
+  isStartDateQuestion,
+  stateResidenceStates,
+  workEligibilityKind
+} from "./standard-answers.js";
 
 /**
  * Heuristics for rejecting polluted Q&A bank entries and learn-mode captures.
@@ -213,7 +219,11 @@ export function shouldExcludeFromAi(label, options = []) {
     // Standard answer No (worked for this company / its affiliates before) — never a model's Yes.
     isPriorEmploymentQuestion(label) ||
     // SMS / text opt-in: the person's smsConsent field only — never a model's Yes.
-    isSmsConsentQuestion(label)
+    isSmsConsentQuestion(label) ||
+    // Start date: standard "immediately" (today / the ASAP option) — never a model's "To Be Confirmed".
+    isStartDateQuestion(label) ||
+    // "Do you reside in <state>?": the profile's state decides, never a model.
+    stateResidenceStates(label).length > 0
   );
 }
 
@@ -409,12 +419,89 @@ export function isJunkAutofillAnswer(text, { questionLabel = "" } = {}) {
   if (isAiServiceNoticeAnswer(t)) return true;
   if (/^continue in this same conversation\b/i.test(t)) return true;
   if (JUNK_ANSWER_RE.test(t)) return true;
+  // "To Be Confirmed" / "Not provided" / "TBD": a stand-in, never a real answer (Paylocity 12-04).
+  if (isPlaceholderAnswerText(t)) return true;
   const q = String(questionLabel || "").trim();
   if (q && YES_NO_QUESTION_RE.test(q) && t.length > 500) return true;
   if (q && !/\b(phone|mobile|cell|telephone|contact number)\b/i.test(q) && PHONE_ANSWER_RE.test(t)) {
     return true;
   }
+  // An education entry ("Bachelor of Science in ...") is no answer to a yes/no or years
+  // screener (Indeed 12-04 routed education history into screener textareas).
+  if (q && isEducationEntryText(t) && (YES_NO_QUESTION_RE.test(q) || isYearsCountQuestion(q) || isYearsOfExperienceQuestion(q))) {
+    return true;
+  }
+  // "How many years ...": a count (or a range / "None") or nothing (Lever 12-04).
+  if (q && isYearsCountQuestion(q) && !isYearsCountAnswer(t)) return true;
+  // A bare "Skills" tag input takes short skill tokens, never a sentence (Paylocity 12-04).
+  if (q && isSkillsTagQuestion(q) && !isSkillTokenList(t)) return true;
   return false;
+}
+
+/**
+ * Stand-in text a model leaves when it has no value ("To Be Confirmed", "Not provided", "TBD",
+ * "[Your answer]"). Writing it into a form is worse than leaving the field empty.
+ * "N/A" stays allowed (a real answer to "if yes, please explain").
+ */
+export function isPlaceholderAnswerText(text) {
+  const t = String(text || "")
+    .trim()
+    .replace(/[.!]+$/, "")
+    .trim();
+  if (!t) return false;
+  if (/^\[[^\]]{1,60}\]$/.test(t) || /^<[^>]{1,60}>$/.test(t) || /^\{\{?[^}]{1,60}\}?\}$/.test(t)) return true;
+  return /^(to be (confirmed|determined|decided|provided|advised|discussed|announced)|tbd|tbc|tba|not (provided|specified|available|known|given)|unknown|placeholder|insert [a-z ]{1,30}|your (answer|response) here|enter [a-z ]{1,30} here|x{3,}|lorem ipsum.*)$/i.test(
+    t
+  );
+}
+
+/** "Bachelor of Science in Computer Science, Some University" style education entries. */
+export function isEducationEntryText(text) {
+  const t = String(text || "").trim();
+  if (!t || t.length > 300) return false;
+  return /^(associate'?s?|bachelor'?s?|master'?s?|doctorate|doctor of|ph\.?\s?d\.?|b\.?\s?(s|a|sc|e|tech)\.?|m\.?\s?(s|a|sc|e|ba|tech)\.?|mba|diploma|certificate|high school|ged)(\s|,|$)[^?]{0,60}\b(of|in|degree|diploma|university|college|school)\b/i.test(
+    t
+  );
+}
+
+/** "How many years ..." / "Number of years ..." — the field wants a count. */
+export function isYearsCountQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || "")).toLowerCase();
+  if (!t) return false;
+  if (/\byears? (old|of age)\b|\bover 18\b/.test(t)) return false;
+  return /\b(how many|number of|total|#)\s*(of\s+)?(years|yrs)\b/.test(t);
+}
+
+/** A count answer: "5", "5+", "3-5 years", "10 yrs", "None", "Less than 1 year". */
+export function isYearsCountAnswer(text) {
+  const t = String(text || "").trim();
+  if (!t || t.length > 30) return false;
+  if (/^(none|zero|no experience|n\/a|0)$/i.test(t)) return true;
+  const num = "(\\d+(\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty)";
+  const re = new RegExp(
+    `^((less|more|fewer) than |over |under |about |approximately |at least |~)?${num}\\+?(\\s*(-|to|–)\\s*${num}\\+?)?(\\s*(years?|yrs?)\\+?)?(\\s+of\\s+[a-z ]{1,24})?(\\s*(or more|plus))?$`,
+    "i"
+  );
+  return re.test(t);
+}
+
+/** A bare "Skills" / "Key skills" field (Paylocity tag input), not a question about skills. */
+export function isSkillsTagQuestion(label) {
+  const t = cleanAutofillLabelText(String(label || ""))
+    .replace(/[*:]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return /^(add |your |key |top |technical |relevant |professional |core )?skills?( \(.{0,40}\))?$/.test(t);
+}
+
+/** Comma / semicolon separated short skill tokens ("Java, Python, AWS"). */
+export function isSkillTokenList(text) {
+  const t = String(text || "").trim();
+  if (!t || t.length > 300 || /[\n\r]/.test(t)) return false;
+  if (/[.!?]\s+\S/.test(t) || /[.!?]$/.test(t)) return false;
+  const parts = t.split(/\s*[,;|]\s*/).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => p.length <= 40 && p.split(/\s+/).length <= 4);
 }
 
 /** Placeholder / search-chrome mistaken for the real field label. */

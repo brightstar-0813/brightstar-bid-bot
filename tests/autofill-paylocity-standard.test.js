@@ -17,7 +17,9 @@ function pull(re, name) {
 // resolveApplicantValue: standard answers for blank profile keys.
 const resolveSrc = pull(/\r?\n  function resolveApplicantValue\(applicantInfo, key\) \{[\s\S]*?\r?\n  \}\r?\n/, "resolveApplicantValue");
 const rs = { US_STATE_LABELS: {} };
-vm.runInNewContext(`${resolveSrc}\nthis.resolve = resolveApplicantValue;`, rs);
+// resolveApplicantValue skips stand-in profile values via the fill-value-sanity block.
+const sanitySrc = pull(/\/\/ @pure-begin fill-value-sanity[\s\S]*?\/\/ @pure-end fill-value-sanity/, "fill-value-sanity");
+vm.runInNewContext(`${sanitySrc}\n${resolveSrc}\nthis.resolve = resolveApplicantValue;`, rs);
 
 test("applied / worked before = No, salary type = yearly, start date = today", () => {
   assert.equal(rs.resolve({}, "workedForCompanyBefore"), "no");
