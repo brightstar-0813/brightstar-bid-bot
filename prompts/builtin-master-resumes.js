@@ -764,3 +764,99 @@ Louisiana Tech University | Bachelor of Science (B.S.), Supply Chain Management 
 
 CERTIFICATIONS
 None.`;
+
+export const EUGENE_WEINSTEIN_MASTER = `Eugene Weinstein
+Engineering Director | Principal Engineer | AI/ML Engineering | Machine Learning Infrastructure
+New York, United States | +1 (248) 340-3582 | imeugeneweinstein@outlook.com
+https://www.linkedin.com/in/weinsteineugene/
+
+SUMMARY
+Engineering Director and Principal Engineer with 25+ years of experience across AI/ML, speech recognition, scientific research, and large-scale software engineering. Currently at Google DeepMind, focused on Human Data engineering and reinforcement-learning environment data for Gemini. Previously held senior engineering and technical leadership roles at Google, including Speech Recognition Infrastructure Lead responsibilities. Combines hands-on software and machine-learning engineering with a substantial research record in multilingual speech recognition, neural acoustic modeling, sequence modeling, and production ML systems.
+
+SKILLS
+Programming Languages: Python, C++, Java, Go, SQL, JavaScript.
+ML Frameworks & Libraries: TensorFlow, PyTorch, JAX, Keras, scikit-learn, NumPy, Pandas, SciPy.
+AI & Machine Learning: Deep Learning, Reinforcement Learning, Generative AI, LLMs, Neural Networks, Model Training, Fine-Tuning, Optimization.
+Deep Learning Architectures: Transformers, LSTM, RNN, RNN-T, CNN, FSMN, Sequence-to-Sequence, CTC, Stateless Prediction Networks.
+Speech & Language: ASR, NLP, Multilingual Speech Recognition, Speech-to-Text, Acoustic Modeling, Language Modeling, Streaming ASR, Audio Processing.
+Data & Evaluation: Dataset Curation, Data Quality, Feature Engineering, Model Benchmarking, Accuracy Analysis, Statistical Analysis, Performance Testing.
+Infrastructure & MLOps: Google Cloud, Distributed Systems, Docker, Kubernetes, GPU Computing, Parallel Computing, ML Pipelines, Model Deployment, CI/CD, Monitoring.
+Algorithms & Research: Weighted Finite-State Transducers, Automata Theory, Statistical Modeling, Discriminative Modeling, Sequence Processing, Algorithm Optimization.
+
+EXPERIENCE
+Google DeepMind — Engineering Director / Principal Engineer | November 2024 - Present
+- Lead Human Data engineering work focused on capabilities and infrastructure supporting advanced AI research, reinforcement learning, and Gemini development.
+- Drive principal engineering initiatives involving reinforcement-learning environment data for Gemini, including the tooling and data capabilities required for environment-based learning workflows.
+- Develop engineering tools that connect human-data requirements, interactive environments, and model-development processes within large-scale AI workflows.
+- Translate research requirements into practical engineering systems, balancing architectural design, data needs, scalability, and operational constraints.
+- Apply experience in production machine learning and speech-recognition infrastructure to emerging challenges in reinforcement learning and modern AI development.
+
+Google — Engineering Director / Senior Staff Software Engineer | October 2013 - November 2024
+- Held senior technical and engineering leadership responsibilities in Google's machine-learning organization, including Speech Recognition Infrastructure Lead responsibilities focused on productionizing speech technologies across Google products.
+- Connected machine-learning research with production speech-recognition systems, addressing data processing, model development, evaluation, deployment, and infrastructure requirements.
+- Advanced repeatable model-development workflows spanning training-data preprocessing, model tuning, accuracy evaluation, and performance testing.
+- Addressed training-data quality through transcript confidence, data selection, recognition agreement, and acoustic-model training approaches.
+- Co-authored multilingual end-to-end speech-recognition research across 9 Indian languages, reporting a 21% relative recognition improvement over comparable individually trained models and a further 7% relative improvement with language identification.
+- Co-authored streaming multilingual speech-recognition research using language-vector conditioning and language-specific adapter layers, reporting at least 10% relative lower word error rate than conventional monolingual models across evaluated languages.
+- Contributed to multi-dialect acoustic-modeling research using deep LSTM architectures and datasets containing up to 40,000 hours of speech; the study evaluated 12 adaptation variants.
+- Investigated hybrid LSTM and Feedforward Sequential Memory Network architectures using Connectionist Temporal Classification for online speech recognition.
+- Co-authored acoustic training-corpus selection research involving up to 15,000 hours of speech and models with approximately 18,000 context-dependent states; the publication reported a 10% relative improvement across four language systems.
+- Contributed to semi-supervised acoustic modeling using agreement among multiple speech recognizers to identify reliable automatically transcribed training examples.
+- Investigated recurrent neural network transducer architectures, including stateless prediction networks that simplified the architecture while maintaining virtually equivalent performance in the evaluated wordpiece setting.
+
+Google — Senior Software Engineer | September 2009 - October 2013
+- Developed and researched computational approaches for speech, audio, and music recognition, contributing to machine-learning and algorithmic systems for complex audio sequences.
+- Contributed to mobile music-recognition research involving acoustic feature adaptation and modeling for noisy, compressed, and channel-distorted recordings.
+- Investigated explicit-duration modeling and noise-aware training approaches to improve recognition under varying recording conditions.
+- Worked on weighted finite-state transducer approaches for music identification, applying automata-based methods to uncertain and distorted audio input.
+- Co-authored research on discriminative topic segmentation of text and speech, applying statistical and machine-learning techniques to identify topical boundaries.
+- Investigated word co-occurrence information and discriminative modeling to improve topic segmentation when working with imperfect speech-recognition output.
+- Contributed to audio-sequence processing and frame-to-phoneme alignment for higher-level structural analysis of polyphonic music.
+- Applied research-driven engineering practices to algorithm efficiency, recognition quality, sequence processing, and computational performance.
+
+New York University — Clinical Assistant Professor | September 2013 - December 2013
+- Held a Clinical Assistant Professor appointment in the computer science academic environment at New York University.
+- Brought industry and research experience in machine learning, speech recognition, algorithms, and software engineering into the academic setting.
+
+Google — Research Intern / Machine Learning Engineer | June 2006 - June 2009
+- Conducted machine-learning research and engineering involving speech recognition, music identification, audio processing, and computational algorithms for audio collections.
+- Contributed to music-identification research using weighted finite-state transducers to identify recordings from imperfect, transformed, and noisy audio signals.
+- Investigated machine-learning techniques for audio recognition and identification across varying recording conditions.
+- Worked on audio-sequence processing and recognition, combining computational algorithms with statistical and machine-learning approaches.
+- Explored mobile audio-recognition challenges involving noise, echoes, compression, and variations in recording quality.
+- Contributed to research on discriminative topic segmentation of speech and text, investigating computational methods for identifying meaningful structures in language data.
+
+Massachusetts Institute of Technology (MIT) — Research Scientist | September 2001 - August 2005
+- Conducted scientific research within MIT's research environment, applying computer science and electrical-engineering principles to computational research problems.
+- Built a research foundation in algorithmic problem solving, computational methods, and interdisciplinary engineering.
+- Applied academic training in computer science and electrical engineering to research challenges requiring analytical problem solving and technical investigation.
+
+PROJECTS & RESEARCH
+- Gemini Reinforcement Learning & Human Data Engineering | Google DeepMind, 2024-Present: Engineering focus on Human Data capabilities, reinforcement-learning environment data, and tools supporting Gemini development.
+- Multilingual Streaming Speech Recognition | Google, 2019: Co-authored research on streaming end-to-end multilingual ASR; reported at least 10% relative lower word error rate than conventional monolingual models across evaluated languages.
+- Single-Model Multilingual Speech Recognition | Google, 2018: Co-authored a model trained across 9 Indian languages; reported 21% relative improvement, with a further 7% relative improvement using language identification.
+- Multi-Dialect LSTM Acoustic Modeling | Google, 2018: Evaluated 12 adaptation variants using datasets containing up to 40,000 hours of speech to study dialect-aware acoustic modeling.
+- Acoustic Training-Corpus Selection | Google, 2014: Co-authored work using up to 15,000 hours of speech and approximately 18,000 context-dependent states; reported 10% relative improvement across four language systems.
+- Semi-Supervised Speech Training Data | Google, 2016: Investigated agreement-based selection across speech recognizers to identify reliable automatic transcripts for acoustic-model training.
+- Hybrid LSTM-FSMN Acoustic Modeling | Google, 2018: Studied hybrid neural architectures and CTC-based acoustic modeling for online speech recognition.
+- Stateless RNN-Transducer Prediction Network | Google, 2020: Investigated a simplified prediction network that maintained virtually equivalent performance in the evaluated wordpiece setting.
+
+EDUCATION
+New York University | PhD, Computer Science | 2005 - 2009
+Massachusetts Institute of Technology | MEng, Electrical Engineering and Computer Science | 2000 - 2001
+Massachusetts Institute of Technology | BS, Computer Science and Engineering | 1996 - 2000
+
+RESEARCH PUBLICATIONS
+- RNN-Transducer with Stateless Prediction Network - ICASSP, 2020.
+- Large-Scale Multilingual Speech Recognition with a Streaming End-to-End Model - Interspeech, 2019.
+- Multilingual Speech Recognition with a Single End-to-End Model - ICASSP, 2018.
+- Occam's Adaptation: A Comparison of Interpolation of Bases Adaptation Methods for Multi-Dialect Acoustic Modeling with LSTMs - SLT, 2018.
+- Hybrid LSTM-FSMN Networks for Acoustic Modeling - 2018.
+- Syllable-Based Acoustic Modeling with CTC-sMBR-LSTM - ASRU, 2017.
+- High Quality Agreement-Based Semi-Supervised Training Data for Acoustic Modeling - IEEE SLT, 2016.
+- A Big Data Approach to Acoustic Model Training Corpus Selection - Interspeech, 2014.
+- Mobile Music Modeling, Analysis and Recognition - ICASSP, 2012.
+- Discriminative Topic Segmentation of Text and Speech - AISTATS, 2010.
+
+CERTIFICATIONS
+None.`;
