@@ -363,6 +363,9 @@ export function resolveRoleTrackForPerson(person) {
   ) {
     return "de";
   }
+  if (id === "momini-lezetuv") {
+    return "ai";
+  }
   if (
     id === "zuzeger" ||
     id === "zivuruf-ledomag" ||

@@ -20,9 +20,11 @@ import {
   LEZURA_KUBODUF_DE_MASTER,
   LEZURA_KUBODUF_SF_MASTER,
   SABE_FOZU_MASTER,
-  ZODO_PAZELOF_MASTER
+  ZODO_PAZELOF_MASTER,
+  MOMINI_LEZETUV_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
+import { PROMPT as coverLetterAiPrompt } from "./prompts/cover-letter-ai.js";
 import { PROMPT as shiraDePrompt } from "./prompts/nedut-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/sabe-de.js";
 import { PROMPT as patrickDePrompt } from "./prompts/tirekit-de.js";
@@ -804,6 +806,40 @@ export const BUILTIN_PROFILES = [
     signatureTitle: "Senior Data Engineer | AI and ML practitioner",
     masterResume: ZODO_PAZELOF_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "momini-lezetuv",
+    label: "Momini Lezetuv",
+    roleTrack: "ai",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Lezetuv_Resume",
+    sheetTabName: "Momini-AI",
+    outputDir: "Momini-AI",
+    builtin: true,
+    kind: "resume",
+    name: "Momini Lezetuv",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Engineering Director | Principal Engineer | AI/ML Engineering | Machine Learning Infrastructure",
+    masterResume: MOMINI_LEZETUV_MASTER,
+    coverLetterPrompt: coverLetterAiPrompt,
     autofillExtras: {},
     requiredExperience: []
   },
