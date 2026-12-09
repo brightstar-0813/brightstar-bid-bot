@@ -20,9 +20,11 @@ import {
   VICTOR_HOLANDA_DE_MASTER,
   VICTOR_HOLANDA_SF_MASTER,
   XUAN_ZHAO_MASTER,
-  SETH_POYNTER_MASTER
+  SETH_POYNTER_MASTER,
+  EUGENE_WEINSTEIN_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
+import { PROMPT as coverLetterAiPrompt } from "./prompts/cover-letter-ai.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/xuan-de.js";
 import { PROMPT as patrickDePrompt } from "./prompts/patrick-de.js";
@@ -804,6 +806,40 @@ export const BUILTIN_PROFILES = [
     signatureTitle: "Senior Data Engineer | AI and ML practitioner",
     masterResume: SETH_POYNTER_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "eugene-weinstein",
+    label: "Eugene Weinstein",
+    roleTrack: "ai",
+    promptTemplate: "",
+    templateId: "ats-modern",
+    resumeFilePrefix: "Weinstein_Resume",
+    sheetTabName: "Eugene-AI",
+    outputDir: "Eugene-AI",
+    builtin: true,
+    kind: "resume",
+    name: "Eugene Weinstein",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Engineering Director | Principal Engineer | AI/ML Engineering | Machine Learning Infrastructure",
+    masterResume: EUGENE_WEINSTEIN_MASTER,
+    coverLetterPrompt: coverLetterAiPrompt,
     autofillExtras: {},
     requiredExperience: []
   },

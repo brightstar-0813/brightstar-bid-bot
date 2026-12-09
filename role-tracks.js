@@ -363,6 +363,9 @@ export function resolveRoleTrackForPerson(person) {
   ) {
     return "de";
   }
+  if (id === "eugene-weinstein") {
+    return "ai";
+  }
   if (
     id === "dmario-lewis" ||
     id === "sandeep-mahankali" ||
