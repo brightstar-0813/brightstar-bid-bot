@@ -240,6 +240,31 @@ test("resolveResumePrompt uses the track prompt when the custom prompt is empty"
   assert.match(deSeniorPrompt, /\{MASTER_RESUME\}/);
 });
 
+test("AI track default is the builtin master AI/ML resume prompt", () => {
+  const aiPrompt = getRoleTrack("ai").prompt;
+  const eugene = BUILTIN_PROFILES.find((p) => p.id === "eugene-weinstein");
+  assert.equal(eugene.promptTemplate, "");
+  assert.equal(resolveResumePrompt(eugene, "ai"), aiPrompt);
+  assert.equal(resolvePromptTemplateForTrack(eugene, "ai"), aiPrompt);
+  assert.match(aiPrompt, /\{JD\}/);
+  assert.match(aiPrompt, /\{MASTER_RESUME\}/);
+  assert.match(aiPrompt, /Return ONLY one complete, valid JSON object/);
+  assert.match(aiPrompt, /rather than assuming that every position is an AI Evaluation Engineer role/i);
+  assert.match(aiPrompt, /BACKGROUND-CHECK SAFETY/);
+  assert.match(aiPrompt, /Retrieval-Augmented Generation/);
+  assert.match(aiPrompt, /CROSS-ROLE DIFFERENTIATION AND REALISM/);
+  assert.match(aiPrompt, /Do not force AI Evaluation Engineering/);
+  assert.match(aiPrompt, /new professional summary/i);
+  assert.match(aiPrompt, /failed draft/i);
+  assert.doesNotMatch(aiPrompt, /Ready for the JD/);
+  const jd = "Senior Machine Learning Engineer. PyTorch, RAG, LangChain, MLflow, Python.";
+  const hits = jdRequiredSkills(jd, "ai").map((p) => p.name);
+  assert.ok(hits.includes("PyTorch"));
+  assert.ok(hits.includes("RAG"));
+  assert.ok(hits.includes("LangChain"));
+  assert.ok(hits.includes("MLflow"));
+});
+
 test("resolveResumePrompt uses a saved custom prompt for built-in and custom people", () => {
   const custom = "Custom resume prompt {JD} {NAME} {MASTER_RESUME} with unique xyz123 content";
   const person = { id: "custom-jane", promptTemplate: custom, roleTrack: "de" };
