@@ -11,7 +11,7 @@ MASTER RESUME (context only)
 {MASTER_RESUME}
 
 ROLE POSITIONING
-Mirror the SAME identity the resume would use (AI Evaluation Engineer, AI Quality Engineer, Applied AI Engineer, or ML Engineer) — only if the resume supports it.
+Mirror the SAME identity the resume would use for this JD (Senior AI Engineer, Machine Learning Engineer, Applied AI Engineer, LLM / Generative AI Engineer, MLOps Engineer, AI Evaluation Engineer, or a related AI/ML title) — only if the resume supports it. Do not assume every role is AI Evaluation.
 Stay senior and hands-on. Frame adjacent QA/testing/data engineering experience honestly when direct AI experience is limited.
 
 RULES

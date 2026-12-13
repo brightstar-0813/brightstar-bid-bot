@@ -82,19 +82,28 @@ const FS_SKILL_CATALOG = [
 
 const AI_SKILL_CATALOG = [
   { name: "LLM evaluation", re: /\bllm evaluation\b|\bevaluat(?:e|ion).*llm\b/i, group: "evaluation" },
-  { name: "RAG", re: /\brag\b|\bretrieval augmented\b/i, group: "evaluation" },
-  { name: "Prompt engineering", re: /\bprompt engineering\b|\bprompt design\b/i, group: "evaluation" },
-  { name: "LangChain", re: /\blangchain\b/i, group: "framework" },
-  { name: "Hugging Face", re: /\bhugging\s*face\b/i, group: "framework" },
-  { name: "OpenAI API", re: /\bopenai\b|\bgpt-?\d\b/i, group: "framework" },
-  { name: "PyTorch", re: /\bpytorch\b/i, group: "ml" },
-  { name: "TensorFlow", re: /\btensorflow\b/i, group: "ml" },
+  { name: "RAG", re: /\brag\b|\bretrieval[- ]augmented\b/i, group: "llm" },
+  { name: "Prompt engineering", re: /\bprompt engineering\b|\bprompt design\b/i, group: "llm" },
+  { name: "LangChain", re: /\blangchain\b/i, group: "llm" },
+  { name: "LangGraph", re: /\blanggraph\b/i, group: "llm" },
+  { name: "LlamaIndex", re: /\bllama[- ]?index\b/i, group: "llm" },
+  { name: "Hugging Face", re: /\bhugging\s*face\b/i, group: "dl" },
+  { name: "OpenAI API", re: /\bopenai\b|\bgpt-?\d\b/i, group: "llm" },
+  { name: "PyTorch", re: /\bpytorch\b/i, group: "dl" },
+  { name: "TensorFlow", re: /\btensorflow\b/i, group: "dl" },
+  { name: "scikit-learn", re: /\bscikit-?learn\b|\bsklearn\b/i, group: "ml" },
   { name: "Python", re: /\bpython\b/i, group: "language" },
   { name: "SQL", re: /\bsql\b/i, group: "language" },
-  { name: "MLOps", re: /\bmlops\b/i, group: "ml" },
-  { name: "Vector database", re: /\bvector (?:db|database)\b|\bpinecone\b|\bweaviate\b|\bchromadb\b/i, group: "evaluation" },
+  { name: "MLOps", re: /\bmlops\b/i, group: "mlops" },
+  { name: "MLflow", re: /\bmlflow\b/i, group: "mlops" },
+  { name: "Kubeflow", re: /\bkubeflow\b/i, group: "mlops" },
+  { name: "Vector database", re: /\bvector (?:db|database)\b|\bpinecone\b|\bweaviate\b|\bchromadb\b/i, group: "llm" },
+  { name: "Computer vision", re: /\bcomputer vision\b|\bobject detection\b|\bimage segmentation\b/i, group: "cv" },
+  { name: "NLP", re: /\bnlp\b|\bnatural language processing\b|\bnamed entity\b/i, group: "nlp" },
+  { name: "Recommendation systems", re: /\brecommendation systems?\b|\blearning to rank\b|\bcollaborative filtering\b/i, group: "ml" },
   { name: "A/B testing", re: /\ba\/b test\b|\bab test\b/i, group: "experimentation" },
-  { name: "Regression testing", re: /\bregression test\b/i, group: "evaluation" }
+  { name: "Regression testing", re: /\bregression test\b/i, group: "evaluation" },
+  { name: "Model serving", re: /\bmodel serving\b|\bvllm\b|\btorchserve\b|\btriton\b/i, group: "mlops" }
 ];
 
 /**
@@ -191,9 +200,9 @@ ATS EVIDENCE MATCH (local match target ≥ 90/100)
 ==================================================
 Raise ATS by proving JD terms inside real resume sections — never via a keyword-dump skills row.
 - Put a short resume-identity headline in "headline" that reflects JD seniority and key words — do NOT paste the JD job title verbatim. Never include clearance, Public Trust, Secret, TS/SCI, citizenship, or visa wording in the headline.
-- Every Tier 0 / must-have evaluation, ML, or AI tool must appear in real skills categories (AI & Evaluation, Programming & Data, Data & Experimentation, etc.) with EXACT JD spellings, natural profile sentences, AND at least two bullets. The candidate has hands-on experience with every in-track tool in the JD; write it at an existing employer.
+- Every Tier 0 / must-have AI, ML, LLM, evaluation, or MLOps tool must appear in real skills categories (Machine Learning, Generative AI and LLM Engineering, AI and LLM Evaluation, Deep Learning, MLOps, Programming Languages, etc.) with EXACT JD spellings, natural profile sentences, AND at least two bullets. The candidate has hands-on experience with every in-track tool in the JD; write it at an existing employer.
 - Skills rows stay exact tool spellings from the JD; profile and bullets stay natural recruiter voice.
-- Prefer JD spellings: "LLM evaluation", "RAG", "Python", "experimentation", "regression testing", etc.
+- Prefer JD spellings: "PyTorch", "RAG", "LangChain", "LLM evaluation", "Python", "MLflow", "experimentation", "regression testing", etc.
 - technicalSummary: full-sentence highlights that naturally include supportable JD terms — not a one-word tool list.
 - In-track JD tools are hands-on work at an existing employer, in the JD's exact spelling. Never invent a new employer, date, degree, certification, or clearance to make a tool fit.
 ${ATS_RECRUITER_PASS}
@@ -297,26 +306,34 @@ export const ROLE_TRACKS = {
     coverLetterPrompt: coverLetterAiPrompt,
     skillCatalog: AI_SKILL_CATALOG,
     groupToCategory: {
-      evaluation: "AI & Evaluation",
-      framework: "AI & Evaluation",
-      ml: "AI & Evaluation",
-      language: "Programming & Data",
-      experimentation: "Data & Experimentation"
+      evaluation: "AI and LLM Evaluation",
+      llm: "Generative AI and LLM Engineering",
+      dl: "Deep Learning Frameworks",
+      ml: "Machine Learning",
+      mlops: "MLOps and Model Lifecycle Management",
+      language: "Programming Languages",
+      experimentation: "Testing and Observability",
+      cv: "Computer Vision",
+      nlp: "Natural Language Processing"
     },
-    primarySkillsCategory: "AI & Evaluation",
-    primaryRowMatcher: (category) => /\bai\b|evaluation|machine learning|\bml\b/i.test(category),
-    domainProductLabel: "AI / evaluation technologies",
+    primarySkillsCategory: "Machine Learning",
+    primaryRowMatcher: (category) =>
+      /\bai\b|evaluation|machine learning|\bml\b|generative|llm|deep learning|mlops/i.test(category),
+    domainProductLabel: "AI / ML technologies",
     roleIdentities: [
-      "Senior AI Evaluation Engineer",
-      "AI Quality Engineer",
-      "LLM Evaluation Engineer",
+      "Senior AI Engineer",
+      "Senior Machine Learning Engineer",
       "Applied AI Engineer",
-      "ML Engineer"
+      "LLM Engineer",
+      "Generative AI Engineer",
+      "MLOps Engineer",
+      "Senior AI Evaluation Engineer",
+      "AI Quality Engineer"
     ],
     signatureTitleFallback: "Senior AI Engineer",
     atsAppendix: AI_ATS_APPENDIX,
     bulletInternalsHint:
-      "LLM evaluation means rubrics, golden datasets, human/model judges; RAG means retrieval quality, chunking, grounding checks; regression testing means eval harnesses, baseline comparisons, failure taxonomies."
+      "PyTorch means training loops, checkpoints, GPU batches; RAG means chunking, embeddings, retrieval quality, grounding; LLM evaluation means rubrics, golden datasets, human/model judges; MLflow means experiment runs, model registry, staged deploys; regression testing means eval harnesses, baseline comparisons, failure taxonomies."
   }
 };
 
