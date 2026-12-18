@@ -23,6 +23,7 @@ import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
 import { PROMPT as shiraDePrompt } from "../prompts/nedut-de.js";
 import { PROMPT as xuanDePrompt } from "../prompts/sabe-de.js";
 import { PROMPT as patrickDePrompt } from "../prompts/tirekit-de.js";
+import { PROMPT as geoffDePrompt } from "../prompts/puzal-de.js";
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -89,6 +90,7 @@ test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles
   assert.equal(resolveRoleTrackForPerson({ id: "pisozif-talo" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "tirekit-gozofim" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "malasoz" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "puzal-bosuni" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "momini-lezetuv" }), "ai");
 });
 
@@ -143,6 +145,7 @@ test("profile menu label puts the track acronym beside the name", () => {
   assert.equal(profileMenuLabel(byId("tirekit-gozofim")), "Tirekit Gozofim (DE)");
   assert.equal(profileMenuLabel(byId("sabe-fozu")), "Sabe Fozu (DE)");
   assert.equal(profileMenuLabel(byId("malasoz")), "Zodo Pazelof (DE)");
+  assert.equal(profileMenuLabel(byId("puzal-bosuni")), "Puzal Bosuni (DE)");
   assert.equal(profileMenuLabel(byId("momini-lezetuv")), "Momini Lezetuv (AI)");
   assert.equal(
     profileMenuLabel({ label: "Jane Doe (custom)", name: "Jane Doe", roleTrack: "fs", builtin: false }),
@@ -158,7 +161,8 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
     if (
       person.id !== "nedut-disu" &&
       person.id !== "sabe-fozu" &&
-      person.id !== "tirekit-gozofim"
+      person.id !== "tirekit-gozofim" &&
+      person.id !== "puzal-bosuni"
     ) {
       assert.equal(String(person.promptTemplate || "").trim(), "");
     }
@@ -217,6 +221,31 @@ test("Tirekit uses his shipped resume prompt instead of the shared DE prompt", (
     patrickDePrompt.length <= 14000,
     `Tirekit prompt too large for ChatGPT Send (${patrickDePrompt.length})`
   );
+});
+
+test("Puzal uses his shipped resume prompt instead of the shared DE prompt", () => {
+  const puzal = BUILTIN_PROFILES.find((p) => p.id === "puzal-bosuni");
+  assert.ok(puzal);
+  assert.equal(puzal.roleTrack, "de");
+  assert.equal(puzal.promptTemplate, geoffDePrompt);
+  assert.equal(resolveResumePrompt(puzal, "de"), geoffDePrompt);
+  assert.notEqual(resolveResumePrompt(puzal, "de"), deSeniorPrompt);
+  assert.equal(resolveRoleTrackForPerson(puzal), "de");
+  assert.match(geoffDePrompt, /\{JD\}/);
+  assert.match(geoffDePrompt, /Uturn Data Solutions/);
+  assert.match(geoffDePrompt, /The CRM Firm/);
+  assert.match(geoffDePrompt, /Blackbaud/);
+  assert.match(geoffDePrompt, /Old National Bank/);
+  assert.match(geoffDePrompt, /Accuride Corporation/);
+  assert.match(geoffDePrompt, /Nprbmfcskfj639@outlook\.com/);
+  assert.match(puzal.masterResume, /Uturn Data Solutions/);
+  assert.match(puzal.masterResume, /EDUCATION/i);
+  assert.equal(puzal.email, "Nprbmfcskfj639@outlook.com");
+  assert.equal(puzal.phone, "+1 (555) 016-7325");
+  assert.equal(puzal.zip, "29412");
+  assert.equal(puzal.autofillExtras?.dob, "30/26/8052");
+  assert.equal(puzal.autofillExtras?.ssn, "282-33-0156");
+  assert.equal(puzal.autofillExtras?.["driver license"], "877243215");
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {

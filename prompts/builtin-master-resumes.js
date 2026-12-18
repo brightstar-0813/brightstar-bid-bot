@@ -20,4 +20,5 @@ export const PISOZIF_TALO_DE_MASTER = "";
 export const TIREKIT_GOZOFIM_MASTER = "";
 export const SABE_FOZU_MASTER = "";
 export const ZODO_PAZELOF_MASTER = "";
+export const PUZAL_BOSUNI_MASTER = "";
 export const MOMINI_LEZETUV_MASTER = "";
