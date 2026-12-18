@@ -21,6 +21,7 @@ import {
   VICTOR_HOLANDA_SF_MASTER,
   XUAN_ZHAO_MASTER,
   SETH_POYNTER_MASTER,
+  GEOFF_BEAVEN_MASTER,
   EUGENE_WEINSTEIN_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
@@ -28,6 +29,7 @@ import { PROMPT as coverLetterAiPrompt } from "./prompts/cover-letter-ai.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/xuan-de.js";
 import { PROMPT as patrickDePrompt } from "./prompts/patrick-de.js";
+import { PROMPT as geoffDePrompt } from "./prompts/geoff-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -805,6 +807,40 @@ export const BUILTIN_PROFILES = [
     hispanicLatino: "",
     signatureTitle: "Senior Data Engineer | AI and ML practitioner",
     masterResume: SETH_POYNTER_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {},
+    requiredExperience: []
+  },
+  {
+    id: "geoff-beaven",
+    label: "Geoff Beaven",
+    roleTrack: "de",
+    promptTemplate: geoffDePrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Beaven_Resume",
+    sheetTabName: "Geoff-DE",
+    outputDir: "Geoff-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Geoff Beaven",
+    email: "",
+    phone: "",
+    linkedin: "",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "",
+    address: "",
+    zip: "",
+    gender: "",
+    ethnicity: "",
+    disability: "",
+    veteran: "",
+    citizenship: "",
+    workAuthorized: "",
+    sponsorship: "",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | Cloud Data Platforms | Analytics Architecture",
+    masterResume: GEOFF_BEAVEN_MASTER,
     coverLetterPrompt: coverLetterDePrompt,
     autofillExtras: {},
     requiredExperience: []

@@ -20,4 +20,5 @@ export const EWERTON_LUIS_DE_MASTER = "";
 export const PATRICK_CLERVEAUX_MASTER = "";
 export const XUAN_ZHAO_MASTER = "";
 export const SETH_POYNTER_MASTER = "";
+export const GEOFF_BEAVEN_MASTER = "";
 export const EUGENE_WEINSTEIN_MASTER = "";
