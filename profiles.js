@@ -21,6 +21,7 @@ import {
   VICTOR_HOLANDA_SF_MASTER,
   XUAN_ZHAO_MASTER,
   SETH_POYNTER_MASTER,
+  GEOFF_BEAVEN_MASTER,
   EUGENE_WEINSTEIN_MASTER
 } from "./prompts/builtin-master-resumes.js";
 import { PROMPT as coverLetterDePrompt } from "./prompts/cover-letter-de.js";
@@ -28,6 +29,7 @@ import { PROMPT as coverLetterAiPrompt } from "./prompts/cover-letter-ai.js";
 import { PROMPT as shiraDePrompt } from "./prompts/shira-de.js";
 import { PROMPT as xuanDePrompt } from "./prompts/xuan-de.js";
 import { PROMPT as patrickDePrompt } from "./prompts/patrick-de.js";
+import { PROMPT as geoffDePrompt } from "./prompts/geoff-de.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -948,6 +950,69 @@ export const BUILTIN_PROFILES = [
       "ABC Fitness",
       "Insight Enterprises",
       "ArcBest"
+    ]
+  },
+  {
+    id: "geoff-beaven",
+    label: "Geoff Beaven",
+    roleTrack: "de",
+    promptTemplate: geoffDePrompt,
+    templateId: "ats-modern",
+    resumeFilePrefix: "Beaven_Resume",
+    sheetTabName: "Geoff-DE",
+    outputDir: "Geoff-DE",
+    builtin: true,
+    kind: "resume",
+    name: "Geoff Beaven",
+    email: "Geoffbeaven990@outlook.com",
+    phone: "+1 (848) 243-0723",
+    linkedin: "https://www.linkedin.com/in/geoffbeaven/",
+    portfolio: "",
+    password: DEFAULT_ATS_PASSWORD,
+    location: "Charleston, South Carolina, United States",
+    address: "471 Planters Trace Drive",
+    zip: "29412",
+    gender: "",
+    ethnicity: "",
+    disability: "No, I do not have a disability",
+    veteran: "I am not a protected veteran",
+    citizenship: "US Citizen",
+    workAuthorized: "Yes",
+    sponsorship: "No",
+    hispanicLatino: "",
+    signatureTitle: "Senior Data Engineer | Cloud Data Platforms | Analytics Architecture",
+    masterResume: GEOFF_BEAVEN_MASTER,
+    coverLetterPrompt: coverLetterDePrompt,
+    autofillExtras: {
+      "legal name": "Geoffrey Wayne Beaven",
+      "full legal name": "Geoffrey Wayne Beaven",
+      "middle name": "Wayne",
+      "date of birth": "10/13/1990",
+      birthday: "10/13/1990",
+      dob: "10/13/1990",
+      ssn: "305-11-3689",
+      "social security": "305-11-3689",
+      "social security number": "305-11-3689",
+      "driver license": "104798655",
+      "driver's license": "104798655",
+      "drivers license": "104798655",
+      "driver license number": "104798655",
+      "drivers license number": "104798655",
+      "driver license state": "SC",
+      "current employer": "Uturn Data Solutions",
+      "current job title": "Senior Data Engineer",
+      "years of experience": "10",
+      "school name": "University of Southern Indiana",
+      "highest degree": "Bachelor of Science (BS), Computer Information Systems",
+      "field of study": "Computer Information Systems",
+      "graduation date": "2016-05"
+    },
+    requiredExperience: [
+      "Uturn Data Solutions",
+      "The CRM Firm",
+      "Blackbaud",
+      "Old National Bank",
+      "Accuride Corporation"
     ]
   },
   {

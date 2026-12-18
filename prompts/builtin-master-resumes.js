@@ -765,6 +765,43 @@ Louisiana Tech University | Bachelor of Science (B.S.), Supply Chain Management 
 CERTIFICATIONS
 None.`;
 
+export const GEOFF_BEAVEN_MASTER = `Geoff Beaven
+Senior Data Engineer | Cloud Data Platforms | Analytics Architecture
+Charleston, South Carolina, United States | +1 (848) 243-0723 | Geoffbeaven990@outlook.com
+https://www.linkedin.com/in/geoffbeaven/
+
+SUMMARY
+10+ years of overall technology experience delivering data engineering, analytics architecture, ETL/ELT, and cloud data platforms across consulting, healthcare, nonprofit, banking, and manufacturing domains.
+
+SKILLS
+Python, SQL, JavaScript, Java, Scala; Snowflake, Databricks, Delta Lake, Apache Spark, PySpark, Amazon Redshift, Google BigQuery; Amazon Web Services (AWS), Microsoft Azure, Azure Data Factory, Azure Databricks, Azure Synapse, Google Cloud Platform (GCP); Apache Airflow, dbt, ADF pipelines, Databricks Workflows, ETL/ELT, CDC, batch and streaming pipelines; Apache Kafka, data lakes, lakehouse / medallion architecture, dimensional modeling, star schema, data quality, data lineage; PostgreSQL, MySQL, SQL Server, Oracle; Docker, Terraform, Git, CI/CD; REST APIs, JSON, data integration, reporting, analytics documentation, stakeholder requirements.
+
+EXPERIENCE
+Uturn Data Solutions — Senior Data Engineer | Chicago, Illinois, United States | October 2024 - Present
+Data consulting firm delivering client data solutions, cloud data platforms, and analytics engineering for enterprise stakeholders.
+
+The CRM Firm — Data Architect | Denver, Colorado, United States | Sep 2020 - Sep 2024
+Healthcare and quoting-focused CRM consultancy. Data architecture, integrations, and analytics platforms supporting healthcare marketing, enrollment, and sales workflows.
+
+Blackbaud — Principal & Senior Data Engineer | Charleston, SC, United States | Aug 2017 - Sep 2020
+Nonprofit technology company. Data engineering, analytics platforms, and reporting for fundraising, constituent engagement, and nonprofit operations.
+
+Old National Bank — Enterprise Content Management Solutions Analyst | Evansville, Indiana Area | May 2016 - July 2017
+Regional bank. Banking document workflows, compliance reporting, and application integrations for enterprise content management.
+
+Accuride Corporation — Business Analyst | Evansville, Indiana Area | May 2013 - May 2016
+Manufacturing company. Manufacturing reporting, ERP support, and operational data analysis for plant and planning teams.
+
+EDUCATION
+University of Southern Indiana | Bachelor of Science (BS), Computer Information Systems | 2013 - 2016
+Ivy Tech Community College | Associate of Applied Science, Criminal Justice | 2009 - 2011
+
+CERTIFICATIONS
+- AWS Certified Data Engineer - Associate | Amazon Web Services (AWS) | Jul 2025
+- AWS Certified AI Practitioner | Amazon Web Services (AWS) | Nov 2024
+- AWS Certified Cloud Practitioner | Amazon Web Services (AWS) | Jan 2024
+`;
+
 export const EUGENE_WEINSTEIN_MASTER = `Eugene Weinstein
 Engineering Director | Principal Engineer | AI/ML Engineering | Machine Learning Infrastructure
 New York, United States | +1 (248) 340-3582 | imeugeneweinstein@outlook.com
