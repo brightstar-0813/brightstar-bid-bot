@@ -71,7 +71,6 @@ function profileTabsNav() {
 let profilesCache = [];
 let editingPersonId = null;
 let activeRoleTrack = "sf";
-let activeTab = "apply";
 let editorInitializing = true;
 
 const params = new URLSearchParams(location.search);
@@ -147,7 +146,6 @@ function updateEditorUrl(tab, profileId) {
 
 function setActiveTab(tabId) {
   const tab = normalizeTab(tabId);
-  activeTab = tab;
   const tabsNav = profileTabsNav();
   const tabButtons = tabsNav
     ? Array.from(tabsNav.querySelectorAll(".profile-tab[data-tab]"))

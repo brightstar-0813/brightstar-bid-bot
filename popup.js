@@ -145,7 +145,6 @@ const LEGACY_BID_MARKET_KEY = "bid_market";
 const ALLOW_BATCH = { YES: "yes", NO: "no" };
 const DEFAULT_ALLOW_BATCH = ALLOW_BATCH.YES;
 const PREVIEW_WINDOW_KEY = "template_preview_window_id";
-const INDEED_CAPTURE_STATE_KEY = "indeed_capture_state"; // legacy; cleared on reset
 const INDEED_GRAB_STATUS_KEY = "indeed_grab_status";
 
 /** "popup" (closes on focus loss), "panel" (docked), or "window" (detached). */
@@ -373,7 +372,6 @@ const personSheetSectionHintEl = document.getElementById("personSheetSectionHint
 const jobsSectionEl = document.getElementById("jobsSection");
 const indeedSectionEl = document.getElementById("indeedSection");
 const manualSectionEl = document.getElementById("manualSection");
-const applySectionEl = document.getElementById("applySection");
 const jobsStepNumEl = document.getElementById("jobsStepNum");
 const manualStepNumEl = document.getElementById("manualStepNum");
 const applyStepNumEl = document.getElementById("applyStepNum");
@@ -505,7 +503,6 @@ let queueSearchQuery = "";
 let allUsJobsCache = [];
 let channelFilter = DEFAULT_CHANNEL_FILTER;
 let batchState = "idle";
-let editingPersonId = null;
 let autofillEnabledCache = true;
 
 const AUTOFILL_ENABLED_KEY = "autofill_enabled";
@@ -1005,7 +1002,6 @@ async function syncPersonContext(person) {
 
 async function loadActivePersonIntoForm() {
   const person = await getActivePerson();
-  editingPersonId = person?.id || null;
   await syncPersonContext(person);
   await resetActiveTrackForPerson(person);
 }

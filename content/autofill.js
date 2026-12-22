@@ -10390,6 +10390,7 @@
   }
 
   /** Tab moved from the row's listing to a different listing on the same board. */
+  // eslint-disable-next-line no-unused-vars -- mirrored module copy, loaded by the parity / unit tests
   function landedOnOtherJobListing(expectedUrl, currentUrl) {
     const want = jobListingKey(expectedUrl);
     const now = jobListingKey(currentUrl);
@@ -11174,6 +11175,7 @@
     return out;
   }
 
+  // eslint-disable-next-line no-unused-vars -- mirrored module copy, loaded by the parity / unit tests
   function isEditResumeLabel(text) {
     return IR_EDIT_RESUME_RE.test(irText(text));
   }

@@ -7,8 +7,6 @@
   if (window.__brightstarClaudeHarvest) return;
   window.__brightstarClaudeHarvest = true;
 
-  let toastEl = null;
-  let toastTimer = null;
 
     function isStreaming() {
     const stopBtn =

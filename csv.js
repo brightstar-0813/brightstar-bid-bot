@@ -328,8 +328,6 @@ const US_REMOTE_CAPTURE_SOURCES = new Set([
 const US_REMOTE_CAPTURE_HOST_RE =
   /(^|\.)(dice\.com|builtin\.com|greenhouse\.io|linkedin\.com|indeed\.com|jobright\.ai|jobgether\.com|myworkdayjobs\.com|workdayjobs\.com)$/i;
 
-/** @deprecated use isUsRemoteCaptureSource — kept for older callers */
-const US_ONLY_SOURCES = US_REMOTE_CAPTURE_SOURCES;
 
 export function isUsOnlySource(source) {
   return isUsRemoteCaptureSource(source);
