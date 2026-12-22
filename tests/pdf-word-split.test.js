@@ -34,6 +34,6 @@ test("idempotent, and works without <head> or <body>", () => {
 test("resume template and cover letter CSS never enable hyphenation", () => {
   const shared = readFileSync(join(root, "templates/shared.js"), "utf8");
   assert.doesNotMatch(shared, /hyphens:\s*(manual|auto)/);
-  const bg = readFileSync(join(root, "background.js"), "utf8");
+  const bg = readFileSync(join(root, "pdf-render.js"), "utf8");
   assert.match(bg, /htmlToPdfBase64Once\(applyNoWordSplit\(html\)\)/);
 });
