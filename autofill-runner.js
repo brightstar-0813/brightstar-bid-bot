@@ -6,7 +6,7 @@
  * autoSubmit is explicitly enabled for a supported in-site flow.
  */
 
-import { getApplicantInfoForAutofill, applyLearnedApplicantField, mergeAutofillExtras, getActivePerson, personToAtsCredentials, DEFAULT_ATS_PASSWORD } from "./profiles.js";
+import { getApplicantInfoForAutofill, applyLearnedApplicantField, mergeAutofillExtras, getActivePerson, personToAtsCredentials, DEFAULT_ATS_PASSWORD, loadDefaultAtsPassword } from "./profiles.js";
 import { applyCompleteness } from "./person-profile-form.js";
 import { outputDirFromPerson, normalizeDownloadsRelativeDir, isGenericApplicationsDir } from "./resume-profile.js";
 import {
@@ -80,7 +80,6 @@ import {
   AI_PROVIDER_KEY,
   AI_PROVIDERS,
   aiProviderLabel,
-  normalizeAiProvider,
   storedAiProvider
 } from "./ai-provider.js";
 import { normalizeJobLink } from "./sheets.js";
@@ -1595,6 +1594,8 @@ export async function bankScrapedQaFromFields(fields = [], { profileId = "", sit
 export async function scanFieldsOnTab(tabId) {
   await ensureAutofillScript(tabId);
   const { applicantInfo, extras, credentials, person } = await getApplicantInfoForAutofill();
+  await loadDefaultAtsPassword();
+
   const atsCreds = credentials || personToAtsCredentials(person);
   const hasCredentials = Boolean(
     String(atsCreds?.password || "").trim() || String(atsCreds?.username || "").trim()
@@ -3378,6 +3379,9 @@ export async function startAutofillOnTab(tabId = null, applyHint = {}) {
     }
     await sleep(APPLY_SETTLE_MS);
   }
+
+  await loadDefaultAtsPassword();
+
 
   const atsCreds = credentials || personToAtsCredentials(person);
   await ensureAutofillScript(tab.id);

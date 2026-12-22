@@ -10,40 +10,7 @@
   let toastEl = null;
   let toastTimer = null;
 
-  function showToast(message, { sticky = false } = {}) {
-    if (!toastEl) {
-      toastEl = document.createElement("div");
-      toastEl.setAttribute("data-resume-gpt-toast", "1");
-      Object.assign(toastEl.style, {
-        position: "fixed",
-        zIndex: "2147483647",
-        right: "16px",
-        bottom: "16px",
-        maxWidth: "380px",
-        padding: "12px 14px",
-        background: "#1f3b5a",
-        color: "#fff",
-        font: "13px/1.4 Arial, Helvetica, sans-serif",
-        borderRadius: "8px",
-        boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
-        whiteSpace: "pre-wrap"
-      });
-      (document.body || document.documentElement).appendChild(toastEl);
-    }
-    toastEl.textContent = message;
-    if (toastTimer) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
-    }
-    if (!sticky) {
-      toastTimer = setTimeout(() => {
-        if (toastEl?.parentNode) toastEl.parentNode.removeChild(toastEl);
-        toastEl = null;
-      }, 7000);
-    }
-  }
-
-  function isStreaming() {
+    function isStreaming() {
     const stopBtn =
       document.querySelector("button[data-testid='stop-button']") ||
       document.querySelector("button[aria-label='Stop streaming']") ||

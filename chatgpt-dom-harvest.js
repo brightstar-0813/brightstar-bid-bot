@@ -72,6 +72,7 @@
 
   function tidyChunk(text) {
     return normalizeQuotes(text)
+      // eslint-disable-next-line no-misleading-character-class -- strips zero-width / emoji code points on purpose
       .replace(/[\u200B\u200C\u200D\uFEFF\u2060]/g, "")
       .replace(/^\n+/, "")
       .replace(
