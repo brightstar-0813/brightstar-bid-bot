@@ -35,7 +35,7 @@
   // this script would otherwise block the updated one from installing.
   // Scrape entry is always rebound via window.__brightstarScrapeJobPage so Manual
   // Bid keeps working after extension reload without requiring a LinkedIn refresh.
-  const SCRIPT_BUILD = "2026-12-22.swallowed-errors";
+  const SCRIPT_BUILD = "2026-12-22.wait-until";
   const alreadyMsgBound = Boolean(window.__brightstarAutofillMsgBound);
   if (
     window.__brightstarAutofillBuild === SCRIPT_BUILD &&
@@ -3384,6 +3384,26 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  /**
+   * Poll predicate every intervalMs until it returns truthy or timeoutMs passes.
+   * Returns the truthy value, or null on timeout. Use instead of a fixed sleep only when
+   * the code after the sleep checks one specific signal — never as a generic "settle".
+   */
+  async function waitUntil(predicate, timeoutMs, intervalMs = 100) {
+    const end = Date.now() + Math.max(0, Number(timeoutMs) || 0);
+    for (;;) {
+      try {
+        const v = predicate();
+        if (v) return v;
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
+      }
+      const left = end - Date.now();
+      if (left <= 0) return null;
+      await sleep(Math.min(intervalMs, left));
+    }
+  }
+
   function fillSelect(select, value, key = null) {
     if (value == null || value === "") return false;
     const candidates = key ? expandValueCandidates(key, value) : [String(value)];
@@ -5315,7 +5335,7 @@
 
   async function revealFileDropzones() {
     if (findUploadDropzones().length && !collectFileInputs().length) {
-      await sleep(500);
+      await waitUntil(() => collectFileInputs().length > 0, 500);
     }
   }
 
@@ -5396,8 +5416,8 @@
         }
       }
       if (dispatchFileDrop(zone, file)) {
-        await sleep(500);
-        if (zoneShowsExpectedFile(zone, file.name)) {
+        // Slow sites render the dropped file late — wait for it (was a fixed 500 ms).
+        if (await waitUntil(() => zoneShowsExpectedFile(zone, file.name), 1500)) {
           used.add(zone);
           markUploaded(zone);
           return true;
@@ -7162,8 +7182,12 @@
       const btn = findAddHistoryButton(headingScope, sectionKind);
       if (!btn) break;
       scrollElIntoView(btn);
+      const before = groups.length;
       safeClick(btn);
-      await sleep(550);
+      // New entry block rendered → short settle for its inputs; else the old 550 ms.
+      if (await waitUntil(() => collectHistoryGroups(headingScope, sectionKind).length > before, 550)) {
+        await sleep(100);
+      }
       groups = collectHistoryGroups(headingScope, sectionKind);
     }
     return groups;
@@ -10684,7 +10708,18 @@
     if (applyBtn) {
       scrollElIntoView(applyBtn);
       safeClick(applyBtn);
-      await sleep(1400);
+      // Wait (max 1.4 s, as before) for the start modal's Autofill with Resume / Apply Manually.
+      const modalOptShown = await waitUntil(
+        () =>
+          queryAllDeep("button, a, [role='button']").some(
+            (el) =>
+              isElVisible(el) &&
+              isElEnabled(el) &&
+              (/autofill with resume|apply with resume/i.test(elActionText(el)) || isWorkdayApplyManuallyControl(el))
+          ),
+        1400
+      );
+      if (modalOptShown) await sleep(150);
       // Modal may now show Autofill with Resume — click it immediately.
       const after = queryAllDeep("button, a, [role='button']").filter(
         (el) => isElVisible(el) && isElEnabled(el)
