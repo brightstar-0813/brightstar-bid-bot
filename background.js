@@ -221,8 +221,7 @@ import {
   parseJobsCsv,
   filterJobsByChannel,
   normalizeChannelFilter,
-  isIndeedJob,
-  isJobgetherJob
+  isIndeedJob
 } from "./csv.js";
 import {
   CSV_SOURCE_ALARM,
@@ -6243,14 +6242,6 @@ async function chatgptSendPromptOnce(tabId, prompt, needsInPageNewChat) {
         el.dispatchEvent(new KeyboardEvent("keyup", opts));
       };
 
-      const sendMessage = (el, { force = false } = {}) => {
-        // One primary action only — stacking click + Enter + form submit double-posts
-        // the same resume prompt as two identical user bubbles.
-        if (clickSendButton({ force })) return true;
-        if (submitComposerForm(el)) return true;
-        pressEnterToSend(el);
-        return clickSendButton({ force });
-      };
 
       const countUserBlocks = () => {
         const shared = globalThis.__brightstarDomHarvest?.countChatBlocks?.(document);
