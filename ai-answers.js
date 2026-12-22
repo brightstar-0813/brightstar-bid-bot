@@ -937,6 +937,7 @@ export function buildCustomQaFollowUpPrompt(question, jobMeta = {}) {
 /** Drop zero-width characters ChatGPT inserts inside the "ChatGPT said" label. */
 function stripInvisibleChars(text) {
   return String(text || "")
+    // eslint-disable-next-line no-misleading-character-class -- strips zero-width / emoji code points on purpose
     .replace(/[\u200B\u200C\u200D\uFEFF\u2060]/g, "")
     .replace(/\u00A0/g, " ");
 }

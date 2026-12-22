@@ -4,7 +4,7 @@
  */
 import { chatCompletion, DEFAULT_ANTHROPIC_MODEL } from "./anthropic.js";
 import { getEnv } from "./env.js";
-import { AI_PROVIDER_KEY, AI_PROVIDERS, normalizeAiProvider, storedAiProvider } from "./ai-provider.js";
+import { AI_PROVIDER_KEY, AI_PROVIDERS, storedAiProvider } from "./ai-provider.js";
 
 export async function isClaudeApiDocsEnabled() {
   try {

@@ -1,6 +1,5 @@
 import {
   DEFAULT_PROFILE_ID,
-  DEFAULT_ATS_PASSWORD,
   getResumeProfiles,
   getActivePerson,
   getActivePersonId,
@@ -10,8 +9,6 @@ import {
   resolveRoleTrackForPerson,
   resolveCoverLetterTemplateForTrack,
   isUsableCustomResumePrompt,
-  normalizeRequiredExperienceInput,
-  parseRequiredExperienceFromPrompt,
   resolveExperienceRulesForPerson,
   setPersonSheetConfig,
   syncActivePersonOutputContext,
@@ -30,9 +27,6 @@ import {
   applyRoleTrackToggleState,
   SESSION_ROLE_TRACK_KEY
 } from "./role-tracks.js";
-import {
-  requiredExperienceToText
-} from "./experience-rules.js";
 import { ATS_TARGET_SCORE, describeAtsGaps } from "./ats-score.js";
 import {
   getAllTemplates,
@@ -47,7 +41,6 @@ import { resolveLosslessResume } from "./resume-fidelity.js";
 import { isResumePreviewable } from "./templates/preview-sample.js";
 import {
   extractSpreadsheetId,
-  formatApplicationDate,
   formatApplicationDateTime,
   shortSkipReason
 } from "./sheets.js";
@@ -63,7 +56,6 @@ import {
   resolveQueueDurationMs
 } from "./queue-timing.js";
 import { notifySlackBatchComplete, isSlackWebhookUrl } from "./slack.js";
-import { showToast } from "./ui-toast.js";
 import { initEmailBidUi } from "./email-bid-ui.js";
 import {
   parseJobsCsv,
@@ -98,9 +90,7 @@ import {
 } from "./prompts/humanize-resume.js";
 import {
   extractProfileFromResumeText,
-  parseEmployersFromResume,
   resumeFilePrefixFromName,
-  outputDirFromPerson,
   namesLikelyDifferent,
   normalizeDownloadsRelativeDir,
   isGenericApplicationsDir,
@@ -581,10 +571,6 @@ async function syncActiveTrackUi({ savedTrack, person } = {}) {
   setActiveRoleTrackUi(activeTrack, { locked: false });
 }
 
-function applyTrackTemplatesToForm(_roleTrack, _person) {
-  /* Prompts live in profile editor — session track only in popup. */
-}
-
 async function applyActiveRoleTrackChange({ track: nextTrack } = {}) {
   const person = profilesCache.find((p) => p.id === profileSelectEl.value) || (await getActivePerson());
   const savedTrack = resolveRoleTrackForPerson(person);
@@ -904,12 +890,6 @@ async function chooseTemplateAccent(accentId) {
   await chrome.storage.local.set({ [TEMPLATE_ACCENT_KEY]: templateAccentMap });
   renderTemplateAccents();
   chrome.runtime.sendMessage({ type: "template_preview_show", templateId }).catch(() => {});
-}
-
-async function syncOutputDirFromPerson(person) {
-  const { outputDir } = await syncActivePersonOutputContext(person);
-  if (outputDirEl) outputDirEl.value = outputDir;
-  return outputDir;
 }
 
 /** Resolve Output folder for batch/one-off from sheet tab / person folder. */

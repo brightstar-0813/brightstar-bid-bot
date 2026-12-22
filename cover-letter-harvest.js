@@ -6,6 +6,7 @@
 /** Footer and model chrome that sits under the composer, not part of the letter. */
 export function stripChatGptChrome(text) {
   return String(text || "")
+    // eslint-disable-next-line no-misleading-character-class -- strips zero-width / emoji code points on purpose
     .replace(/[\u200B\u200C\u200D\uFEFF\u2060]/g, "")
     .replace(/^(?:the\s+)?(?:chatgpt|claude|gpt(?:-\d+(?:\.\d+)?)?|assistant|you)\s+said\b\s*[:：\-–—.]?\s*/i, "")
     .replace(/^(?:[.…]{2,}|…)\s*(?:show more|show less)?\s*/i, "")

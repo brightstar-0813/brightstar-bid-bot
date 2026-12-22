@@ -1,4 +1,5 @@
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
+import { getEnv } from "./env.js";
 import {
   ZUZOG_LABAPEK_MASTER,
   PENIGO_KIGUKIR_MASTER,
@@ -41,8 +42,7 @@ import {
   normalizeRoleTrackId,
   resolveEffectiveRoleTrack,
   resolveRoleTrackForPerson,
-  jdRequiredSkills,
-  ROLE_TRACK_LIST
+  jdRequiredSkills
 } from "./role-tracks.js";
 import {
   normalizeRequiredExperienceInput,
@@ -65,7 +65,6 @@ import {
 } from "./ats-score.js";
 import {
   normalizeResumeFilePrefix,
-  outputDirFromPerson,
   resolveOutputDirForPerson
 } from "./resume-profile.js";
 import { DEFAULT_TEMPLATE_ID } from "./templates/index.js";
@@ -90,8 +89,36 @@ export {
 export { defaultSheetTabNameForPerson, resolveSheetTabNameForPerson, sanitizeSheetTabName } from "./sheets.js";
 export const GENERIC_COVER_LETTER_PROMPT = coverLetterPrompt;
 
-/** Default ATS / MyWorkday account password for create-account + sign-in. */
-export const DEFAULT_ATS_PASSWORD = "REMOVED_ATS_PASSWORD";
+/**
+ * Default ATS / MyWorkday account password for create-account + sign-in.
+ * Never in source: read from `ATS_PASSWORD` in the gitignored `.env` next to manifest.json
+ * (see .env.example). Live binding — importers see the value once
+ * `loadDefaultAtsPassword()` has resolved; stays "" if .env has no ATS_PASSWORD.
+ */
+export let DEFAULT_ATS_PASSWORD = "";
+let atsPasswordLoad = null;
+
+/** Load ATS_PASSWORD from .env once (safe in node tests: resolves to ""). */
+export function loadDefaultAtsPassword({ force = false } = {}) {
+  if (!atsPasswordLoad || force) {
+    atsPasswordLoad = getEnv("ATS_PASSWORD", "")
+      .then((value) => {
+        DEFAULT_ATS_PASSWORD = String(value || "").trim();
+        return DEFAULT_ATS_PASSWORD;
+      })
+      .catch(() => DEFAULT_ATS_PASSWORD);
+  }
+  return atsPasswordLoad;
+}
+
+/** Test hook: set the default without a .env file. */
+export function setDefaultAtsPasswordForTests(value) {
+  DEFAULT_ATS_PASSWORD = String(value || "");
+  atsPasswordLoad = Promise.resolve(DEFAULT_ATS_PASSWORD);
+}
+
+// Start loading as soon as any context imports this module (SW, popup, editors).
+loadDefaultAtsPassword();
 
 /** Built-in prompts shipped as separate files under /prompts. */
 export const BUILTIN_PROFILES = [
@@ -111,7 +138,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -145,7 +172,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -179,7 +206,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -213,7 +240,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -247,7 +274,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -282,7 +309,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -316,7 +343,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -350,7 +377,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -384,7 +411,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -418,7 +445,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -452,7 +479,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -486,7 +513,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -520,7 +547,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -554,7 +581,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -588,7 +615,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -622,7 +649,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -656,7 +683,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -690,7 +717,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -724,7 +751,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -759,7 +786,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -793,7 +820,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -827,7 +854,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -861,7 +888,7 @@ export const BUILTIN_PROFILES = [
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",
@@ -1320,7 +1347,7 @@ function normalizePerson(p) {
     phone: "",
     linkedin: "",
     portfolio: "",
-    password: DEFAULT_ATS_PASSWORD,
+    password: "",
     location: "",
     address: "",
     zip: "",

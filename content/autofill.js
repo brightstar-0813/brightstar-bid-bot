@@ -2137,12 +2137,7 @@
     return "";
   }
 
-  /** Direct field label — uses Workday-aware question label extraction. */
-  function primaryLabelForControl(el) {
-    return normalize(questionLabelForControl(el));
-  }
-
-  function matchApplicantKey(labelNorm, primaryLabelNorm = "") {
+    function matchApplicantKey(labelNorm, primaryLabelNorm = "") {
     const primary = primaryLabelNorm || labelNorm;
     if (!primary && !labelNorm) return null;
     // "Previously worked for / with <company> or its affiliates?" → standard No (Indeed #20 got Yes).
@@ -3853,6 +3848,7 @@
 
   function stripEmoji(text) {
     return String(text || "")
+      // eslint-disable-next-line no-misleading-character-class -- strips zero-width / emoji code points on purpose
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
       .replace(/\s+/g, " ")
       .trim();
@@ -4202,11 +4198,7 @@
     return groups;
   }
 
-  function collectYesNoButtonGroups() {
-    return collectChoiceChipGroups().filter((g) => g.kind === "yesno");
-  }
-
-  function radioOptionLabel(el) {
+    function radioOptionLabel(el) {
     if (!el) return "";
     if (el.id) {
       try {
@@ -5224,16 +5216,7 @@
     return /\b(uploading|processing|please wait)\b/i.test(el.innerText || "");
   }
 
-  function zoneAlreadyHasFile(el) {
-    if (!el) return false;
-    if (el.getAttribute?.("data-brightstar-uploaded") === "1") return true;
-    const input = el.matches?.('input[type="file"]') ? el : el.querySelector?.('input[type="file"]');
-    if (input?.files?.length) return true;
-    const t = el.innerText || "";
-    return /\.(pdf|docx?|txt)\b/i.test(t) && /remove|replace|uploaded|attached|delete/i.test(t);
-  }
-
-  function markUploaded(el) {
+    function markUploaded(el) {
     try {
       el?.setAttribute?.("data-brightstar-uploaded", "1");
     } catch {
@@ -8581,18 +8564,7 @@
     return error ? cleanLabelText(error.textContent).slice(0, 180) : "";
   }
 
-  function getControlCurrentValue(el) {
-    if (!el) return "";
-    const type = (el.type || "").toLowerCase();
-    if (type === "checkbox" || type === "radio") return el.checked ? "checked" : "";
-    if (el.tagName === "SELECT") {
-      const opt = el.options?.[el.selectedIndex];
-      return opt ? cleanLabelText(opt.textContent) : "";
-    }
-    return String(el.value ?? "").trim();
-  }
-
-  function inferFieldType(el) {
+    function inferFieldType(el) {
     const type = (el.type || "").toLowerCase();
     if (type === "file") return "file";
     if (el.tagName === "SELECT") return "select";
@@ -15358,13 +15330,7 @@
     return assembleLinkedInScrape(ld, { jobId, dom });
   }
 
-  function linkedInFetchTimed(url, opts = {}, ms = 8000) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(timer));
-  }
-
-  /**
+    /**
    * AI Search often never puts currentJobId in the bar until the card is
    * (re)activated. Only re-click when the id is truly missing — never when
    * currentJobId is already in the URL (re-click can hang the SPA).

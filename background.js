@@ -5,7 +5,6 @@ import {
   formatSkipStatus,
   shortSkipReason,
   formatApplicationDateTime,
-  fetchExistingJobLinks,
   fetchExistingSheetDedupKeys,
   fetchCaptureSheetJobs,
   fetchSheetRows,
@@ -86,12 +85,8 @@ import {
   cancelJobrightStyleAutofill,
   scanFieldsOnTab,
   probeApplicationFormOnTab,
-  ensureAutofillPanelOnTab,
   showAutofillPanelOnTab,
   resolveAssistTab,
-  getCurrentApplicationTab,
-  looksLikeApplyUrl,
-  shouldOfferAutofillPanel,
   mightAutoOfferAutofillPanel,
   openJobAndApply,
   closeApplyTab,
@@ -212,14 +207,8 @@ import {
   parseJobsCsv,
   filterJobsByChannel,
   normalizeChannelFilter,
-  isDiceJob,
   isIndeedJob,
-  isWorkdayJob,
-  isGreenhouseJob,
-  isAshbyJob,
-  isLeverJob,
-  isJobgetherJob,
-  isUnitedStatesJob
+  isJobgetherJob
 } from "./csv.js";
 import {
   CSV_SOURCE_ALARM,
@@ -1734,11 +1723,6 @@ setCustomQaEngineAsker(async (questions = [], { choice = false, engine = "" } = 
   return out;
 });
 
-/** @deprecated Prefer ensureAiTab — kept for older call sites during transition. */
-async function ensureChatGptTab() {
-  return ensureAiTab(await getStoredAiProvider());
-}
-
 async function getOpenChatGptTab() {
   return getOpenAiTab(AI_PROVIDERS.CHATGPT);
 }
@@ -2184,11 +2168,6 @@ async function runEmailBidAi(prompt, opts = {}) {
       ? "Timed out waiting for email draft JSON from the AI tab."
       : "Timed out waiting for contact research JSON from the AI tab."
   );
-}
-
-/** @deprecated use runEmailBidAi */
-async function runEmailBidContactAi(prompt, opts = {}) {
-  return runEmailBidAi(prompt, { ...opts, harvest: "contacts" });
 }
 
 /**
@@ -3971,148 +3950,6 @@ function buildJdTxtContent({ jobTitle, companyName, jdLink, jdText }) {
   ].join("\n");
 }
 
-function enforceHeaderStructure(html) {
-  if (/<h1[\s\S]*?<\/h1>/i.test(html) && /class\s*=\s*["'][^"']*contact[^"']*["']/i.test(html)) {
-    return html;
-  }
-
-  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-  if (!bodyMatch) return html;
-  const bodyContent = bodyMatch[1];
-
-  const blocks = Array.from(
-    bodyContent.matchAll(/<(p|div|h1|h2|h3)[^>]*>([\s\S]*?)<\/\1>/gi)
-  ).map((m) => ({ full: m[0], text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() }));
-
-  const meaningful = blocks.filter((b) => b.text);
-  if (!meaningful.length) return html;
-
-  const nameText = meaningful[0].text;
-  const contactText = meaningful[1]?.text || "";
-
-  let updatedBody = bodyContent;
-  updatedBody = updatedBody.replace(meaningful[0].full, "");
-  if (meaningful[1]) updatedBody = updatedBody.replace(meaningful[1].full, "");
-
-  const headerHtml = `<div class="top"><h1>${nameText}</h1><p class="contact">${contactText}</p></div>`;
-  const rebuilt = `${headerHtml}${updatedBody}`;
-
-  return html.replace(/<body[^>]*>[\s\S]*?<\/body>/i, (m) =>
-    m.replace(bodyMatch[1], rebuilt)
-  );
-}
-
-function splitCombinedRoleHeadlines(html) {
-  // Convert:
-  // Senior Software Engineer | Uniqcli | Aug 2022 - Present | Chicago Ridge, United States
-  // into:
-  // Uniqcli Aug 2022 - Present
-  // Senior Software Engineer Chicago Ridge, United States
-  const pattern =
-    /(^|>)([^<\n|]+?)\s*\|\s*([^<\n|]+?)\s*\|\s*([A-Za-z]{3}\s+\d{4}\s*-\s*(?:Present|[A-Za-z]{3}\s+\d{4}))\s*\|\s*([^<\n]+?)(?=<|$)/gim;
-
-  return html.replace(pattern, (_m, prefix, title, company, dates, location) => {
-    const c = company.trim();
-    const d = dates.trim();
-    const t = title.trim();
-    const l = location.trim();
-    return `${prefix}<p class="role-company">${c} ${d}</p><p class="role-meta">${t} ${l}</p>`;
-  });
-}
-
-function boldSkillsSection(html) {
-  const headingPattern = /<h[1-6][^>]*>\s*SKILLS\s*<\/h[1-6]>/i;
-  if (!headingPattern.test(html)) return html;
-
-  return html.replace(
-    /(<h[1-6][^>]*>\s*SKILLS\s*<\/h[1-6]>\s*)([\s\S]*?)(?=<h[1-6][^>]*>|\s*$)/i,
-    (_m, heading, sectionBody) => {
-      const updated = sectionBody
-        .replace(/<li([^>]*)>([\s\S]*?)<\/li>/gi, (_li, attrs, content) => {
-          if (/<strong[\s>]/i.test(content)) return `<li${attrs}>${content}</li>`;
-          return `<li${attrs}><strong>${content.trim()}</strong></li>`;
-        })
-        .replace(/<p([^>]*)>([\s\S]*?)<\/p>/gi, (_p, attrs, content) => {
-          const textOnly = content.replace(/<[^>]+>/g, "").trim();
-          if (!textOnly) return `<p${attrs}>${content}</p>`;
-          if (/<strong[\s>]/i.test(content)) return `<p${attrs}>${content}</p>`;
-          return `<p${attrs}><strong>${content.trim()}</strong></p>`;
-        });
-      return `${heading}${updated}`;
-    }
-  );
-}
-
-/** Keep bullets as authored — do not pad or truncate GPT content. */
-function enforceBulletLengthAndSentence(html) {
-  return html;
-}
-
-function enforceA4PrintCss(html) {
-  const css = `
-@page { size: A4; margin: 10mm; }
-html, body { width: 210mm; }
-body {
-  font-family: "Times New Roman", Times, serif !important;
-  font-size: 10.8pt !important;
-  line-height: 1.18 !important;
-}
-h1 {
-  text-align: center !important;
-  font-size: 22.5pt !important;
-  margin: 0 0 3px 0 !important;
-}
-.top, .header, .contact {
-  text-align: center !important;
-}
-.top { margin-bottom: 5px !important; }
-.top .contact { margin: 0 0 2px 0 !important; }
-h2, .section-title {
-  margin-top: 9px !important;
-  margin-bottom: 4px !important;
-  padding-bottom: 2px !important;
-}
-h3, .role-company {
-  margin-top: 7px !important;
-  margin-bottom: 2px !important;
-}
-.role-meta {
-  margin-top: 0 !important;
-  margin-bottom: 6px !important;
-}
-p, li {
-  margin-top: 0 !important;
-  margin-bottom: 2.6px !important;
-  line-height: 1.18 !important;
-  text-align: justify !important;
-  text-justify: inter-word !important;
-  text-align-last: left !important;
-  hyphens: none !important;
-  -webkit-hyphens: none !important;
-  word-break: normal !important;
-  overflow-wrap: normal !important;
-}
-ul { margin-top: 0 !important; margin-bottom: 6px !important; }
-li { margin-bottom: 3px !important; }
-h2 + p, h2 + ul, h2 + div, h2 + h3 { margin-top: 3px !important; }
-h3 + p, h3 + ul, .role-meta + p { margin-top: 3px !important; }
-.role-meta + ul { margin-top: 10px !important; }
-a, a:visited {
-  color: #000 !important;
-  text-decoration: underline !important;
-}
-`;
-  if (/<style[\s\S]*@page\s*\{[\s\S]*size\s*:\s*A4/i.test(html)) {
-    return html.replace(/<\/head>/i, `<style>${css}</style></head>`);
-  }
-
-  if (/<head[^>]*>/i.test(html)) {
-    return html.replace(/<head[^>]*>/i, (match) => `${match}<style>${css}</style>`);
-  }
-
-  return `<!doctype html><html><head><style>${css}</style></head><body>${html}</body></html>`;
-}
-
 /** Runs in the job page: text of the biggest description-like block, else the whole page. */
 function readJobDescriptionInPage() {
   const body = document.body;
@@ -4215,10 +4052,6 @@ async function fetchJobPageFromLink(url, { wantText = true, wantCompany = false 
   } finally {
     if (typeof tabId === "number") await chrome.tabs.remove(tabId).catch(() => {});
   }
-}
-
-async function fetchJdTextFromLink(url) {
-  return (await fetchJobPageFromLink(url)).text;
 }
 
 function waitForTabComplete(tabId, timeoutMs = 15000) {
@@ -9358,35 +9191,6 @@ async function chatgptPollState(tabId, { harvestJson = false } = {}) {
   return polled;
 }
 
-function looksSettledAssistantText(text, { expectResumeJson = false } = {}) {
-  const t = String(text || "").trim();
-  if (!t) return false;
-
-  if (/<!doctype html|<html[\s>]/i.test(t) && /<\/html>/i.test(t)) return true;
-
-  if (expectResumeJson) {
-    // Clarifying questions / refusals are NOT done.
-    if (/please provide|need (more )?info|could you (share|provide)|clarif/i.test(t) && !t.includes('"experience"')) {
-      return false;
-    }
-    const data = extractResumeJson(t);
-    if (isUsableResumeJson(data)) return true;
-    // Incomplete JSON that still looks open — keep waiting.
-    if (/^\s*[{`]/.test(t) || t.includes('"name"')) return false;
-    // Long non-JSON prose: not settled for resume mode.
-    return false;
-  }
-
-  if (!(t.includes('"experience"') && t.includes('"certifications"'))) {
-    if (/<!doctype html|<html[\s>]/i.test(t)) return /<\/html>/i.test(t);
-    return t.length > 200;
-  }
-  const end = t.lastIndexOf("}");
-  if (end < 0) return false;
-  const after = t.slice(end + 1).replace(/```/g, "").trim();
-  return after.length === 0;
-}
-
 async function pageShowsResumeMarkers(tabId) {
   if (typeof tabId !== "number") return false;
   await ensureChatGptDomHarvest(tabId);
@@ -10974,10 +10778,6 @@ async function resolveApiDocsBackend() {
   return null;
 }
 
-async function isApiDocsEnabled() {
-  return Boolean(await resolveApiDocsBackend());
-}
-
 const ATS_RAISE_ATTEMPTS = 2;
 
 /**
@@ -11395,11 +11195,6 @@ function rowEngineFields(result) {
   if (result?.aiProvider) fields.aiProvider = normalizeAiProvider(result.aiProvider);
   if (result?.codexFallback) fields.codexError = String(result.codexError || "");
   return fields;
-}
-
-/** @deprecated Prefer runAutoJobViaApi — kept as alias for clarity in older call sites. */
-async function runAutoJobViaOpenAi(jobMeta, opts) {
-  return runAutoJobViaApi(jobMeta, opts);
 }
 
 /**

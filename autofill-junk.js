@@ -65,9 +65,13 @@ export function isTrackingNoiseLabel(label) {
   if (TRACKING_NOISE_LABEL_RE.test(raw)) return true;
   if (TRACKING_NOISE_CONTAINS_RE.test(raw)) return true;
   if (/^cd\s+\w+/i.test(raw) && raw.length < 48) return true;
-  // Cryptic short tokens like "ev", "dl", "audff zp"
-  if (/^[a-z]{1,5}(\s+[a-z]{1,4}){0,2}$/i.test(raw) && !/[?]/.test(raw) && raw.length <= 12) {
-    if (!/^(dob|ssn|url|zip|city|name|email|phone|race|sex)$/i.test(raw)) return true;
+  // Short tracker tokens only ("ev", "dl", "audff zp"). Multi-word labels such as
+  // "First Name" / "Zip Code" are real fields (same rule as content/autofill.js).
+  if (!/[?]/.test(raw) && raw.length <= 12) {
+    const words = raw.split(/\s+/).filter(Boolean);
+    const crumbs = words.length > 1 && words.every((word) => word.length <= 3);
+    const token = words.length === 1 && words[0].length <= 5;
+    if ((crumbs || token) && !/^(dob|ssn|url|zip|city|name|email|phone|race|sex)$/i.test(raw)) return true;
   }
   return false;
 }
