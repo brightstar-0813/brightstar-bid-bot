@@ -15,7 +15,20 @@ import {
   emailBidSheetFields
 } from "./sheets.js";
 import { captureRowsToJobs } from "./sheet-jobs.js";
-import { applyNoWordSplit } from "./pdf-word-split.js";
+import { waitForTabComplete, withTimeout } from "./sw-async.js";
+import {
+  configureNativeCsv,
+  connectNativeHost,
+  disconnectNativePort,
+  getNativePort,
+  getNativeWatchPath
+} from "./native-csv.js";
+import {
+  cancelPdfRenderIdleCleanup,
+  configurePdfRender,
+  htmlToPdfBase64,
+  schedulePdfRenderIdleCleanup
+} from "./pdf-render.js";
 import { installSwallowedErrorHook, getSwallowedErrors, clearSwallowedErrors } from "./swallowed-errors.js";
 import {
   formatSheetSyncStatus,
@@ -213,7 +226,6 @@ import {
 } from "./csv.js";
 import {
   CSV_SOURCE_ALARM,
-  NATIVE_HOST_NAME,
   clampPollMinutes,
   fingerprintText,
   getCsvSourceSettings,
@@ -307,6 +319,11 @@ import {
 } from "./apply-tab-hold.js";
 
 installSwallowedErrorHook();
+configurePdfRender({ isRunning: () => isRunning, setStatus: (status) => setStatus(status) });
+configureNativeCsv({
+  ingestCsvText: (args) => ingestCsvText(args),
+  saveCsvSourceSettings: (patch) => saveCsvSourceSettings(patch)
+});
 
 const QUEUE_KEY = "job_queue";
 const BATCH_STATE_KEY = "batch_state";
@@ -4084,327 +4101,6 @@ async function fetchJobPageFromLink(url, { wantText = true, wantCompany = false 
   } finally {
     if (typeof tabId === "number") await chrome.tabs.remove(tabId).catch(() => {});
   }
-}
-
-function waitForTabComplete(tabId, timeoutMs = 15000) {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-
-    const finish = (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      if (err) reject(err);
-      else resolve();
-    };
-
-    const timer = setTimeout(() => {
-      finish(new Error("Timed out waiting for render tab."));
-    }, timeoutMs);
-
-    const onUpdated = (updatedTabId, changeInfo) => {
-      if (updatedTabId === tabId && changeInfo.status === "complete") {
-        finish();
-      }
-    };
-    chrome.tabs.onUpdated.addListener(onUpdated);
-
-    // data: URLs often finish loading before the listener is attached.
-    chrome.tabs
-      .get(tabId)
-      .then((tab) => {
-        if (tab?.status === "complete") finish();
-      })
-      .catch((err) => finish(err instanceof Error ? err : new Error(String(err))));
-  });
-}
-
-function withTimeout(promise, ms, message) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    Promise.resolve(promise).then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      }
-    );
-  });
-}
-
-function debuggerAttach(debuggee) {
-  return new Promise((resolve, reject) => {
-    chrome.debugger.attach(debuggee, "1.3", () => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      resolve();
-    });
-  });
-}
-
-function debuggerDetach(debuggee) {
-  return new Promise((resolve) => {
-    chrome.debugger.detach(debuggee, () => resolve());
-  });
-}
-
-function debuggerCommand(debuggee, method, params = {}) {
-  return new Promise((resolve, reject) => {
-    chrome.debugger.sendCommand(debuggee, method, params, (result) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      resolve(result);
-    });
-  });
-}
-
-/** Reused blank tab + debugger for Manual Bid / batch PDF (avoids create/attach every job). */
-let pdfRenderTabId = null;
-let pdfRenderAttached = false;
-let pdfRenderIdleTimer = null;
-
-function cancelPdfRenderIdleCleanup() {
-  if (pdfRenderIdleTimer) {
-    clearTimeout(pdfRenderIdleTimer);
-    pdfRenderIdleTimer = null;
-  }
-}
-
-function schedulePdfRenderIdleCleanup(delayMs = 45000) {
-  cancelPdfRenderIdleCleanup();
-  pdfRenderIdleTimer = setTimeout(() => {
-    pdfRenderIdleTimer = null;
-    if (isRunning) return;
-    discardPdfRenderSession().catch(() => {});
-  }, delayMs);
-}
-
-async function discardPdfRenderSession() {
-  cancelPdfRenderIdleCleanup();
-  const tabId = pdfRenderTabId;
-  const wasAttached = pdfRenderAttached;
-  pdfRenderTabId = null;
-  pdfRenderAttached = false;
-  if (typeof tabId === "number" && wasAttached) {
-    await debuggerDetach({ tabId }).catch(() => {});
-  }
-  if (typeof tabId === "number") {
-    try {
-      await chrome.tabs.remove(tabId);
-    } catch (err) {
-      globalThis.__bbSwallow?.(err);
-      // tab may already be closed
-    }
-  }
-}
-
-async function ensurePdfRenderTab() {
-  cancelPdfRenderIdleCleanup();
-  if (typeof pdfRenderTabId === "number") {
-    try {
-      const tab = await chrome.tabs.get(pdfRenderTabId);
-      if (tab?.id) return pdfRenderTabId;
-    } catch {
-      pdfRenderTabId = null;
-      pdfRenderAttached = false;
-    }
-  }
-
-  // Never active — focusing this tab flashes the resume HTML and steals focus
-  // from ChatGPT / the side panel during Export PDF and batch runs.
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
-  if (!tab.id) throw new Error("Failed to create render tab.");
-  pdfRenderTabId = tab.id;
-  pdfRenderAttached = false;
-  await withTimeout(
-    waitForTabComplete(tab.id, 10000),
-    12000,
-    "Timed out opening blank render tab."
-  );
-  return pdfRenderTabId;
-}
-
-async function restoreTabFocus(tabId) {
-  if (typeof tabId !== "number") return;
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab?.id) await chrome.tabs.update(tab.id, { active: true });
-  } catch (err) {
-    globalThis.__bbSwallow?.(err);
-    /* previous tab may be gone */
-  }
-}
-
-async function blankPdfRenderDocument(debuggee) {
-  try {
-    const frameTree = await debuggerCommand(debuggee, "Page.getFrameTree");
-    const frameId = frameTree?.frameTree?.frame?.id;
-    if (!frameId) return;
-    await debuggerCommand(debuggee, "Page.setDocumentContent", {
-      frameId,
-      html: "<!doctype html><title>Brightstar PDF render</title><body></body>"
-    });
-  } catch (err) {
-    globalThis.__bbSwallow?.(err);
-    /* best-effort — tab may still be reused next call */
-  }
-}
-
-async function ensurePdfDebuggerAttached(tabId) {
-  const debuggee = { tabId };
-  if (pdfRenderAttached && pdfRenderTabId === tabId) {
-    try {
-      await debuggerCommand(debuggee, "Page.enable");
-      return debuggee;
-    } catch {
-      pdfRenderAttached = false;
-    }
-  }
-
-  try {
-    await withTimeout(
-      debuggerAttach(debuggee),
-      15000,
-      "PDF debugger attach timed out. Click Allow on Chrome's debugger permission prompt, then retry."
-    );
-  } catch (err) {
-    const msg = String(err?.message || err);
-    if (/already attached/i.test(msg)) {
-      await debuggerDetach(debuggee).catch(() => {});
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      await withTimeout(
-        debuggerAttach(debuggee),
-        15000,
-        "PDF debugger attach timed out. Click Allow on Chrome's debugger permission prompt, then retry."
-      );
-    } else {
-      throw err;
-    }
-  }
-  pdfRenderAttached = true;
-  await debuggerCommand(debuggee, "Page.enable");
-  // Label the reused tab so staff can tell it apart from a stuck blank page.
-  await debuggerCommand(debuggee, "Runtime.evaluate", {
-    expression: "document.title = 'Brightstar PDF render'"
-  }).catch(() => {});
-  return debuggee;
-}
-
-/**
- * Render HTML → PDF via a reused background tab + debugger.
- * Times out if Chrome's "Allow debugger" prompt is ignored.
- * Never focuses the render tab — Export PDF / batch must not flash the resume.
- */
-async function htmlToPdfBase64Once(html) {
-  const printParams = {
-    printBackground: true,
-    paperWidth: 8.27,
-    paperHeight: 11.69,
-    marginTop: 0.4,
-    marginBottom: 0.4,
-    marginLeft: 0.35,
-    marginRight: 0.35,
-    preferCSSPageSize: true
-  };
-
-  try {
-    const tabId = await ensurePdfRenderTab();
-    const debuggee = await ensurePdfDebuggerAttached(tabId);
-
-    let loaded = false;
-    let usedSetContent = false;
-    try {
-      const frameTree = await debuggerCommand(debuggee, "Page.getFrameTree");
-      const frameId = frameTree?.frameTree?.frame?.id;
-      if (frameId) {
-        await debuggerCommand(debuggee, "Page.setDocumentContent", {
-          frameId,
-          html: String(html || "")
-        });
-        loaded = true;
-        usedSetContent = true;
-      }
-    } catch {
-      loaded = false;
-    }
-
-    if (!loaded) {
-      // Fallback for environments where setDocumentContent is blocked.
-      await setStatus("PDF fallback: loading HTML via data URL…");
-      await chrome.tabs.update(tabId, {
-        url: `data:text/html;charset=utf-8,${encodeURIComponent(String(html || ""))}`,
-        active: false
-      });
-      await withTimeout(
-        waitForTabComplete(tabId, 15000),
-        18000,
-        "Timed out loading resume HTML for PDF."
-      );
-    }
-
-    // setDocumentContent is synchronous enough — short settle; data-URL nav needs a bit more.
-    await new Promise((resolve) => setTimeout(resolve, usedSetContent ? 120 : 350));
-    await setStatus("Printing PDF…");
-    const result = await withTimeout(
-      debuggerCommand(debuggee, "Page.printToPDF", printParams),
-      45000,
-      "Page.printToPDF timed out."
-    );
-    if (!result?.data) throw new Error("PDF generation returned empty data.");
-    // Clear HTML so a leftover render tab does not look like an opened resume.
-    await blankPdfRenderDocument(debuggee);
-    // Keep tab + debugger attached for the next resume/cover PDF in this session.
-    return result.data;
-  } catch (err) {
-    await discardPdfRenderSession();
-    throw err;
-  }
-}
-
-/** Render HTML → PDF, retrying transient debugger/attach failures automatically. */
-async function htmlToPdfBase64(html, { attempts = 3 } = {}) {
-  let prevTabId = null;
-  try {
-    const [prev] = await chrome.tabs.query({ active: true, currentWindow: true });
-    prevTabId = prev?.id ?? null;
-  } catch {
-    prevTabId = null;
-  }
-
-  let lastErr = null;
-  try {
-    for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      try {
-        await setStatus(
-          attempt === 1
-            ? "Generating PDF… (click Allow if Chrome asks about debugging)"
-            : `Generating PDF… retry ${attempt}/${attempts}`
-        );
-        return await htmlToPdfBase64Once(applyNoWordSplit(html));
-      } catch (err) {
-        lastErr = err;
-        const msg = String(err?.message || err);
-        // A debuggee already attached (DevTools open, or a previous run left it
-        // attached) is the common transient case — back off and try again.
-        if (attempt < attempts) {
-          await setStatus(`PDF attempt ${attempt} failed (${msg}). Retrying…`);
-          await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
-        }
-      }
-    }
-  } finally {
-    // Debugger Allow often focuses the render tab — put the user back where they were.
-    await restoreTabFocus(prevTabId);
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || "PDF generation failed."));
 }
 
 // MV3 service workers have no URL.createObjectURL / Blob URL support,
@@ -10827,7 +10523,7 @@ async function syncQueueWithSheet() {
   }
 
   await hydrateQueueFromDisk().catch(() => {});
-  const nativeHost = Boolean(nativePort);
+  const nativeHost = Boolean(getNativePort());
   const status = formatSheetSyncStatus({
     sheetName: fetched.sheetName || sheetTabName,
     counts: result.counts,
@@ -13887,77 +13583,6 @@ async function fetchCsvFromUrl(url) {
   return { text, fileName };
 }
 
-let nativePort = null;
-let nativeWatchPath = "";
-
-function disconnectNativePort() {
-  try {
-    nativePort?.disconnect();
-  } catch (err) {
-    globalThis.__bbSwallow?.(err);
-    // ignore
-  }
-  nativePort = null;
-}
-
-function connectNativeHost({ path = "" } = {}) {
-  if (!chrome.runtime.connectNative) {
-    throw new Error("Native Messaging not available.");
-  }
-  disconnectNativePort();
-  nativePort = chrome.runtime.connectNative(NATIVE_HOST_NAME);
-  nativePort.onMessage.addListener((msg) => {
-    handleNativeCsvMessage(msg).catch(async (err) => {
-      await saveCsvSourceSettings({
-        lastStatus: `Native message error: ${String(err?.message || err)}`
-      }).catch(() => {});
-    });
-  });
-  nativePort.onDisconnect.addListener(() => {
-    const err = chrome.runtime.lastError?.message || "disconnected";
-    nativePort = null;
-    saveCsvSourceSettings({ lastStatus: `Native host: ${err}` }).catch(() => {});
-  });
-  if (path) {
-    nativeWatchPath = path;
-    nativePort.postMessage({ type: "watch", path });
-  } else {
-    nativePort.postMessage({ type: "ping" });
-  }
-  return nativePort;
-}
-
-async function handleNativeCsvMessage(msg) {
-  if (!msg || typeof msg !== "object") return;
-  const type = String(msg.type || "");
-  if (type === "csv_update" && msg.text) {
-    await ingestCsvText({
-      text: msg.text,
-      fileName: msg.fileName || "jobs_native.csv",
-      source: "native",
-      autoStart: false,
-      force: false
-    });
-    return;
-  }
-  if (type === "file" || type === "job_docs" || type === "job_folders") {
-    return;
-  }
-  if (type === "status" || type === "pong") {
-    await saveCsvSourceSettings({
-      lastStatus: msg.watching
-        ? `Native watching ${msg.watching}`
-        : msg.error
-          ? `Native: ${msg.error}`
-          : "Native host connected"
-    });
-    return;
-  }
-  if (type === "error") {
-    await saveCsvSourceSettings({ lastStatus: `Native: ${msg.error || "error"}` });
-  }
-}
-
 /**
  * Load jobs from a capture Google Sheet tab (Role/Company/Link/JD/Salary).
  * Replaces all_us_jobs like a fresh CSV upload; never auto-starts batch.
@@ -14262,10 +13887,10 @@ async function pollCsvSources({ reason = "poll", force = false } = {}) {
 
   if (settings.nativeEnabled) {
     try {
-      if (!nativePort) connectNativeHost({ path: nativeWatchPath || "" });
-      nativePort?.postMessage({
+      if (!getNativePort()) connectNativeHost({ path: getNativeWatchPath() || "" });
+      getNativePort()?.postMessage({
         type: "read",
-        path: nativeWatchPath || undefined
+        path: getNativeWatchPath() || undefined
       });
       await saveCsvSourceSettings({
         lastStatus: `Native read requested (${reason})`
@@ -14461,7 +14086,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         safeSendResponse(sendResponse, {
           ok: true,
           settings,
-          nativeConnected: Boolean(nativePort),
+          nativeConnected: Boolean(getNativePort()),
           extensionId: chrome.runtime.id
         });
       } catch (err) {
