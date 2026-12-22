@@ -29,5 +29,5 @@ test("content script and popup report ignored errors too", () => {
   }
   const content = readFileSync(new URL("../content/autofill.js", import.meta.url), "utf8");
   assert.match(content, /globalThis\.__bbSwallowed = /);
-  assert.match(src, /type === "get_swallowed_errors"[\s\S]{0,400}allFrames: true/);
+  assert.match(src, /get_swallowed_errors\(message, sender, sendResponse[\s\S]{0,400}allFrames: true/);
 });

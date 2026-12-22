@@ -43,7 +43,7 @@ Hard rules:
 
 | Area | Files |
 |------|-------|
-| Service worker | `background.js` (batch loop, generation via ChatGPT/Claude/Codex tabs, PDF render via `chrome.debugger`, sheet sync, Slack, native CSV watcher, message router) |
+| Service worker | `background.js` (batch loop, generation via ChatGPT/Claude/Codex tabs, sheet sync, Slack; messages dispatch through the `RUNTIME_MESSAGE_HANDLERS` map keyed by `message.type`). Split out: `pdf-render.js` (PDF via `chrome.debugger`, `configurePdfRender`), `native-csv.js` (native CSV watcher port, `configureNativeCsv`), `sw-async.js` (`withTimeout`, `waitForTabComplete`) |
 | Recovery | `background.js` heartbeat alarm + `recoverInterruptedBatch` / `resumeBatchIfInterrupted`. Rate-limit state is mirrored to `chrome.storage.session`, so it survives a worker restart. `swallowed-errors.js` records ignored errors. |
 | UI | `popup.html` / `popup.js` (popup and app window), `person-profile-form.js`, `content/autofill-panel.js` |
 | People & answers | `profiles.js` (built-in persons; `ATS_PASSWORD` from `.env` via `env.js`), `qa-store.js`, `ai-answers.js` |

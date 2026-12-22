@@ -13925,38 +13925,37 @@ async function pollCsvSources({ reason = "poll", force = false } = {}) {
   }
 })();
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const type = message?.type;
-  const senderTabId = sender?.tab?.id ?? null;
-
-  if (type === "scrape_active_job_tab") {
+/**
+ * chrome.runtime.onMessage handlers, keyed by message.type. Each gets
+ * (message, sender, sendResponse, type, senderTabId) and returns what the listener
+ * returns (true = sendResponse is called later).
+ */
+const RUNTIME_MESSAGE_HANDLERS = {
+  scrape_active_job_tab(message, sender, sendResponse, type, senderTabId) {
     scrapeActiveJobTab()
       .then((data) => safeSendResponse(sendResponse, { ok: true, ...data }))
       .catch((err) =>
         safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) })
       );
     return true;
-  }
-
-  if (type === "open_app_window") {
+  },
+  open_app_window(message, sender, sendResponse, type, senderTabId) {
     openBotAppWindow()
       .then((result) => safeSendResponse(sendResponse, result))
       .catch((err) =>
         safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) })
       );
     return true;
-  }
-
-  if (type === "dock_to_side_panel") {
+  },
+  dock_to_side_panel(message, sender, sendResponse, type, senderTabId) {
     dockToSidePanel(message.sourceWindowId ?? null)
       .then((result) => safeSendResponse(sendResponse, result))
       .catch((err) =>
         safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) })
       );
     return true;
-  }
-
-  if (type === "indeed_grab_and_apply" || type === "indeed_grab_only") {
+  },
+  indeed_grab_and_apply(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, {
         ok: false,
@@ -13989,15 +13988,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })
       .catch((err) => setStatus("Indeed grab failed: " + String(err?.message || err)));
     return false;
-  }
-
-  if (type === "offscreen_read_pinned_csv") {
+  },
+  offscreen_read_pinned_csv(message, sender, sendResponse, type, senderTabId) {
     // Handled by offscreen.js when that document is the receiver.
     // If this SW somehow gets it (no offscreen), fall through as not handled.
     return false;
-  }
-
-  if (type === "ingest_csv_text") {
+  },
+  ingest_csv_text(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await ingestCsvText({
@@ -14013,9 +14010,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "ingest_sheet_jobs") {
+  },
+  ingest_sheet_jobs(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await ingestSheetJobs({
@@ -14030,9 +14026,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "csv_source_refresh") {
+  },
+  csv_source_refresh(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await pollCsvSources({
@@ -14045,9 +14040,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "csv_source_save") {
+  },
+  csv_source_save(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const patch = message.settings || {};
@@ -14077,9 +14071,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "csv_source_get") {
+  },
+  csv_source_get(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const settings = await getCsvSourceSettings();
@@ -14094,9 +14087,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "dedupe_queue_against_sheet") {
+  },
+  dedupe_queue_against_sheet(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await dedupeQueueAgainstSheet({
@@ -14114,11 +14106,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // Queue pre-check (text rules: closed / non-US / state residency / relocation).
   // dryRun: true = report only (safe for review before Start); false = mark rows skipped.
-  if (type === "precheck_queue") {
+  precheck_queue(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const snap = await chrome.storage.local.get([BATCH_STATE_KEY]);
@@ -14134,16 +14126,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // Applied-company history of the active person (popup, 2026-12-02): view, add names by hand
   // (employers confirmed only by a mail receipt), remove a manual entry. Same bucket as the
   // sheet rows of that person (person id, else "_").
-  if (
-    type === "applied_companies_list" ||
-    type === "applied_companies_import" ||
-    type === "applied_companies_remove"
-  ) {
+  applied_companies_list(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const person = await getActivePerson().catch(() => null);
@@ -14178,10 +14166,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // Undo one pre-check skip: row goes back to pending and is exempt from the rules from now on.
-  if (type === "precheck_restore") {
+  precheck_restore(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const csvRow = Number(message.csvRow);
@@ -14207,11 +14195,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // Row was submitted by hand (or by an agent) after the batch paused on it — record it as
   // Applied so Start does not re-open / re-apply it.
-  if (type === "mark_queue_job_applied") {
+  mark_queue_job_applied(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const csvRow = Number(message.csvRow);
@@ -14266,13 +14254,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // User decided not to apply to this row (closed, hybrid, non-US, duplicate, …): write
   // "Skipped — <reason>" over "Ready" on the sheet and use up its apply attempts so Start
   // never re-opens it. Never touches Applied rows. Pending rows too (2026-12-01): they become
   // `skipped` (hand-skip.js handSkipPatch), so Start neither builds nor opens them.
-  if (type === "mark_queue_job_skipped") {
+  mark_queue_job_skipped(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const csvRow = Number(message.csvRow);
@@ -14317,13 +14305,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
+  },
 
   // Undo a row "Mark skipped" (popup row button "Undo skip"): back into the queue / apply
   // backlog with fresh apply attempts; built rows keep their files and sheet goes back to Ready.
   // An unbuilt row goes back to pending and its sheet row to "Queued — skip undone", so the
   // sheet duplicate check does not skip it again (dropRequeuedSheetLinks).
-  if (type === "undo_queue_job_skip") {
+  undo_queue_job_skip(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const csvRow = Number(message.csvRow);
@@ -14363,9 +14351,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "remove_queue_job") {
+  },
+  remove_queue_job(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (isRunning) {
@@ -14416,9 +14403,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "clear_job_queue") {
+  },
+  clear_job_queue(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         isRunning = false;
@@ -14448,9 +14434,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "reset_generation_state") {
+  },
+  reset_generation_state(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         isRunning = false;
@@ -14481,9 +14466,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "send_prompt") {
+  },
+  send_prompt(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = await getOpenChatGptTab();
@@ -14507,9 +14491,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "hydrate_job_dirs") {
+  },
+  hydrate_job_dirs(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await hydrateQueueFromDisk();
@@ -14519,9 +14502,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "sync_queue_with_sheet") {
+  },
+  sync_queue_with_sheet(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await syncQueueWithSheet();
@@ -14531,9 +14513,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "reveal_job_files") {
+  },
+  reveal_job_files(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await revealJobFiles({
@@ -14547,9 +14528,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_active_tab") {
+  },
+  autofill_active_tab(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await autofillActiveTab(message.tabId || null);
@@ -14561,9 +14541,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_openai_qa") {
+  },
+  autofill_openai_qa(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14593,9 +14572,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "custom_qa_list_questions") {
+  },
+  custom_qa_list_questions(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14621,9 +14599,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "custom_qa_ask") {
+  },
+  custom_qa_ask(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const question = String(message.question || "").trim();
@@ -14766,9 +14743,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "custom_qa_save") {
+  },
+  custom_qa_save(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await saveCustomQaAnswer({
@@ -14783,9 +14759,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_multi_step") {
+  },
+  autofill_multi_step(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14838,9 +14813,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_scan") {
+  },
+  autofill_panel_scan(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14862,9 +14836,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_highlight") {
+  },
+  autofill_panel_highlight(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = await resolveAssistTab(message.tabId ?? senderTabId);
@@ -14879,9 +14852,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_answer") {
+  },
+  autofill_panel_answer(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14909,9 +14881,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_probe") {
+  },
+  autofill_panel_probe(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = await resolveAssistTab(message.tabId ?? senderTabId);
@@ -14926,9 +14897,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_start") {
+  },
+  autofill_panel_start(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -14977,9 +14947,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_cancel") {
+  },
+  autofill_panel_cancel(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = await resolveAssistTab(message.tabId ?? senderTabId);
@@ -14990,9 +14959,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "autofill_panel_open") {
+  },
+  autofill_panel_open(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         if (!(await isAutofillEnabled())) {
@@ -15021,9 +14989,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "open_profile_editor") {
+  },
+  open_profile_editor(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const person = await getActivePerson().catch(() => null);
@@ -15038,9 +15005,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "open_popup") {
+  },
+  open_popup(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
@@ -15055,9 +15021,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "apply_job_url") {
+  },
+  apply_job_url(message, sender, sendResponse, type, senderTabId) {
     startKeepAlive();
     (async () => {
       const jobMeta = {
@@ -15250,9 +15215,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "profile_learn_capture") {
+  },
+  profile_learn_capture(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await handleProfileLearnCapture(message);
@@ -15262,9 +15226,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "qa_learn_capture") {
+  },
+  qa_learn_capture(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await handleQaLearnCapture(message);
@@ -15274,9 +15237,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "easy_apply_answer_questions") {
+  },
+  easy_apply_answer_questions(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const answers = await answerQuestionsFromBank(message.questions || [], {
@@ -15290,9 +15252,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "easy_apply_choice_answers") {
+  },
+  easy_apply_choice_answers(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const answers = await answerQuestionsFromBank(message.questions || [], {
@@ -15305,32 +15266,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "batch_pause") {
+  },
+  batch_pause(message, sender, sendResponse, type, senderTabId) {
     batchControl.pauseAfterCurrent = true;
     setStatus("Pause requested — will pause after the current job finishes writing files.");
     safeSendResponse(sendResponse, { ok: true, status: "Pause requested." });
     return false;
-  }
-
-  if (type === "batch_skip") {
+  },
+  batch_skip(message, sender, sendResponse, type, senderTabId) {
     batchControl.skipCurrent = true;
     setStatus("Skip requested for current job.");
     safeSendResponse(sendResponse, { ok: true, status: "Skip requested." });
     return false;
-  }
-
-  if (type === "batch_stop") {
+  },
+  batch_stop(message, sender, sendResponse, type, senderTabId) {
     batchControl.stop = true;
     batchControl.skipCurrent = true;
     setStatus("Stop requested — batch will halt.");
     setBatchState("idle");
     safeSendResponse(sendResponse, { ok: true, status: "Stop requested." });
     return false;
-  }
-
-  if (type === "force_save_chatgpt_resume") {
+  },
+  force_save_chatgpt_resume(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const tab = await getOpenChatGptTab();
@@ -15429,9 +15386,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "batch_status") {
+  },
+  batch_status(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       const data = await chrome.storage.local.get([BATCH_STATE_KEY, QUEUE_KEY, "generation_status"]);
       safeSendResponse(sendResponse, {
@@ -15442,9 +15398,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
     })();
     return true;
-  }
-
-  if (type === "retry_job") {
+  },
+  retry_job(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
                 const csvRow = Number(message.csvRow);
@@ -15495,9 +15450,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "retry_error_jobs") {
+  },
+  retry_error_jobs(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
                 const queue = await getQueue();
@@ -15540,9 +15494,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "batch_start" || type === "batch_resume") {
+  },
+  batch_start(message, sender, sendResponse, type, senderTabId) {
     (async () => {
             if (isRunning) {
         safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
@@ -15571,9 +15524,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
     });
     return true;
-  }
-
-  if (type === "draft_one_off" || type === "run_one_off") {
+  },
+  draft_one_off(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
       return false;
@@ -15758,9 +15710,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "confirm_one_off") {
+  },
+  confirm_one_off(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
       return false;
@@ -15873,9 +15824,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "email_bid_resume_attachment") {
+  },
+  email_bid_resume_attachment(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const person = await getActivePerson();
@@ -15903,9 +15853,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "email_bid_prepare") {
+  },
+  email_bid_prepare(message, sender, sendResponse, type, senderTabId) {
     safeSendResponse(sendResponse, { ok: true, started: true });
     (async () => {
       const trackedChats = { tabId: null, chatIds: [] };
@@ -15986,9 +15935,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "email_bid_send") {
+  },
+  email_bid_send(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, {
         ok: false,
@@ -16064,9 +16012,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "email_bid_reply_commit") {
+  },
+  email_bid_reply_commit(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await saveReplyJobFiles(message.jobMeta || {});
@@ -16078,9 +16025,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "email_bid_record_sheet") {
+  },
+  email_bid_record_sheet(message, sender, sendResponse, type, senderTabId) {
     safeSendResponse(sendResponse, { ok: true, started: true });
     (async () => {
       const jobMeta = {
@@ -16126,9 +16072,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "email_bid_cleanup_chats") {
+  },
+  email_bid_cleanup_chats(message, sender, sendResponse, type, senderTabId) {
     safeSendResponse(sendResponse, { ok: true, started: true });
     (async () => {
       try {
@@ -16165,9 +16110,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "cleanup_leftover_ai_chats") {
+  },
+  cleanup_leftover_ai_chats(message, sender, sendResponse, type, senderTabId) {
     safeSendResponse(sendResponse, { ok: true, started: true });
     (async () => {
       try {
@@ -16201,16 +16145,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "clear_one_off_draft") {
+  },
+  clear_one_off_draft(message, sender, sendResponse, type, senderTabId) {
     clearOneOffDraft()
       .then(() => safeSendResponse(sendResponse, { ok: true }))
       .catch((err) => safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) }));
     return true;
-  }
-
-  if (type === "get_swallowed_errors") {
+  },
+  get_swallowed_errors(message, sender, sendResponse, type, senderTabId) {
     const limit = Number(message?.limit) || 50;
     const tabId = Number(message?.tabId);
     if (Number.isInteger(tabId) && tabId > 0) {
@@ -16232,16 +16174,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.clear) clearSwallowedErrors();
     safeSendResponse(sendResponse, { ok: true, ...report });
     return false;
-  }
-
-  if (type === "get_one_off_draft") {
+  },
+  get_one_off_draft(message, sender, sendResponse, type, senderTabId) {
     getOneOffDraft()
       .then((draft) => safeSendResponse(sendResponse, { ok: true, draft }))
       .catch((err) => safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) }));
     return true;
-  }
-
-  if (type === "update_one_off_draft") {
+  },
+  update_one_off_draft(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const existing = await getOneOffDraft();
@@ -16312,9 +16252,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "log_profile_apply") {
+  },
+  log_profile_apply(message, sender, sendResponse, type, senderTabId) {
     (async () => {
       try {
         const result = await logProfileApply(message.jobMeta || {});
@@ -16324,9 +16263,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return true;
-  }
-
-  if (type === "export_styled_resume_pdf") {
+  },
+  export_styled_resume_pdf(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
       return false;
@@ -16353,9 +16291,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     })();
     return false;
-  }
-
-  if (type === "export_styled_resume_standalone") {
+  },
+  export_styled_resume_standalone(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
       return false;
@@ -16386,9 +16323,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     // Async response: popup stays busy until the files are actually saved.
     return true;
-  }
-
-  if (type === "save_from_json") {
+  },
+  save_from_json(message, sender, sendResponse, type, senderTabId) {
     if (isRunning) {
       safeSendResponse(sendResponse, { ok: false, error: "Generation already in progress." });
       return undefined;
@@ -16418,8 +16354,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })();
     return false;
   }
+};
+RUNTIME_MESSAGE_HANDLERS.indeed_grab_only = RUNTIME_MESSAGE_HANDLERS.indeed_grab_and_apply;
+RUNTIME_MESSAGE_HANDLERS.applied_companies_import = RUNTIME_MESSAGE_HANDLERS.applied_companies_list;
+RUNTIME_MESSAGE_HANDLERS.applied_companies_remove = RUNTIME_MESSAGE_HANDLERS.applied_companies_list;
+RUNTIME_MESSAGE_HANDLERS.batch_resume = RUNTIME_MESSAGE_HANDLERS.batch_start;
+RUNTIME_MESSAGE_HANDLERS.run_one_off = RUNTIME_MESSAGE_HANDLERS.draft_one_off;
+Object.freeze(RUNTIME_MESSAGE_HANDLERS);
 
-  return undefined;
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const type = message?.type;
+  const senderTabId = sender?.tab?.id ?? null;
+  const handler =
+    typeof type === "string" && Object.hasOwn(RUNTIME_MESSAGE_HANDLERS, type) ? RUNTIME_MESSAGE_HANDLERS[type] : null;
+  if (!handler) return undefined;
+  return handler(message, sender, sendResponse, type, senderTabId);
 });
 
 chrome.commands.onCommand.addListener((command) => {
