@@ -95,22 +95,17 @@
     }, ms);
   }
 
+  // Same regex as autofill-junk.js (tests/content-module-parity.test.js checks both).
+  const INSTRUCTIONAL_FIELD_LABEL_RE =
+    /\b(we invite (you|applicants)|invite applicants to share|demographic background|voluntary (self[- ]?identification|survey)|equal employment opportunity|eeo statement|responses may be used|used to identify areas of improvement|choose not to (self[- ]?)?identify|prefer not to (self[- ]?)?identify|this information will not|will not affect (your|the) (application|candidacy))\b/i;
+
   function isInstructionalFieldLabel(label) {
     const raw = cleanLabelText(label);
     if (!raw) return true;
-    if (
-      /\b(we invite (you|applicants)|invite applicants to share|demographic background|voluntary (self[- ]?identification|survey)|equal employment opportunity|eeo statement|responses may be used|used to identify areas of improvement|this information will not|will not affect (your|the) (application|candidacy))\b/i.test(
-        raw
-      )
-    ) {
-      return true;
-    }
-    if (
-      raw.length > 140 &&
-      !/[?]/.test(raw) &&
-      /\b(applicant|hiring|survey|demographic|voluntary|opportunity)\b/i.test(raw)
-    ) {
-      return true;
+    if (INSTRUCTIONAL_FIELD_LABEL_RE.test(raw)) return true;
+    // Long paragraph without a question mark and without a short field-name shape.
+    if (raw.length > 140 && !/[?]/.test(raw) && !/^(gender|race|ethnicity|veteran|disability)\b/i.test(raw)) {
+      if (/\b(applicant|hiring|survey|demographic|voluntary|opportunity)\b/i.test(raw)) return true;
     }
     return false;
   }
@@ -1158,6 +1153,7 @@
       return "work_auth";
     }
     if (/citizen/.test(v) && !/non citizen/.test(v)) return "us_citizen";
+    if (/^(yes|y|true|1)$/.test(v)) return "us_citizen";
     return "";
   }
 
@@ -8023,7 +8019,7 @@
           isJobgetherPage() &&
           a.href &&
           !isSameSiteApplyUrl(a.href, "jobgether") &&
-          isEmployerAtsHost(new URL(a.href, location.href).hostname)
+          isKnownAtsLinkHost(new URL(a.href, location.href).hostname)
         ) {
           pushUrl(a.href);
         }
@@ -8039,7 +8035,7 @@
       applyUrls.sort((a, b) => {
         const score = (u) => {
           try {
-            return isEmployerAtsHost(new URL(u).hostname) ? 0 : 1;
+            return isKnownAtsLinkHost(new URL(u).hostname) ? 0 : 1;
           } catch {
             return 2;
           }
@@ -8187,7 +8183,8 @@
     }
   }
 
-  function isEmployerAtsHost(hostname = "") {
+  /** Apply-link ranking only (not submit policy — that is ats/adapters.js isEmployerAtsHost). */
+  function isKnownAtsLinkHost(hostname = "") {
     const host = String(hostname || "").toLowerCase();
     return (
       /(^|\.)myworkdayjobs\.com$/.test(host) ||
@@ -10765,7 +10762,7 @@
       if (href && !isSameSiteApplyUrl(href, "jobgether")) {
         score += 20;
         try {
-          if (isEmployerAtsHost(new URL(href, location.href).hostname)) score += 25;
+          if (isKnownAtsLinkHost(new URL(href, location.href).hostname)) score += 25;
         } catch (err) {
           globalThis.__bbSwallow?.(err);
           /* ignore */
