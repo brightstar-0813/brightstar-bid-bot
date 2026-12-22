@@ -200,7 +200,8 @@ try {
       if (win?.type === "normal") lastFocusedNormalWindowId = windowId;
     }).catch(() => {});
   });
-} catch {
+} catch (err) {
+  globalThis.__bbSwallow?.(err);
   /* windows API may be unavailable in some contexts */
 }
 
@@ -211,7 +212,8 @@ function sleep(ms) {
 async function setApplyStatus(status) {
   try {
     await chrome.storage.local.set({ generation_status: status });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 }
@@ -228,7 +230,8 @@ export async function setLastGeneratedDocs(partial = {}) {
   };
   try {
     await chrome.storage.local.set({ [LAST_DOCS_KEY]: next });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* quota — skip PDF cache */
   }
   await persistJobGeneratedDocs({
@@ -293,7 +296,8 @@ async function resolveAppsOutputDir() {
     if (personDir) return personDir;
     if (stored && !isGenericApplicationsDir(stored)) return stored;
     if (stored) return stored;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
   return personDir || "Applications";
@@ -389,7 +393,8 @@ export async function listJobFoldersFromDisk() {
         };
       });
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* native host missing — fall through */
   }
   return listJobFoldersFromDownloads();
@@ -515,7 +520,8 @@ async function persistJobGeneratedDocs(partial = {}) {
   );
   try {
     await chrome.storage.local.set({ [JOB_DOCS_KEY]: pruned });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* quota — IndexedDB still holds the PDFs */
   }
   return stored || map[id];
@@ -874,7 +880,8 @@ export async function setActiveApplyJob({ csvRow, jobDir, jdLink } = {}) {
     ]);
     const patch = activeRowContextPatch(data, { csvRow, jdLink });
     if (patch) await chrome.storage.local.set(patch);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* keep the apply going */
   }
 }
@@ -930,7 +937,8 @@ export async function getCurrentApplicationTab() {
         return remembered;
       }
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 
@@ -975,7 +983,8 @@ async function rememberApplyTab(tabId) {
   if (!Number.isFinite(id) || id <= 0) return;
   try {
     await chrome.storage.local.set({ [LAST_APPLY_TAB_KEY]: id });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 }
@@ -1035,7 +1044,8 @@ async function listTabFrameIds(tabId) {
       .map((row) => row.frameId)
       .filter((id) => typeof id === "number");
     if (ids.length) return ids;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* fall through */
   }
   return [0];
@@ -1049,7 +1059,8 @@ async function sendMessageToAllFrames(tabId, message, { attempts = 2 } = {}) {
     try {
       const res = await sendMessageToTab(tabId, message, { attempts, frameId });
       if (res != null) results.push({ frameId, ...(typeof res === "object" ? res : { ok: true }) });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* cross-origin or missing script */
     }
   }
@@ -1237,7 +1248,8 @@ async function ensureAutofillPanelScript(tabId) {
       target: { tabId },
       files: ["content/autofill-panel.js"]
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   await sleep(200);
@@ -1268,7 +1280,8 @@ export async function showAutofillPanelOnTab(tabId, { expand = false } = {}) {
         await chrome.tabs.sendMessage(tabId, { type: "autofill_panel_show", expand });
         return true;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* retry after inject settles */
     }
     await sleep(220 + attempt * 80);
@@ -1292,7 +1305,8 @@ async function emitAutofillProgress(tabId, event = {}) {
   await ensureAutofillPanelScript(tabId).catch(() => {});
   try {
     await chrome.tabs.sendMessage(tabId, { type: "autofill_progress", ...event });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* panel not mounted */
   }
 }
@@ -1301,7 +1315,8 @@ function reportAutofillProgress(tabId, onProgress, event = {}) {
   if (typeof onProgress === "function") {
     try {
       onProgress(event);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -1402,7 +1417,8 @@ export async function applyPanelFieldAnswerOnTab(
     }).catch(() => null);
     try {
       await chrome.storage.local.set({ qa_bank_version: Date.now() });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -1584,7 +1600,8 @@ export async function bankScrapedQaFromFields(fields = [], { profileId = "", sit
   if (banked > 0) {
     try {
       await chrome.storage.local.set({ qa_bank_version: Date.now() });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -1769,20 +1786,23 @@ async function loadAutofillCertifications(applicantInfo = {}) {
   let person = null;
   try {
     person = await getActivePerson();
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   try {
     const resume = await getStoredResumeJson(person?.id || "");
     chunks.push(resume?.certifications);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   try {
     chunks.push(person?.autofillExtras?.certifications);
     chunks.push(person?.masterResume);
     chunks.push(person?.promptTemplate);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   const seen = new Set();
@@ -2159,7 +2179,8 @@ export async function probeJobLinkInactive(url) {
   const tab = await chrome.tabs.create({ url: href, active: false });
   try {
     await waitForTabComplete(tab.id, 35000);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* probe anyway */
   }
   await sleep(APPLY_SETTLE_MS);
@@ -2417,7 +2438,8 @@ function shouldAdoptNewApplyTab(originUrl, newUrl, newProbe) {
         if (o.hostname !== n.hostname && /^https?:$/i.test(n.protocol)) {
           return true;
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* fall through */
       }
     }
@@ -2495,7 +2517,8 @@ async function waitForApplyAdvance(tabId, prevSig, prevUrl, timeoutMs = 15000) {
       }
       try {
         await waitForTabComplete(t.id, 20000);
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* continue */
       }
       const fresh = await chrome.tabs.get(t.id).catch(() => null);
@@ -2565,7 +2588,8 @@ async function waitForApplyAdvance(tabId, prevSig, prevUrl, timeoutMs = 15000) {
       if (tab.status === "loading") {
         try {
           await waitForTabComplete(tabId, 20000);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -2599,7 +2623,8 @@ async function waitForApplyAdvance(tabId, prevSig, prevUrl, timeoutMs = 15000) {
         await sleep(300);
         return { advanced: true, tabId, reason: "dom_change" };
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* mid-navigation */
     }
   }
@@ -3374,7 +3399,8 @@ export async function startAutofillOnTab(tabId = null, applyHint = {}) {
   if (tab.status === "loading") {
     try {
       await waitForTabComplete(tab.id, 25000);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* fill whatever is present */
     }
     await sleep(APPLY_SETTLE_MS);
@@ -5234,7 +5260,8 @@ export async function openJobAndApply(
     await rememberApplyTab(tab.id);
     try {
       await waitForTabComplete(tab.id, 35000);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* fill anyway */
     }
   }
@@ -5321,7 +5348,8 @@ export async function handleQaLearnCapture(message) {
   );
   try {
     await chrome.storage.local.set({ qa_bank_version: Date.now() });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   return { ok: true, id: saved.id || "" };
@@ -5711,7 +5739,8 @@ export async function listCustomQaPageQuestions(tabId = null) {
   if (tab.status === "loading") {
     try {
       await waitForTabComplete(tab.id, 25000);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* continue */
     }
     await sleep(APPLY_SETTLE_MS);
@@ -5762,7 +5791,8 @@ export async function runCustomOpenAiQaOnTab(tabId = null) {
   if (tab.status === "loading") {
     try {
       await waitForTabComplete(tab.id, 25000);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* continue */
     }
     await sleep(APPLY_SETTLE_MS);

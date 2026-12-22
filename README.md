@@ -82,6 +82,31 @@ flowchart TD
 4. Select this extension folder
 5. Open `https://chatgpt.com` or `https://claude.ai` (match the AI engine toggle) and stay logged in
 
+## Development
+
+```
+npm install          # once: ESLint + espree for the checks
+npm run check        # node --check on every tracked .js file, then ESLint (bug-class rules)
+npm test             # node:test suite (tests/*.test.js)
+```
+
+Run both before every commit, then reload the extension in `chrome://extensions`.
+
+**`.env`** (gitignored; copy `.env.example`, then reload the extension):
+
+| Key | Used for |
+|-----|----------|
+| `OPENAI_API_KEY` | Leftover autofill questions via the OpenAI API |
+| `ATS_PASSWORD` | Default password for employer ATS accounts (a person's own `password` wins). It is never in the source. |
+
+**Duplicated helpers.** Content scripts can't import modules, so some helpers live both in
+`content/autofill.js` and in a module (`autofill-*.js`, `ats/*.js`). `tests/content-module-parity.test.js`
+fails if a mirrored copy drifts. Change both copies together.
+
+**Swallowed errors.** The service worker's best-effort `catch` blocks report to a ring buffer
+(`swallowed-errors.js`). Read it with the runtime message `{ type: "get_swallowed_errors", limit, clear }`,
+or with `globalThis.__bbSwallowed()` in the service worker's DevTools console.
+
 ## First-time person setup
 
 1. Open the extension → **Person**
