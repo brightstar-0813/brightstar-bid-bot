@@ -38,3 +38,14 @@ Hard rules:
 - [`content/autofill.js`](content/autofill.js) — DOM fill + Workday wizard
 - [`content/autofill-panel.js`](content/autofill-panel.js) — in-page Autofill UI
 - [`ats/adapters.js`](ats/adapters.js) — host + submit policy
+
+## Module map (whole extension)
+
+| Area | Files |
+|------|-------|
+| Service worker | `background.js` (batch loop, generation via ChatGPT/Claude/Codex tabs, PDF render via `chrome.debugger`, sheet sync, Slack, native CSV watcher, message router) |
+| Recovery | `background.js` heartbeat alarm + `recoverInterruptedBatch` / `resumeBatchIfInterrupted`. Rate-limit state is mirrored to `chrome.storage.session`, so it survives a worker restart. `swallowed-errors.js` records ignored errors. |
+| UI | `popup.html` / `popup.js` (popup and app window), `person-profile-form.js`, `content/autofill-panel.js` |
+| People & answers | `profiles.js` (built-in persons; `ATS_PASSWORD` from `.env` via `env.js`), `qa-store.js`, `ai-answers.js` |
+| Apply | `autofill-runner.js` (SW side: inject, scan, fill), `content/autofill.js` (DOM fill, classic script), `ats/adapters.js` + `batch-apply-policy.js` (submit policy) |
+| Checks | `scripts/check.js`, `eslint.config.js`, `tests/` |

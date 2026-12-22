@@ -16,6 +16,7 @@ import {
 } from "./sheets.js";
 import { captureRowsToJobs } from "./sheet-jobs.js";
 import { applyNoWordSplit } from "./pdf-word-split.js";
+import { installSwallowedErrorHook, getSwallowedErrors, clearSwallowedErrors } from "./swallowed-errors.js";
 import {
   formatSheetSyncStatus,
   reconcileQueueWithSheetRows
@@ -305,6 +306,8 @@ import {
   releaseRowApplyTabs
 } from "./apply-tab-hold.js";
 
+installSwallowedErrorHook();
+
 const QUEUE_KEY = "job_queue";
 const BATCH_STATE_KEY = "batch_state";
 const APPLY_HISTORY_KEY = "apply_history";
@@ -564,7 +567,8 @@ async function deepHarvestResumeFromTab(tabId) {
     });
     const data = results?.[0]?.result;
     if (data && typeof data === "object") return data;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
   return null;
@@ -598,7 +602,8 @@ async function tryRecognizeResumeOnPage(tabId) {
       lastUsableResumeData = scoped;
       return scoped;
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
 
@@ -643,7 +648,8 @@ async function tryRecognizeResumeOnPage(tabId) {
       }).catch(() => {});
       return fromText;
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore — caller may retry prompting
   }
   return null;
@@ -668,7 +674,8 @@ async function waitForJsonReadyFlag(tabId, { since = 0, timeoutMs = 20000 } = {}
         lastUsableResumeData = stored.chatgpt_harvested_resume;
         return stored.chatgpt_harvested_resume;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // ignore
     }
     const harvested = await tryRecognizeResumeOnPage(tabId);
@@ -760,7 +767,8 @@ function startKeepAlive() {
   }, 15000);
   try {
     chrome.alarms.create("brightstar-tick", { periodInMinutes: 1 });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // alarms may be unavailable in some contexts
   }
 }
@@ -772,7 +780,8 @@ function stopKeepAlive({ keepPdfRender = false } = {}) {
   }
   try {
     chrome.alarms.clear("brightstar-tick");
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // alarms may be unavailable in some contexts
   }
   // Close the reused PDF tab shortly after a run ends (kept briefly for back-to-back Manual Bids).
@@ -821,7 +830,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       });
       const outputDir = await resolveOutputDir(data.batch_output_dir);
       isRunning = true;
-      runBatchLoop(outputDir).catch(async (err) => {
+      runBatchLoop(outputDir, { resumed: true }).catch(async (err) => {
         isRunning = false;
         await setStatus(`Auto-resume failed: ${String(err?.message || err)}`);
         await chrome.storage.local.set({ generation_running: false });
@@ -836,7 +845,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 function safeSendResponse(sendResponse, payload) {
   try {
     sendResponse(payload);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Popup may have closed; status is already in storage.
   }
 }
@@ -852,7 +862,8 @@ function configureSidePanel() {
       ?.setOptions?.({ path: "popup.html?ctx=panel", enabled: true })
       ?.catch(() => {});
     chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: false })?.catch(() => {});
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Side panel is unsupported in this Chrome build.
   }
 }
@@ -878,7 +889,8 @@ async function rememberAppWindowBounds(windowId) {
         top: win.top
       })
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Window may already be gone.
   }
 }
@@ -959,7 +971,8 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       if (!(await isAutofillEnabled())) return;
       // Mount the green tab on ATS / apply URLs (collapsed) — do not wait for form probe.
       await showAutofillPanelOnTab(tabId, { expand: false });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   })();
@@ -1055,7 +1068,7 @@ async function resumeBatchIfInterrupted(wasRunning) {
 
   isRunning = true;
   await setStatus("Resuming interrupted batch…");
-  runBatchLoop(await resolveOutputDir(data.batch_output_dir)).catch(async (err) => {
+  runBatchLoop(await resolveOutputDir(data.batch_output_dir), { resumed: true }).catch(async (err) => {
     isRunning = false;
     await setStatus(`Auto-resume failed: ${String(err?.message || err)}`);
     await chrome.storage.local.set({ generation_running: false });
@@ -1112,7 +1125,8 @@ async function ensureAiTab(provider) {
   }
   try {
     await withTimeout(waitForTabComplete(tab.id, 30000), 32000, `Timed out opening ${label}.`);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Slow load is fine — the composer wait below covers it.
   }
   for (let i = 0; i < 40; i += 1) {
@@ -1157,7 +1171,8 @@ async function ensureChatGptSessionTab() {
   }
   try {
     await withTimeout(waitForTabComplete(tab.id, 30000), 32000, "Timed out opening ChatGPT.");
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* session fetch below reports a signed-out tab */
   }
   return chrome.tabs.get(tab.id);
@@ -1233,7 +1248,8 @@ async function askCodexWithChatGptSession(
               session?.account?.id || session?.account?.account_id || session?.chatgpt_account_id || ""
             ).trim();
             if (token) break;
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* try the next session URL */
           }
         }
@@ -1273,7 +1289,8 @@ async function askCodexWithChatGptSession(
               const prep = await prepRes.json();
               prepareToken = String(prep?.prepare_token || prep?.token || prep?.p || "").trim();
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* the requirements call can still run */
           }
           const proofSeed = prepareToken || (sentinel?.getRequirementsToken ? sentinel.getRequirementsToken(navigator.userAgent) : "");
@@ -1355,7 +1372,8 @@ async function askCodexWithChatGptSession(
           try {
             const parsed = JSON.parse(raw);
             message = parsed?.detail || parsed?.error?.message || parsed?.message || message;
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* keep the raw slice */
           }
           if (response.status === 403 && /unusual activity/i.test(message)) {
@@ -1881,7 +1899,8 @@ async function saveEmailBidPendingAiChats(tracked = {}) {
         savedAt: Date.now()
       }
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 }
@@ -1955,7 +1974,8 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
   if (typeof tabId !== "number") {
     try {
       await chrome.storage.local.remove(EMAIL_BID_PENDING_AI_CHATS_KEY);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return { ok: true, via: "no-tab" };
@@ -1977,13 +1997,15 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
         limit: 20
       });
       fromApi.forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     try {
       const fromSidebar = await collectEmailBidChatIdsFromSidebar(tabId, provider);
       fromSidebar.forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -2001,7 +2023,8 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
         await chrome.storage.local.set(patch);
       }
       await chrome.storage.local.remove(EMAIL_BID_PENDING_AI_CHATS_KEY);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     await setStatus("Keeping AI chat history (Delete AI chat after job is off).");
@@ -2011,7 +2034,8 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
   if (!ids.length) {
     try {
       await chrome.storage.local.remove(EMAIL_BID_PENDING_AI_CHATS_KEY);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return { ok: true, via: "nothing-to-delete" };
@@ -2037,7 +2061,8 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
   }
   try {
     await ensureFreshChat(tabId, provider);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   try {
@@ -2067,7 +2092,8 @@ async function cleanupEmailBidAiChats(tracked = {}, { sweepSidebar = true, quiet
     } else {
       await chrome.storage.local.remove(EMAIL_BID_PENDING_AI_CHATS_KEY);
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
   if (failed.length) {
@@ -2368,7 +2394,8 @@ async function persistJobContextForAutofill(job = {}) {
       if (prev.last_jd_text && (!jdLink || !prevLink || prevLink === jdLink)) {
         jdText = String(prev.last_jd_text || "").trim();
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -2377,7 +2404,8 @@ async function persistJobContextForAutofill(job = {}) {
       const queue = await getQueue();
       const row = queue.find((j) => Number(j.csvRow) === Number(csvRow));
       jdText = String(row?.jdText || "").trim();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -2397,7 +2425,8 @@ async function persistJobContextForAutofill(job = {}) {
       companyName: job.companyName || job.company || ""
     });
     await markCustomQaAgentSession(jobKey, { seeded: false });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 }
@@ -2634,7 +2663,8 @@ async function isJobLinkAlreadyCovered(
     if (known.has(linkKey)) {
       return { covered: true, reason: "same job link already on Google Sheet" };
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* sheet check optional when unreachable */
   }
   return { covered: false };
@@ -3925,7 +3955,8 @@ async function resolveOutputDir(explicit = "") {
     }
     if (stored && !isGenericApplicationsDir(stored) && !personDir) return stored;
     if (stored && !personDir) return stored;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
   return personDir || fromArg || "Applications";
@@ -3995,7 +4026,8 @@ function readJobEmployerCandidatesInPage() {
   for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
     try {
       walk(JSON.parse(s.textContent || ""));
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* bad JSON-LD */
     }
   }
@@ -4167,7 +4199,8 @@ async function discardPdfRenderSession() {
   if (typeof tabId === "number") {
     try {
       await chrome.tabs.remove(tabId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // tab may already be closed
     }
   }
@@ -4204,7 +4237,8 @@ async function restoreTabFocus(tabId) {
   try {
     const tab = await chrome.tabs.get(tabId);
     if (tab?.id) await chrome.tabs.update(tab.id, { active: true });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* previous tab may be gone */
   }
 }
@@ -4218,7 +4252,8 @@ async function blankPdfRenderDocument(debuggee) {
       frameId,
       html: "<!doctype html><title>Brightstar PDF render</title><body></body>"
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* best-effort — tab may still be reused next call */
   }
 }
@@ -4426,7 +4461,8 @@ async function autoDownloadResumeFiles(rawText, resumeData, jobMeta = {}) {
       last_response: String(rawText || "").slice(0, 200000),
       last_output_dir: jobDir
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
 
@@ -4873,7 +4909,8 @@ async function personForCertLock(jobMeta = {}) {
     try {
       const person = await getProfileById(profileId);
       if (person?.id) return person;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* fall through */
     }
   }
@@ -4899,7 +4936,8 @@ async function finalizeResumeData(
       linkedin: contact.linkedin || data.linkedin,
       location: contact.location || data.location
     };
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // keep sanitized contact fields
   }
   // Master certification list is locked outside the contact try — a contact
@@ -5053,6 +5091,43 @@ let pacingCache = {
   hardPauseAfterHits: DEFAULT_HARD_PAUSE_HITS
 };
 
+/**
+ * Rate-limit state survives a worker restart (chrome.storage.session lives until the browser
+ * quits): an auto-resumed batch keeps its quiet time and its hard-pause count.
+ */
+const RATE_LIMIT_SESSION_KEY = "rate_limit_state";
+
+function persistRateLimitState() {
+  try {
+    Promise.resolve(
+      chrome.storage.session?.set({
+        [RATE_LIMIT_SESSION_KEY]: { lastRateLimitHitAt, rateLimitHitsThisBatch }
+      })
+    ).catch((err) => globalThis.__bbSwallow?.(err));
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
+  }
+}
+
+function noteRateLimitHit() {
+  lastRateLimitHitAt = Date.now();
+  rateLimitHitsThisBatch += 1;
+  persistRateLimitState();
+}
+
+async function restoreRateLimitState() {
+  try {
+    const saved = (await chrome.storage.session?.get(RATE_LIMIT_SESSION_KEY))?.[RATE_LIMIT_SESSION_KEY];
+    if (!saved) return;
+    lastRateLimitHitAt = Math.max(lastRateLimitHitAt, Number(saved.lastRateLimitHitAt) || 0);
+    rateLimitHitsThisBatch = Math.max(rateLimitHitsThisBatch, Number(saved.rateLimitHitsThisBatch) || 0);
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
+  }
+}
+
+const rateLimitStateRestored = restoreRateLimitState();
+
 function clampNumber(n, min, max, fallback) {
   const v = Number(n);
   if (!Number.isFinite(v)) return fallback;
@@ -5165,7 +5240,8 @@ async function detectChatGptRateLimit(tabId) {
               btn.click();
               dismissed = true;
               break;
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               // ignore
             }
           }
@@ -5209,7 +5285,8 @@ async function detectClaudeCapacityLimit(tabId) {
               btn.click();
               dismissed = true;
               break;
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
           }
@@ -5228,8 +5305,7 @@ async function waitOutClaudeCapacityLimit(tabId, { maxWaitMs = 3 * 60 * 1000 } =
   let hit = await detectClaudeCapacityLimit(tabId);
   if (!hit.limited) return false;
 
-  lastRateLimitHitAt = Date.now();
-  rateLimitHitsThisBatch += 1;
+  noteRateLimitHit();
   if (await maybeHardPauseForRateLimit("detected while waiting for Claude")) {
     throw new Error("__RATE_LIMIT_PAUSE__");
   }
@@ -5282,8 +5358,7 @@ async function waitOutChatGptRateLimit(tabId, { maxWaitMs = RATE_LIMIT_MAX_WAIT_
   let hit = await detectChatGptRateLimit(tabId);
   if (!hit.limited) return false;
 
-  lastRateLimitHitAt = Date.now();
-  rateLimitHitsThisBatch += 1;
+  noteRateLimitHit();
 
   if (await maybeHardPauseForRateLimit("detected while waiting for ChatGPT")) {
     throw new Error("__RATE_LIMIT_PAUSE__");
@@ -5353,7 +5428,8 @@ async function focusTabForInput(tabId) {
     await chrome.tabs.update(tabId, { active: true });
     // Give the page a moment to regain focus before we type into it.
     await new Promise((resolve) => setTimeout(resolve, 250));
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Best-effort focusing; injection below still attempts insertion.
   }
 }
@@ -5594,7 +5670,8 @@ async function nudgeStuckAiComposerSend(tabId, provider) {
           if (form && typeof form.requestSubmit === "function") {
             try {
               form.requestSubmit();
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* no submit handler */
             }
             await sleep(600);
@@ -5771,7 +5848,8 @@ async function recoverChatGptComposerIfBroken(tabId, provider) {
       32000,
       "Timed out reloading ChatGPT."
     ).catch(() => null);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* send path reports a clearer error if the composer stays broken */
   }
   for (let i = 0; i < 20; i += 1) {
@@ -5851,11 +5929,13 @@ async function dismissEmptyNewChatStubs(tabId, provider, { keepChatId = "" } = {
               const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
               const auth = json?.["https://api.openai.com/auth"] || {};
               accountId = String(auth.chatgpt_account_id || auth.account_id || "").trim();
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
           }
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
         if (!token) return { removed: 0, ids: stubIds, error: "no-token" };
@@ -5920,11 +6000,13 @@ async function dismissEmptyNewChatStubs(tabId, provider, { keepChatId = "" } = {
                 link?.parentElement;
               try {
                 (row || link)?.remove();
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* ignore one stub */
           }
           await sleep(200);
@@ -5972,7 +6054,8 @@ async function ensureFreshChat(tabId, provider, freshChatUrl = "") {
     if (await isBlankFreshAiChat(tabId, p)) {
       return { ok: true, navigated: false };
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* continue to navigate */
   }
 
@@ -6035,7 +6118,8 @@ async function shouldUseInPageNewChat(tabId, provider, freshResult) {
   if (freshResult?.ok) return false;
   try {
     if (await isBlankFreshAiChat(tabId, provider)) return false;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* fall through */
   }
   // Navigate failed entirely — fall back to in-page New chat only if still on a prior thread.
@@ -6115,7 +6199,8 @@ async function chatgptSendPrompt(tabId, prompt, startNewChat, { freshChatUrl = "
             }
           }
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* fall through to cautious retry */
       }
       await setStatus("Retrying ChatGPT Send…");
@@ -6221,7 +6306,8 @@ async function chatgptSendPromptOnce(tabId, prompt, needsInPageNewChat) {
               node;
             try {
               chip.remove();
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
           }
@@ -6252,7 +6338,8 @@ async function chatgptSendPromptOnce(tabId, prompt, needsInPageNewChat) {
         try {
           document.execCommand("selectAll", false);
           document.execCommand("delete", false);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           // ignore
         }
         removePastedChips();
@@ -6433,7 +6520,8 @@ async function chatgptSendPromptOnce(tabId, prompt, needsInPageNewChat) {
             form.requestSubmit();
             return true;
           }
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           // fall through
         }
         try {
@@ -6555,7 +6643,8 @@ async function chatgptSendPromptOnce(tabId, prompt, needsInPageNewChat) {
           const fromApi = globalThis.__brightstarDomHarvest?.readNewestAssistantTurn?.(document);
           const text = String(fromApi || "").trim();
           if (text) return text;
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* fall through to the last assistant node */
         }
         const nodes = Array.from(
@@ -6827,13 +6916,15 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
             try {
               document.execCommand("selectAll", false);
               document.execCommand("delete", false);
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
             try {
               el.innerHTML = "";
               el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
 
@@ -6851,7 +6942,8 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
                 if (/^pasted$/i.test(label) || /paste/i.test(node.getAttribute?.("data-testid") || "")) {
                   try {
                     node.remove();
-                  } catch {
+                  } catch (err) {
+                    globalThis.__bbSwallow?.(err);
                     /* ignore */
                   }
                 }
@@ -6862,7 +6954,8 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
                 const chip = node.closest("[class*='chip'], [class*='badge'], [class*='pill'], button, div") || node;
                 try {
                   chip.remove();
-                } catch {
+                } catch (err) {
+                  globalThis.__bbSwallow?.(err);
                   /* ignore */
                 }
               }
@@ -6904,7 +6997,8 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
                     data: text
                   })
                 );
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
               inserted = enoughFilled(el.innerText || el.textContent || "");
@@ -6917,7 +7011,8 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
                 el.dispatchEvent(
                   new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt })
                 );
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
               inserted = enoughFilled(el.innerText || el.textContent || "");
@@ -6981,7 +7076,8 @@ async function claudeSendPrompt(tabId, prompt, startNewChat) {
               const fromApi = globalThis.__brightstarDomHarvest?.readNewestAssistantTurn?.(document);
               const text = String(fromApi || "").trim();
               if (text) return text;
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* fall through to the last assistant node */
             }
             const nodes = Array.from(
@@ -7406,12 +7502,14 @@ async function collectBotChatIdsFromConversationsApi(
                 const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
                 const auth = json?.["https://api.openai.com/auth"] || {};
                 accountId = String(auth.chatgpt_account_id || auth.account_id || "").trim();
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
             }
             if (token) break;
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* try next */
           }
         }
@@ -7498,7 +7596,8 @@ async function deleteCurrentAiConversation(
     if (!skipExtras) {
       try {
         await chrome.storage.local.remove(["last_ai_chat_id", "last_ai_provider", "last_ai_chat_ids"]);
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         // ignore
       }
       await setStatus(`Keeping ${label} chat history (Delete AI chat after job is off).`);
@@ -7528,7 +7627,8 @@ async function deleteCurrentAiConversation(
         pushId(stored.last_ai_chat_id);
       }
       (Array.isArray(stored.last_ai_chat_ids) ? stored.last_ai_chat_ids : []).forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     // API list first (authoritative), then DOM sidebar as secondary.
@@ -7538,19 +7638,22 @@ async function deleteCurrentAiConversation(
         limit: 20
       });
       fromApi.forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     try {
       const leftovers = await collectBotResumeChatIdsFromSidebar(tabId, provider);
       leftovers.forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     try {
       const emailLeft = await collectEmailBidChatIdsFromSidebar(tabId, provider);
       emailLeft.forEach(pushId);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
 
@@ -7590,7 +7693,8 @@ async function deleteCurrentAiConversation(
                 `Timed out leaving deleted ${label} chat.`
               ).catch(() => null);
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* ignore */
           }
         } catch {
@@ -7600,7 +7704,8 @@ async function deleteCurrentAiConversation(
       if (leaveBlank) {
         try {
           await ensureFreshChat(tabId, provider);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -7611,7 +7716,8 @@ async function deleteCurrentAiConversation(
             last_ai_provider: provider,
             last_ai_chat_ids: failed
           });
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
         throw new Error(
@@ -7620,7 +7726,8 @@ async function deleteCurrentAiConversation(
       }
       try {
         await chrome.storage.local.remove(["last_ai_chat_id", "last_ai_provider", "last_ai_chat_ids"]);
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       await setStatus(
@@ -7640,7 +7747,8 @@ async function deleteCurrentAiConversation(
       if (normalizeAiProvider(stored.last_ai_provider) === provider || !stored.last_ai_provider) {
         targetChatId = String(stored.last_ai_chat_id || "").trim();
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // ignore
     }
   }
@@ -7648,7 +7756,8 @@ async function deleteCurrentAiConversation(
     if (!skipExtras) {
       try {
         await chrome.storage.local.remove(["last_ai_chat_id", "last_ai_provider", "last_ai_chat_ids"]);
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       await setStatus(`No previous ${label} chat to remove — already on a new chat.`);
@@ -7735,7 +7844,8 @@ async function deleteCurrentAiConversation(
               });
               if (many.ok) return { ok: true, via: "api-many", chatId };
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             // fall through to UI
           }
         }
@@ -7877,12 +7987,14 @@ async function deleteCurrentAiConversation(
                 const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
                 const auth = json?.["https://api.openai.com/auth"] || {};
                 accountId = String(auth.chatgpt_account_id || auth.account_id || "").trim();
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
             }
             if (token) break;
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* try next */
           }
         }
@@ -7914,7 +8026,8 @@ async function deleteCurrentAiConversation(
               }
               if (token) break;
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* ignore */
           }
         }
@@ -7925,7 +8038,8 @@ async function deleteCurrentAiConversation(
             const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
             const auth = json?.["https://api.openai.com/auth"] || {};
             accountId = String(auth.chatgpt_account_id || auth.account_id || "").trim();
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* ignore */
           }
         }
@@ -7946,7 +8060,8 @@ async function deleteCurrentAiConversation(
                 ordering[0] || Object.keys(data?.accounts || {})[0] || ""
               ).trim();
             }
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* omit account header rather than send the user id */
           }
         }
@@ -8025,7 +8140,8 @@ async function deleteCurrentAiConversation(
             try {
               const data = await res.json();
               if (data && data.is_visible === false) return "gone";
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* non-json 200 still means the conversation exists */
             }
             return "present";
@@ -8068,7 +8184,8 @@ async function deleteCurrentAiConversation(
           link.parentElement;
         try {
           (row || link).remove();
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       };
@@ -8346,11 +8463,13 @@ async function deleteCurrentAiConversation(
             skipExtras: true,
             leaveBlank: false
           });
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* keep cleaning others */
         }
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
 
@@ -8358,13 +8477,15 @@ async function deleteCurrentAiConversation(
     if (leaveBlank) {
       try {
         await ensureFreshChat(tabId, provider);
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         // ignore
       }
     }
     try {
       await chrome.storage.local.remove(["last_ai_chat_id", "last_ai_provider", "last_ai_chat_ids"]);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // ignore
     }
     await setStatus(`Removed finished ${label} chat (${detail.via || "ok"}).`);
@@ -8499,7 +8620,8 @@ async function resetAiHistoryForNewWorkflow(reason = "workflow") {
 async function prepareBlankAiChatAlongsideProbe(tabId, provider) {
   try {
     if (await isBlankFreshAiChat(tabId, provider)) return { blank: true, navigated: false };
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* fall through */
   }
 
@@ -8507,7 +8629,8 @@ async function prepareBlankAiChatAlongsideProbe(tabId, provider) {
   try {
     const stored = await chrome.storage.local.get(["last_ai_chat_id"]);
     chatId = String(stored.last_ai_chat_id || "").trim();
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 
@@ -8543,7 +8666,8 @@ async function resolveAiTabForCleanup(preferredTabId = null) {
     try {
       const tab = await chrome.tabs.get(preferredTabId);
       if (tab?.id) return tab.id;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // tab closed — fall through
     }
   }
@@ -8569,7 +8693,8 @@ async function cooldownBeforeNextJob({
     try {
       const stored = await chrome.storage.local.get(["last_ai_chat_id"]);
       chatId = String(stored.last_ai_chat_id || "").trim();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // ignore
     }
   }
@@ -8617,7 +8742,8 @@ async function ensureChatGptDomHarvest(tabId) {
       target: { tabId },
       files: ["chatgpt-dom-harvest.js"]
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Tab may not be ready; the poller still reads assistant turns.
   }
 }
@@ -8678,7 +8804,8 @@ async function chatgptPollState(tabId, { harvestJson = false } = {}) {
         if (harvestApi?.collectAssistantTexts) {
           try {
             for (const t of harvestApi.collectAssistantTexts(document)) push(t);
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* turn finder is best-effort */
           }
         }
@@ -8722,7 +8849,8 @@ async function chatgptPollState(tabId, { harvestJson = false } = {}) {
           try {
             const read = await globalThis.__brightstarDomHarvest.collectFullResumeDomText();
             if (read && typeof read === "object") panel = read;
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             // canvas read is best-effort
           }
         }
@@ -9148,7 +9276,8 @@ async function chatgptPollState(tabId, { harvestJson = false } = {}) {
           if (typeof chrome !== "undefined" && chrome.storage?.local?.set) {
             chrome.storage.local.set(payload);
           }
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           // storage may be temporarily unavailable
         }
       }
@@ -9386,7 +9515,8 @@ async function automateChatGpt(tabId, prompt, options = {}) {
           );
           return JSON.stringify(harvested);
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         // ignore
       }
     }
@@ -9448,7 +9578,8 @@ async function automateChatGpt(tabId, prompt, options = {}) {
           8000,
           `${providerLabel} page poll timed out (harvest too slow).`
         );
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         // keep previous state
       }
     }
@@ -9549,7 +9680,8 @@ async function automateChatGpt(tabId, prompt, options = {}) {
           const scoped = await getStoredResumeJson(person?.id || "");
           if (isUsableResumeJson(scoped)) fromStorage = scoped;
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         // ignore
       }
       const fromHarvest = isUsableResumeJson(lastUsableResumeData) ? lastUsableResumeData : null;
@@ -10463,7 +10595,8 @@ async function persistOneOffDraft({
   await persistActiveResumeJson(resumeData).catch(() => {});
   try {
     chrome.runtime.sendMessage({ type: "one_off_draft_updated" }).catch(() => {});
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* no preview listeners */
   }
   return draft;
@@ -11174,7 +11307,8 @@ async function runAutoJobViaApi(
         `${result.status} — WARNING: Chrome Downloads may have blocked files. Check the Downloads shelf / allow downloads.`
       );
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
 
@@ -11559,7 +11693,8 @@ async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false
           resumeData = scoped;
         }
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // ignore
     }
   }
@@ -11733,7 +11868,8 @@ async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false
       if (jobKey && jobAiChatId) {
         await markCustomQaAgentSession(jobKey, { seeded: true });
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return {
@@ -11773,7 +11909,8 @@ async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false
         `${result.status} — WARNING: Chrome Downloads may have blocked files. Check the Downloads shelf / allow downloads.`
       );
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
 
@@ -11787,7 +11924,8 @@ async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false
     if (jobKey && jobAiChatId) {
       await markCustomQaAgentSession(jobKey, { seeded: true });
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* ignore */
   }
 
@@ -11804,9 +11942,13 @@ async function runAutoJobInAiTab(jobMeta, { draftOnly = false, skipProbe = false
   }
 }
 
-async function runBatchLoop(outputDir) {
+async function runBatchLoop(outputDir, { resumed = false } = {}) {
   batchControl = { pauseAfterCurrent: false, skipCurrent: false, stop: false, forceProceed: false };
-  rateLimitHitsThisBatch = 0;
+  await rateLimitStateRestored;
+  if (!resumed) {
+    rateLimitHitsThisBatch = 0;
+    persistRateLimitState();
+  }
   await refreshPacingCache();
   await setBatchState("running");
   await chrome.storage.local.set({
@@ -12344,8 +12486,7 @@ async function runBatchLoop(outputDir) {
         // Rate limit: keep pending (do not burn attempts), delete the orphaned
         // chat, then cool down — otherwise retry opens a twin "Rewrite…" chat.
         if (/rate limit|too many requests|requests too quickly|temporarily limited/i.test(msg)) {
-          lastRateLimitHitAt = Date.now();
-          rateLimitHitsThisBatch += 1;
+          noteRateLimitHit();
           await updateQueueJob(next.csvRow, {
             status: "pending",
             error: "ChatGPT rate limit — will retry after cooldown"
@@ -12457,7 +12598,8 @@ async function runBatchLoop(outputDir) {
                 reason: "next job (rate-limit protection)"
               });
               continue;
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               // Recognition succeeded but save failed — record the original error below.
             }
           }
@@ -12599,7 +12741,8 @@ async function invokeTabJobScrape(tabId) {
       target: { tabId, allFrames: false },
       files: ["content/ats-auth-hosts.js", "content/autofill.js"]
     });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // Already injected or host not injectable.
   }
   try {
@@ -12857,7 +13000,8 @@ async function readLiveLinkedInJobContext(tabId) {
                 }
               }
               jobId = best;
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
           }
@@ -12886,7 +13030,8 @@ async function readLiveLinkedInJobContext(tabId) {
                 selected.dispatchEvent(
                   new MouseEvent("click", { bubbles: true, cancelable: true })
                 );
-              } catch {
+              } catch (err) {
+                globalThis.__bbSwallow?.(err);
                 /* ignore */
               }
             }
@@ -12980,7 +13125,8 @@ async function parseLinkedInGuestHtmlInTab(tabId, html) {
       args: [raw]
     });
     if (result && String(result.jdText || "").trim().length >= 160) return result;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* fall through to regex */
   }
   const parsed = linkedInPlainTextFromGuestHtml(raw);
@@ -13373,7 +13519,8 @@ async function scrapeActiveJobTab() {
     try {
       const selected = new URL(url).searchParams.get("selectedJobId");
       if (selected) jdLink = `https://www.dice.com/job-detail/${selected}`;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* keep scraped link */
     }
   }
@@ -13677,7 +13824,8 @@ async function syncCsvSourceAlarm() {
     settings.nativeEnabled;
   try {
     await chrome.alarms.clear(CSV_SOURCE_ALARM);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
   if (!need) return { scheduled: false };
@@ -13695,7 +13843,8 @@ async function ensureOffscreenDocument() {
       contextTypes: ["OFFSCREEN_DOCUMENT"]
     });
     if (Array.isArray(contexts) && contexts.length) return;
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // getContexts may be missing — try create and ignore "already exists"
   }
   try {
@@ -13731,7 +13880,8 @@ async function fetchCsvFromUrl(url) {
   let fileName = "jobs_url.csv";
   try {
     fileName = decodeURIComponent(target.split("?")[0].split("/").pop() || fileName);
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // keep default
   }
   return { text, fileName };
@@ -13743,7 +13893,8 @@ let nativeWatchPath = "";
 function disconnectNativePort() {
   try {
     nativePort?.disconnect();
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
   nativePort = null;
@@ -13900,7 +14051,8 @@ async function ingestSheetJobs({
 
   try {
     await hydrateQueueFromDisk();
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* native host optional */
   }
 
@@ -14006,7 +14158,8 @@ async function ingestCsvText({
 
   try {
     await hydrateQueueFromDisk();
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     /* native host optional */
   }
 
@@ -14141,7 +14294,8 @@ async function pollCsvSources({ reason = "poll", force = false } = {}) {
     if (settings.nativeEnabled) {
       connectNativeHost({});
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // best-effort
   }
 })();
@@ -14718,7 +14872,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await chatgptSendPrompt(tab.id, message.prompt || "", true);
         try {
           await chrome.tabs.update(tab.id, { active: true });
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           // focusing the tab is best-effort
         }
         safeSendResponse(sendResponse, { ok: true });
@@ -16196,7 +16351,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         // Keep chats until Confirm & Send / Open in Outlook — then delete.
         try {
           await saveEmailBidPendingAiChats(trackedChats);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
         if (draftOk && draftStatus) {
@@ -16427,6 +16583,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(() => safeSendResponse(sendResponse, { ok: true }))
       .catch((err) => safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) }));
     return true;
+  }
+
+  if (type === "get_swallowed_errors") {
+    const report = getSwallowedErrors({ limit: Number(message?.limit) || 50 });
+    if (message?.clear) clearSwallowedErrors();
+    safeSendResponse(sendResponse, { ok: true, ...report });
+    return false;
   }
 
   if (type === "get_one_off_draft") {
