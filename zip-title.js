@@ -54,6 +54,7 @@ export function zipTitleScore(text) {
     if (zipLooksLikeJobTitle(first)) score += 20;
     else score -= 40;
   }
+  if (/^\d/.test(t)) score -= 20;
   return score;
 }
 

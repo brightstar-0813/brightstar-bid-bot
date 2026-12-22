@@ -59,14 +59,24 @@ const MIRRORED = {
   zipLooksLikeCompanyName: "zip-title.js",
   zipLooksLikeJobTitle: "zip-title.js",
   zipSplitDetailText: "zip-title.js",
-  zipTitleFromJd: "zip-title.js"
+  zipTitleFromJd: "zip-title.js",
+  zipTitleScore: "zip-title.js",
+  citizenshipToken: "autofill-citizenship.js",
+  isInstructionalFieldLabel: "autofill-junk.js"
 };
 
+/** Helpers named differently in the two copies (bodies equivalent): content name → module name. */
+const HELPER_RENAMES = {
+  normalizeLoose: "normalizeCitizenshipLabel",
+  cleanLabelText: "cleanAutofillLabelText"
+};
+const renameHelpers = (s) =>
+  Object.entries(HELPER_RENAMES).reduce((t, [from, to]) => t.replace(new RegExp(`\\b${from}\\b`, "g"), to), s);
+
 /**
- * Known drift (2026-12-22), to reconcile one by one — then move the name into MIRRORED:
- * citizenshipToken (module maps bare "yes" → us_citizen), zipTitleScore (content penalises a
- * leading digit), isInstructionalFieldLabel (module keeps long labels that start with an EEO
- * word), isEmployerAtsHost (content has a fixed host list, module reads ats/adapters.js).
+ * Same name, different job (2026-12-22): content/autofill.js isKnownAtsLinkHost ranks apply
+ * links (also iCIMS, SmartRecruiters); ats/adapters.js isEmployerAtsHost is submit policy.
+ * Not mirrored on purpose. Also different by design: fillSelect, sleep, matchSourceRank.
  */
 
 const content = functionsIn("content/autofill.js", "script");
@@ -79,9 +89,17 @@ for (const [name, file] of Object.entries(MIRRORED)) {
     const b = modules.get(file).get(name);
     assert.ok(a, `${name} missing in content/autofill.js`);
     assert.ok(b, `${name} missing in ${file}`);
-    assert.equal(normalize(a), normalize(b), `${name} drifted — edit both copies`);
+    assert.equal(normalize(renameHelpers(a)), normalize(b), `${name} drifted — edit both copies`);
   });
 }
+
+test("INSTRUCTIONAL_FIELD_LABEL_RE is the same in both copies", () => {
+  const re = /const INSTRUCTIONAL_FIELD_LABEL_RE =\s*(\/.+\/[a-z]*);/;
+  const a = re.exec(readFileSync(join(root, "content/autofill.js"), "utf8"))?.[1];
+  const b = re.exec(readFileSync(join(root, "autofill-junk.js"), "utf8"))?.[1];
+  assert.ok(a && b);
+  assert.equal(a, b);
+});
 
 test("module isTrackingNoiseLabel keeps real multi-word field labels (content parity)", () => {
   for (const label of ["First Name", "Last Name", "Full Name", "Zip Code", "City", "Email"]) {
