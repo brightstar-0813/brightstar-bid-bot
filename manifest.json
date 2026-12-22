@@ -10,7 +10,6 @@
     "clipboardRead",
     "scripting",
     "tabs",
-    "activeTab",
     "debugger",
     "alarms",
     "sidePanel",
@@ -109,7 +108,8 @@
   "web_accessible_resources": [
     {
       "resources": ["content/page-bridge.js", "content/autofill-panel.css", "icons/brightstar-icon.svg"],
-      "matches": ["https://*.icims.com/*", "https://*/*", "http://*/*"]
+      "matches": ["https://*/*", "http://*/*"],
+      "use_dynamic_url": true
     }
   ],
   "icons": {
