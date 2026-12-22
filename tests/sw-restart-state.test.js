@@ -20,3 +20,14 @@ test("empty catches report to the swallowed-error ring buffer", () => {
   assert.match(src, /installSwallowedErrorHook\(\);/);
   assert.doesNotMatch(src, /catch\s*\{\s*(?:\/\*[^*]*\*\/|\/\/[^\n]*)\s*\}/);
 });
+
+test("content script and popup report ignored errors too", () => {
+  const silent = /catch\s*\{\s*(?:\/\*[^*]*\*\/|\/\/[^\n]*)\s*\}/;
+  for (const file of ["../content/autofill.js", "../popup.js", "../autofill-runner.js"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(text, silent, file);
+  }
+  const content = readFileSync(new URL("../content/autofill.js", import.meta.url), "utf8");
+  assert.match(content, /globalThis\.__bbSwallowed = /);
+  assert.match(src, /type === "get_swallowed_errors"[\s\S]{0,400}allFrames: true/);
+});

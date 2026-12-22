@@ -4,11 +4,38 @@
  * For dropdowns/comboboxes: never types "yes"/"no" — opens the list and picks a matching option.
  */
 (() => {
+  // Ignored errors (best-effort catches) → ring buffer in this content-script world.
+  // The service worker reads it with get_swallowed_errors { tabId }.
+  if (typeof globalThis.__bbSwallow !== "function") {
+    const swallowed = [];
+    let swallowedTotal = 0;
+    globalThis.__bbSwallow = (err) => {
+      try {
+        swallowedTotal += 1;
+        const frame = String(new Error().stack || "").split("\n")[2] || "";
+        const m = /([^/\\(\s]+\.js):(\d+)/.exec(frame);
+        swallowed.push({
+          at: Date.now(),
+          site: m ? `${m[1]}:${m[2]}` : frame.trim().slice(0, 120),
+          message: String(err?.message || err || "").slice(0, 300)
+        });
+        if (swallowed.length > 200) swallowed.shift();
+      } catch (recorderErr) {
+        void recorderErr; // the recorder must never throw
+      }
+    };
+    globalThis.__bbSwallowed = ({ limit = 50 } = {}) => ({
+      total: swallowedTotal,
+      recent: swallowed.slice(-limit),
+      href: location.href
+    });
+  }
+
   // Keyed by build, not a plain boolean: a tab that already ran an older copy of
   // this script would otherwise block the updated one from installing.
   // Scrape entry is always rebound via window.__brightstarScrapeJobPage so Manual
   // Bid keeps working after extension reload without requiring a LinkedIn refresh.
-  const SCRIPT_BUILD = "2026-11-16.indeed-title";
+  const SCRIPT_BUILD = "2026-12-22.swallowed-errors";
   const alreadyMsgBound = Boolean(window.__brightstarAutofillMsgBound);
   if (
     window.__brightstarAutofillBuild === SCRIPT_BUILD &&
@@ -139,7 +166,8 @@
     } catch {
       try {
         el.scrollIntoView({ block: "nearest", inline: "nearest" });
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -249,12 +277,14 @@
       s.onload = () => {
         try {
           s.remove();
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       };
       (document.head || document.documentElement).appendChild(s);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* CSP or missing web_accessible_resources */
     }
   }
@@ -272,7 +302,8 @@
             detail: { cmd: "postback", target: post.target, argument: post.argument }
           })
         );
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -339,14 +370,16 @@
     try {
       el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
       el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     nativeClick(el);
     try {
       el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
       el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return true;
@@ -365,7 +398,8 @@
         const own = root.querySelector(sel);
         if (own) return own;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return document.querySelector(sel);
@@ -1266,7 +1300,8 @@
     } catch {
       try {
         el.focus?.();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -1297,7 +1332,8 @@
     el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     try {
       el.blur?.();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return String(el.value || "") === str || Boolean(String(el.value || "").trim());
@@ -1579,14 +1615,16 @@
           new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
         );
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     try {
       document.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
       );
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -1742,7 +1780,8 @@
       try {
         const style = window.getComputedStyle(el);
         if (style.display === "none" || style.visibility === "hidden") continue;
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       if (el.disabled) continue;
@@ -1871,7 +1910,8 @@
         if (rect.width <= 1 && rect.height <= 1) return true;
         if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight + 800) return true;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return false;
@@ -1883,7 +1923,8 @@
       try {
         const byFor = labelByForId(el);
         if (byFor) parts.push(byFor.textContent || "");
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore invalid id */
       }
     }
@@ -1984,7 +2025,8 @@
       let hasForLabel = false;
       try {
         hasForLabel = Boolean(el.id && labelByForId(el));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       if (!hasForLabel && !el.closest?.("label")) return ph;
@@ -2011,7 +2053,8 @@
       try {
         const byFor = labelByForId(el);
         if (byFor) candidates.push(cleanLabelText(byFor.textContent));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -2644,7 +2687,8 @@
       try {
         const byFor = labelByForId(el);
         if (byFor) candidates.push(cleanLabelText(byFor.textContent));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -3496,7 +3540,8 @@
     for (const sel of selectors) {
       try {
         nodes.push(...root.querySelectorAll(sel));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -3572,7 +3617,8 @@
       el;
     try {
       input.focus?.();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return input;
@@ -3649,7 +3695,8 @@
     } catch {
       try {
         el.click?.();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -3685,7 +3732,8 @@
         document.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
         );
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       return false;
@@ -4209,7 +4257,8 @@
           const t = stripEmoji(cleanLabelText(clone.textContent));
           if (t) return t;
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -4290,7 +4339,8 @@
       try {
         const byFor = labelByForId(el);
         if (byFor) return byFor;
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -4309,7 +4359,8 @@
     const target = visibleChipTarget(el);
     try {
       (target || el).scrollIntoView({ block: "center", inline: "nearest" });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     const fire = (node) => {
@@ -4317,14 +4368,16 @@
       try {
         node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
         node.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       nativeClick(node);
       try {
         node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
         node.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true }));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     };
@@ -4559,7 +4612,8 @@
     } catch {
       try {
         el.focus();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -4579,7 +4633,8 @@
       document.execCommand("delete", false, null);
       document.execCommand("insertText", false, text);
       sel.collapseToEnd();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* try other methods below */
     }
     await sleep(40);
@@ -4597,7 +4652,8 @@
       selectAll();
       document.execCommand("delete", false, null);
       el.dispatchEvent(ev);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     await sleep(40);
@@ -5219,7 +5275,8 @@
     function markUploaded(el) {
     try {
       el?.setAttribute?.("data-brightstar-uploaded", "1");
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -5251,7 +5308,8 @@
       }
       try {
         Object.defineProperty(event, "dataTransfer", { value: dt, configurable: true });
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* some browsers freeze dataTransfer */
       }
       target.dispatchEvent(event);
@@ -5312,7 +5370,8 @@
         await sleep(450);
         try {
           zone.removeAttribute?.("data-brightstar-uploaded");
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -5930,7 +5989,8 @@
     const parts = [];
     try {
       parts.push(questionLabelForControl(el) || "");
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     let node = el.parentElement;
@@ -6199,13 +6259,15 @@
     if (!el || value == null || String(value) === "") return false;
     try {
       el.focus?.();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* focus is best-effort */
     }
     const ok = setNativeValue(el, String(value));
     try {
       el.blur?.();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* blur is best-effort */
     }
     return ok;
@@ -7547,7 +7609,8 @@
     if (String(el?.tagName || "").toLowerCase() !== "input") return false;
     try {
       el.focus?.();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     setNativeValue(el, "");
@@ -7583,7 +7646,8 @@
     for (const text of attempts) {
       try {
         el.focus?.();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       setNativeValue(el, "");
@@ -7963,7 +8027,8 @@
         ) {
           pushUrl(a.href);
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       if (applyUrls.length >= 8) break;
@@ -7988,7 +8053,8 @@
         try {
           const href = el.getAttribute("formaction");
           if (href) pushUrl(href);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
         if (applyUrls.length >= 5) break;
@@ -8002,7 +8068,8 @@
           if (!applyRe.test(text)) continue;
           const href = btn.getAttribute("data-href") || btn.getAttribute("data-url") || "";
           if (href) pushUrl(href);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
         if (applyUrls.length >= 5) break;
@@ -9766,7 +9833,8 @@
           dt.setData("text/plain", value);
           first.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: dt }));
           await sleep(120);
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -9984,7 +10052,8 @@
   function scrollElIntoView(el) {
     try {
       el.scrollIntoView({ block: "center", inline: "center" });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -10697,7 +10766,8 @@
         score += 20;
         try {
           if (isEmployerAtsHost(new URL(href, location.href).hostname)) score += 25;
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -10722,7 +10792,8 @@
       let externalUrl = best.href;
       try {
         externalUrl = new URL(best.href, location.href).toString();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* keep raw */
       }
       return {
@@ -11069,7 +11140,8 @@
     const el = anchors[i];
     try {
       el.setAttribute("target", "_self"); // keep the hop in the apply tab
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     scrollElIntoView(el);
@@ -12103,7 +12175,8 @@
           maybeCaptureLearn(el);
         }
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -12118,12 +12191,14 @@
           try {
             maybeCaptureLearn(event.target);
             bankFilledChoicesAfterUserPick();
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* ignore */
           }
         }, 350);
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* never let capture break the page */
     }
   }
@@ -12167,11 +12242,13 @@
             }
           }
           bankFilledChoicesAfterUserPick();
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }, 180);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
   }
@@ -12485,7 +12562,8 @@
           return fetched;
         }
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* network/parse failure — fall back to whatever we had */
     }
 
@@ -12789,7 +12867,8 @@
       try {
         const u = new URL(location.href);
         return `${u.protocol}//${u.hostname}/viewjob?jk=${encodeURIComponent(jobKey)}`;
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* fall through */
       }
     }
@@ -13186,7 +13265,8 @@
           (k) => u.searchParams.delete(k)
         );
         if (/\/jobs?\//i.test(u.pathname)) return u.toString();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
       return "";
@@ -13356,7 +13436,8 @@
           if (/^H[1-4]$/i.test(prev.tagName || "")) headings.push(prev);
           try {
             if (prev.matches?.(titleSels)) headings.push(prev);
-          } catch {
+          } catch (err) {
+            globalThis.__bbSwallow?.(err);
             /* invalid for this node */
           }
           if (prev.querySelectorAll) headings.push(...prev.querySelectorAll(titleSels));
@@ -13858,7 +13939,8 @@
                       jobLocation: extractSchemaLocation(node)
                     };
                   }
-                } catch {
+                } catch (err) {
+                  globalThis.__bbSwallow?.(err);
                   /* continue */
                 }
               }
@@ -13879,7 +13961,8 @@
             jdLink: jobLink
           };
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* keep DOM result */
       }
     }
@@ -14018,7 +14101,8 @@
         u.search = "";
         return u.toString();
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return canonicalPageUrl();
@@ -14329,7 +14413,8 @@
         u.pathname.match(/\/jobs\/search-results\/(\d+)/i)?.[1] ||
         "";
       if (path) return path;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* fall through to regex */
     }
     return (
@@ -14384,7 +14469,8 @@
         const fromPath = linkedInIdFromUrl(location.href);
         if (fromPath) return `https://www.linkedin.com/jobs/view/${fromPath}`;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     // Avoid returning https://www.linkedin.com/jobs/search-results (canonical tag).
@@ -14445,7 +14531,8 @@
     if (!el) return false;
     try {
       if (el.querySelector?.(LINKEDIN_JD_SELECTORS.join(", "))) return true;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     // Semantic / AI search often uses hashed class names with no #job-details.
@@ -14500,7 +14587,8 @@
     for (const sel of selectors) {
       try {
         candidates.push(...doc.querySelectorAll(sel));
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* invalid selector */
       }
     }
@@ -14543,7 +14631,8 @@
           ".scaffold-layout__detail, .jobs-search__job-details--container, .jobs-search__job-details, .jobs-details__main-content"
         )
         .forEach(push);
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     for (const scope of scopes) {
@@ -14559,12 +14648,14 @@
           if (el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 120) {
             try {
               el.scrollTop = Math.min(el.scrollHeight, el.scrollTop + 600);
-            } catch {
+            } catch (err) {
+              globalThis.__bbSwallow?.(err);
               /* ignore */
             }
           }
         });
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -14592,7 +14683,8 @@
       root.querySelectorAll("section.show-more-less-html").forEach((sec) => {
         sec.removeAttribute("data-max-lines");
       });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
 
@@ -14606,7 +14698,8 @@
         try {
           el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
           clicked = true;
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -14659,7 +14752,8 @@
         }
         textNode = walker.nextNode();
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
 
@@ -14869,7 +14963,8 @@
         linkedInIdFromUrl(String(history.state?.asPath || history.state?.url || "")) ||
         linkedInIdFromStringish(history.state);
       if (stateId) return stateId;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
 
@@ -15163,14 +15258,16 @@
           ].join(", ")
         )
         .forEach((el) => el.remove());
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore selector failures — text-preview strip below still runs */
     }
     for (const el of Array.from(clone.querySelectorAll("*"))) {
       if (linkedInIsAiMatchNoise(el)) {
         try {
           el.remove();
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* ignore */
         }
       }
@@ -15465,7 +15562,8 @@
             datePosted: ""
           };
         }
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* try next */
       }
     }
@@ -15498,7 +15596,8 @@
             continue;
           }
           return new DOMParser().parseFromString(html, "text/html");
-        } catch {
+        } catch (err) {
+          globalThis.__bbSwallow?.(err);
           /* try next */
         }
       }
@@ -15671,7 +15770,8 @@
           data.jobTitle = "";
         }
         return { ok: true, site: scraper.id, jobData: data, build: SCRIPT_BUILD };
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* fall through to the generic scraper */
       }
     }
@@ -15682,7 +15782,8 @@
       if (data && (data.jobTitle || data.jdText)) {
         return { ok: true, site: "generic", jobData: data, build: SCRIPT_BUILD };
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore and report not-found below */
     }
 

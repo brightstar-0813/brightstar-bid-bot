@@ -16586,7 +16586,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (type === "get_swallowed_errors") {
-    const report = getSwallowedErrors({ limit: Number(message?.limit) || 50 });
+    const limit = Number(message?.limit) || 50;
+    const tabId = Number(message?.tabId);
+    if (Number.isInteger(tabId) && tabId > 0) {
+      // Content-script world of that tab (every frame): content/autofill.js keeps its own buffer.
+      chrome.scripting
+        .executeScript({
+          target: { tabId, allFrames: true },
+          func: (max) => globalThis.__bbSwallowed?.({ limit: max }) ?? null,
+          args: [limit]
+        })
+        .then((results) => {
+          const frames = (results || []).map((r) => r?.result).filter(Boolean);
+          safeSendResponse(sendResponse, { ok: true, tabId, frames });
+        })
+        .catch((err) => safeSendResponse(sendResponse, { ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    const report = getSwallowedErrors({ limit });
     if (message?.clear) clearSwallowedErrors();
     safeSendResponse(sendResponse, { ok: true, ...report });
     return false;

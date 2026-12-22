@@ -125,6 +125,9 @@ import { canUndoHandSkip, canMarkSkippedByHand } from "./hand-skip.js";
 import { OPENAI_QA_ASSIST_KEY } from "./openai.js";
 import { mountThemeSwatches } from "./theme.js";
 import { confirmDialog, jobDetailsDialog } from "./ui-dialog.js";
+import { installSwallowedErrorHook } from "./swallowed-errors.js";
+
+installSwallowedErrorHook();
 
 const DEFAULT_OUTPUT_DIR = "Applications";
 const QUEUE_KEY = "job_queue";
@@ -619,7 +622,8 @@ function setPersonImportNotice(message, { ok = true } = {}) {
   showMainTab("settings");
   try {
     personImportNoticeEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // ignore
   }
 }
@@ -2742,7 +2746,8 @@ async function refreshCsvFromSources() {
         return;
       }
     }
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // fall through to background poll (URL / native)
   }
 
@@ -2840,7 +2845,8 @@ async function onCsvSelected(file) {
         lastSource: "upload",
         lastStatus: `Manual upload: ${file.name}`
       });
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // best-effort fingerprint for later refresh skip
     }
 
@@ -3250,7 +3256,8 @@ async function openStyleExportPreview(templateId = "", { templateOnly = false } 
         .catch(() => {});
       setStatus("Preview focused.");
       return;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // Window was closed.
     }
   }
@@ -3278,7 +3285,8 @@ async function openSampleStylePreview() {
         .catch(() => {});
       setStatus("Sample preview focused.");
       return;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // Window was closed.
     }
   }
@@ -3686,7 +3694,8 @@ async function fillFromOpenTab() {
       if (earlyId && jdLinkEl) {
         jdLinkEl.value = `https://www.linkedin.com/jobs/view/${earlyId}`;
       }
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* tabs permission / no active tab — scrape below reports the real error */
     }
     // Never leave the UI stuck on "Scraping…" — background must answer or we time out.
@@ -3786,7 +3795,8 @@ async function openOneOffDraftPreview(templateId = "") {
         .catch(() => {});
       setStatus("Draft preview focused.");
       return;
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       // Window was closed.
     }
   }
@@ -4258,7 +4268,8 @@ function toggleCustomQaAskPanel({ focus = true } = {}) {
     if (focus) {
       try {
         customQaQuestionEl?.focus();
-      } catch {
+      } catch (err) {
+        globalThis.__bbSwallow?.(err);
         /* ignore */
       }
     }
@@ -4276,7 +4287,8 @@ async function generateCustomQaAsk({ skipBank = false } = {}) {
     setStatus("Paste or type a question first.");
     try {
       customQaQuestionEl?.focus();
-    } catch {
+    } catch (err) {
+      globalThis.__bbSwallow?.(err);
       /* ignore */
     }
     return;
@@ -4377,7 +4389,8 @@ async function clearJobsList({ confirmPrompt = true } = {}) {
     // Stop any running batch first so it doesn't re-write queue items.
     await chrome.runtime.sendMessage({ type: "batch_stop" }).catch(() => {});
     await chrome.runtime.sendMessage({ type: "clear_job_queue" }).catch(() => {});
-  } catch {
+  } catch (err) {
+    globalThis.__bbSwallow?.(err);
     // continue with local clear
   }
 
