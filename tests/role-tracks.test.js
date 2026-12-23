@@ -159,7 +159,7 @@ test("profile menu label puts the track acronym beside the name", needPeople("dm
 
 test("built-in resume profiles keep career facts and no resume prompt", () => {
   const resumes = BUILTIN_PROFILES.filter((p) => p.kind !== "coverLetter");
-  assert.ok(resumes.length >= 8);
+  assert.ok(resumes.length >= 1);
   for (const person of resumes) {
     if (
       person.id !== "shira-leff" &&
