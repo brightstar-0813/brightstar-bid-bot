@@ -7,10 +7,10 @@ import { contactLine, contactRows } from "../templates/shared.js";
 const base = {
   name: "Nuliluz Rumesi Vepuko Gonu",
   headline: "Senior Salesforce Developer",
-  phone: "5550197066",
-  email: "azjprzwsfrvwsmtvz7@gmail.com",
+  phone: "5550100199",
+  email: "jordanaveryexample@gmail.com",
   location: "Trece Martires, Cavite, Philippines",
-  linkedin: "https://www.linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033/",
+  linkedin: "https://www.linkedin.com/in/jordan-avery-example-0abc1234/",
   profile: "Senior Salesforce Developer with ten years of experience.",
   experience: [],
   skills: [],
@@ -32,8 +32,8 @@ for (const id of SHARED_ROW_TEMPLATES) {
   test(`${id}: phone, email, location, and LinkedIn share one contact row`, () => {
     const rows = rowsOf(resumeJsonToHtml(base, id));
     assert.equal(rows.length, 1, `${id} should render exactly one contact row`);
-    assert.match(rows[0], /5550197066[\s\S]*azjprzwsfrvwsmtvz7@gmail\.com[\s\S]*Trece Martires/);
-    assert.match(rows[0], />linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033</);
+    assert.match(rows[0], /5550100199[\s\S]*jordanaveryexample@gmail\.com[\s\S]*Trece Martires/);
+    assert.match(rows[0], />linkedin\.com\/in\/jordan-avery-example-0abc1234</);
   });
 
   test(`${id}: no LinkedIn means a single contact row`, () => {

@@ -240,15 +240,15 @@ test("Puzal uses his shipped resume prompt instead of the shared DE prompt", nee
   assert.match(geoffDePrompt, /Blackbaud/);
   assert.match(geoffDePrompt, /Old National Bank/);
   assert.match(geoffDePrompt, /Accuride Corporation/);
-  assert.match(geoffDePrompt, /Nprbmfcskfj639@outlook\.com/);
+  assert.ok(puzal.email && geoffDePrompt.includes(puzal.email));
   assert.match(puzal.masterResume, /Uturn Data Solutions/);
   assert.match(puzal.masterResume, /EDUCATION/i);
-  assert.equal(puzal.email, "Nprbmfcskfj639@outlook.com");
-  assert.equal(puzal.phone, "+1 (555) 016-7325");
-  assert.equal(puzal.zip, "29412");
-  assert.equal(puzal.autofillExtras?.dob, "30/26/8052");
-  assert.equal(puzal.autofillExtras?.ssn, "282-33-0156");
-  assert.equal(puzal.autofillExtras?.["driver license"], "877243215");
+  assert.match(puzal.email, /@/);
+  assert.match(puzal.phone, /\d{3}\D+\d{4}$/);
+  assert.match(puzal.zip, /^\d{5}$/);
+  assert.match(puzal.autofillExtras?.dob || "", /^\d{2}\/\d{2}\/\d{4}$/);
+  assert.match(puzal.autofillExtras?.ssn || "", /^\d{3}-\d{2}-\d{4}$/);
+  assert.match(puzal.autofillExtras?.["driver license"] || "", /^\d+$/);
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {

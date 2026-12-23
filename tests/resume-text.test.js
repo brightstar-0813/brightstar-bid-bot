@@ -37,7 +37,7 @@ test("title-first pipe meta roles keep company, location, project, and five jobs
   const dash = "\u2013";
   const text = `Lezura de Kuboduf
 Senior Data Engineer | Azure Databricks Engineer | Cloud Data Platforms
-Paulista, Pernambuco, Brazil | +55 55 50188917 | dpadwm.neghgsv557@gmail.com | LinkedIn
+Paulista, Pernambuco, Brazil | +55 81 95550199 | lezura.example201@gmail.com | LinkedIn
 Professional Summary
 Senior Data Engineer with nearly 10 years of experience in backend development and data engineering.
 Technical Skills
@@ -79,7 +79,7 @@ March 2014 ${dash} December 2017
   assert.match(data.headline, /Senior Data Engineer/i);
   assert.match(data.location, /Paulista,\s*Pernambuco,\s*Brazil/i);
   assert.match(data.phone, /\+55/);
-  assert.equal(data.email, "dpadwm.neghgsv557@gmail.com");
+  assert.equal(data.email, "lezura.example201@gmail.com");
   assert.equal(data.experience.length, 5);
 
   const expected = [
@@ -545,28 +545,28 @@ test("contact line: phone, email, location, and LinkedIn on one row", () => {
     "linkedin.com/in/example"
   );
   assert.equal(
-    linkedInDisplay("https://www.linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033/"),
-    "linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033"
+    linkedInDisplay("https://www.linkedin.com/in/jordan-avery-example-0abc1234/"),
+    "linkedin.com/in/jordan-avery-example-0abc1234"
   );
   const line = contactLine({
-    phone: "+63 555 019 7066",
-    email: "azjprzwsfrvwsmtvz7@gmail.com",
-    linkedin: "https://www.linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033/",
+    phone: "+63 555 010 0199",
+    email: "jordanaveryexample@gmail.com",
+    linkedin: "https://www.linkedin.com/in/jordan-avery-example-0abc1234/",
     location: "Trece Martires, Calabarzon"
   });
   const rows = [...line.matchAll(/<span class="contact-row"[^>]*>([\s\S]*?)<\/span>(?=<span class="contact-row"|$)/g)].map((m) => m[1]);
   assert.equal(rows.length, 1);
-  assert.match(rows[0], /\+63 555 019 7066[\s\S]*azjprzwsfrvwsmtvz7@gmail\.com[\s\S]*Trece Martires/);
-  assert.match(rows[0], />linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033</);
-  assert.match(rows[0], /href="https:\/\/www\.linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033"/);
+  assert.match(rows[0], /\+63 555 010 0199[\s\S]*jordanaveryexample@gmail\.com[\s\S]*Trece Martires/);
+  assert.match(rows[0], />linkedin\.com\/in\/jordan-avery-example-0abc1234</);
+  assert.match(rows[0], /href="https:\/\/www\.linkedin\.com\/in\/jordan-avery-example-0abc1234"/);
   assert.match(line, /white-space:nowrap/);
   const orange = resumeJsonToHtml(
     {
       name: "Nuliluz Rumesi Vepuko Gonu",
       headline: "Senior Salesforce Developer",
-      phone: "5550197066",
-      email: "azjprzwsfrvwsmtvz7@gmail.com",
-      linkedin: "https://www.linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033/",
+      phone: "5550100199",
+      email: "jordanaveryexample@gmail.com",
+      linkedin: "https://www.linkedin.com/in/jordan-avery-example-0abc1234/",
       location: "Trece Martires, Calabarzon",
       profile: "Summary.",
       experience: []
@@ -576,7 +576,7 @@ test("contact line: phone, email, location, and LinkedIn on one row", () => {
   // Orange Banner keeps LinkedIn on the same contact row, shown in full.
   assert.match(
     orange,
-    /<p class="contact [^"]*">[\s\S]*5550197066[\s\S]*<span class="tag">LI:<\/span> <a[^>]*>linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033<\/a>/
+    /<p class="contact [^"]*">[\s\S]*5550100199[\s\S]*<span class="tag">LI:<\/span> <a[^>]*>linkedin\.com\/in\/jordan-avery-example-0abc1234<\/a>/
   );
   assert.doesNotMatch(orange, /<p class="contact contact-li">/);
   assert.match(orange, /white-space:\s*nowrap/);
