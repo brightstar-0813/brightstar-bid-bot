@@ -844,6 +844,10 @@ h1 {
   margin-bottom: 8px;
 }
 
+.field[hidden] {
+  display: none;
+}
+
 .field span {
   display: block;
   margin-bottom: 4px;
