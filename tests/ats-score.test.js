@@ -253,7 +253,7 @@ test("buildAtsScoreRetryPrompt uses project bank and forbids JD Keywords", () =>
   assert.ok(/Target is 90\+/.test(prompt));
   assert.match(prompt, /THREE most recent roles/);
   assert.match(prompt, /10–12 bullets/);
-  assert.match(prompt, /plausible metric/);
+  assert.match(prompt, /reliable metric/);
 });
 
 test("JD Keywords dump does not prop up ATS after boost", () => {

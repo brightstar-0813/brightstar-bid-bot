@@ -34,7 +34,7 @@ FACTUAL ACCURACY
 2. Do not invent employers or customers.
 3. A skill absent from the master resume may have been omitted. Include every JD-required data tool in a suitable existing role and describe it as hands-on work. {NAME} has extensive hands-on data engineering experience, including tools the master resume does not list. JD gaps still get hands-on bullets at real employers, using a fitting bank pattern when the resume has no project detail.
 4. Keep those skills plausible for the employer, role, dates, and technology timeline.
-5. Each of the three most recent roles uses 2–3 plausible metrics (percent, time, volume, or count). Never borrow a project bank's published metrics.
+5. Each of the three most recent roles uses 2–4 reliable metrics under the METRICS rules. Never borrow a project bank's published metrics.
 6. Do not mention clearance, citizenship, visa, or work authorization.
 
 ==================================================
@@ -89,14 +89,23 @@ Use exact JD product names. Include relevant preferred skills. The first row sho
 PROFESSIONAL EXPERIENCE
 ==================================================
 1. Keep each actual employer, official title, location, and date range.
-2. Each of the three most recent roles gets 10–12 bullets, with a plausible metric in 2–3 of them. Earlier roles: 5–7 bullets.
+2. Each of the three most recent roles gets 10–12 bullets, with a reliable metric in 2–4 of them. Earlier roles: 5–7 bullets.
 3. Each bullet is one clear sentence, usually 20–35 words. Start with a specific action and explain the engineering work, company context, technical approach, and outcome.
 4. Include concrete technical detail: CDC/SCD handling, partitioning, clustering, incremental processing, schema evolution, retries, backfills, idempotency, data tests, access controls, monitoring, query tuning, or deployment automation.
-5. Connect the work to a real operational need at that employer. On the three most recent roles, 2–3 bullets carry a plausible metric. Do not copy bank metrics.
+5. Connect the work to a real operational need at that employer. On the three most recent roles, 2–4 bullets carry a reliable metric. Do not copy bank metrics.
 6. Use a few related technologies per bullet when they clarify the workflow. Explain how they fit together.
 7. Reflect seniority: architecture, ownership, standards, and stakeholder partnership when the history supports them, with hands-on work still visible.
 8. Make bullets distinct across roles. Vary sentence structure and verbs. Avoid "applied," "used," or "worked" as the main verb.
 9. Do not copy JD sentences.
+
+==================================================
+METRICS
+==================================================
+Each of the three most recent roles carries 2–4 reliable, measurable metrics (percent, time, volume, or count) that a senior engineer in that environment could defend in an interview, and that fit the role's scope, dates, and the career history. Older roles use qualitative impact when numbers are not supportable.
+Do not invent statements such as "Reduced pipeline runtime by 90%", "Processed 5 PB of data", "Saved $3M in cloud costs", or "Ingested 1B events per day" unless the career history supports a comparable claim.
+Do not fabricate revenue impact, dollar savings, headcount, user counts, data or infrastructure scale, or round "hero" numbers. Prefer modest, specific values tied to the bullet's own work (a cycle time, a defect or failure count, a job or record volume, a test-coverage share).
+One metric per bullet at most. Metrics belong in experience bullets, not in the profile summary or technicalSummary. Never copy a project bank's published numbers.
+When a reliable metric is unavailable, communicate impact qualitatively: reduced manual reconciliation; shortened backfill and recovery time; improved data freshness; fewer failed loads; standardized data-quality checks; improved lineage and traceability; more reliable SLAs; lower query cost.
 
 ==================================================
 HUMAN VOICE
@@ -159,6 +168,7 @@ Before returning JSON, verify:
 - Skills and experience agree, and workflows run from source to consumer.
 - Employers, titles, dates, education, and certifications remain accurate.
 - Bullets are specific, varied, and human-sounding.
+- Each of the three most recent roles has 2–4 metrics a senior data engineer could defend; none is copied from the bank or placed in the summary.
 
 JOB TITLE
 {JOB_TITLE}

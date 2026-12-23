@@ -22,6 +22,7 @@ export const RECENT_ROLE_COUNT = 3;
 export const RECENT_ROLE_MIN_BULLETS = 10;
 export const RECENT_ROLE_MAX_BULLETS = 12;
 export const RECENT_ROLE_MIN_METRICS = 2;
+export const RECENT_ROLE_MAX_METRICS = 4;
 
 /** True when a score is still under the local target, so a project-bank rewrite is worth spending. */
 export function shouldRetryAtsScore(score) {
@@ -351,7 +352,7 @@ export function buildProjectAssignmentBlock(
     "RECENT ROLE DEPTH (three most recent employers)",
     "==================================================",
     "The candidate is a senior expert on this track and has hands-on experience with every tool in this JD. Write that work at employers already on the master resume.",
-    "If the person prompt sets per-employer bullet counts or metric rules, obey those exactly. Otherwise each of the three most recent roles gets 10–12 bullets, with two or three metric-bearing bullets.",
+    "If the person prompt sets per-employer bullet counts or metric rules, obey those exactly. Otherwise each of the three most recent roles gets 10–12 bullets, with two to four metric-bearing bullets.",
     metricLine,
     "Never copy a project bank's published metrics, company names, or project titles.",
     "Keep name, phone, email, LinkedIn, location, employers, titles, dates, education, and certifications exact."
@@ -406,7 +407,7 @@ export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName
     products.length
       ? `Each of the TWO most recent roles names ≥3 of these products in its bullets. The first three (${products.slice(0, 3).join(", ")}) each get ≥2 bullets AND a skills entry.`
       : "",
-    "Each of the THREE most recent roles has 10–12 bullets. Two or three of those bullets include a plausible metric (percent, time, volume, or count). Never copy a project bank's published numbers.",
+    "Each of the THREE most recent roles has 10–12 bullets. Two to four of those bullets include a reliable metric (percent, time, volume, or count) a senior engineer could defend. Never copy a project bank's published numbers.",
     titleWords.length ? `Target-title words in the headline and profile summary: ${titleWords.join(", ")}` : "",
     keywords.length ? `JD terms — use each at least once (skills, profile or bullets), naturally: ${keywords.join(", ")}` : "",
     "Adapt project patterns into EXISTING employers only — never paste bank titles as companies."
@@ -472,7 +473,7 @@ export function buildAtsScoreRetryPrompt(
   const gaps = Array.isArray(depthGaps) ? depthGaps : recentRolesDepthGaps(resumeData);
   const gapLines = gaps.map((gap) => {
     const parts = [`${gap.bullets} bullets (need ${gap.minBullets}–${gap.maxBullets})`];
-    if (gap.thinMetrics) parts.push(`${gap.metrics} metric bullets (need ${gap.minMetrics}–3)`);
+    if (gap.thinMetrics) parts.push(`${gap.metrics} metric bullets (need ${gap.minMetrics}–${RECENT_ROLE_MAX_METRICS})`);
     return `- ${gap.company}: ${parts.join("; ")}`;
   });
 
@@ -486,7 +487,7 @@ export function buildAtsScoreRetryPrompt(
     recentCompanies.length
       ? `KEEP THESE EMPLOYERS (rewrite bullets only): ${recentCompanies.join(" · ")}`
       : "",
-    `Each of those roles needs ${RECENT_ROLE_MIN_BULLETS}–${RECENT_ROLE_MAX_BULLETS} bullets, and ${RECENT_ROLE_MIN_METRICS}–3 of them must include a plausible metric (percent, time, volume, or count). Suitable values are allowed. Never copy a project bank's published numbers.`,
+    `Each of those roles needs ${RECENT_ROLE_MIN_BULLETS}–${RECENT_ROLE_MAX_BULLETS} bullets, and ${RECENT_ROLE_MIN_METRICS}–${RECENT_ROLE_MAX_METRICS} of them must include a reliable metric (percent, time, volume, or count) that fits the role and the career history. Never copy a project bank's published numbers.`,
     gapLines.length ? ["ROLE DEPTH TO FIX:", ...gapLines].join("\n") : "",
     missingProducts.length
       ? `MUST-PROVE ${domainLabel.toUpperCase()} (name each inside real project bullets for the two most recent roles, and list them under real skills categories such as "${primaryCategory}"): ${missingProducts.join(", ")}`
