@@ -16,7 +16,8 @@ import {
   resolveCoverLetterTemplateForTrack,
   applyUsApplicantDefaults,
   profileMenuLabel,
-  BUILTIN_PROFILES
+  BUILTIN_PROFILES,
+  updateCustomProfile
 } from "./profiles.js";
 import {
   fillPersonForm,
@@ -31,9 +32,21 @@ import {
   resolveRoleTrackForPerson,
   applyRoleTrackSelectState,
   isTrackDefaultPrompt,
-  isTrackDefaultCoverLetter
+  isTrackDefaultCoverLetter,
+  getRoleTrack
 } from "./role-tracks.js";
-import { makeExport, parseExport, guessBasedOn, exportFileName } from "./person-export.js";
+import {
+  makeExport,
+  makeBundle,
+  parseAny,
+  guessBasedOn,
+  exportFileName,
+  bundleFileName,
+  diffPersons,
+  personHash,
+  fieldList,
+  COMPARE_FIELDS
+} from "./person-export.js";
 import { parseRequiredExperienceFromPrompt } from "./experience-rules.js";
 import { parseEmployersFromResume } from "./resume-profile.js";
 import { DEFAULT_TEMPLATE_ID, getAllTemplates } from "./templates/index.js";
@@ -65,6 +78,20 @@ export function createInlineProfileEditor(opts) {
   const exportBtn = panelEl.querySelector("#inlineProfileExport");
   const importBtn = panelEl.querySelector("#inlineProfileImport");
   const importFileEl = panelEl.querySelector("#inlineProfileImportFile");
+  const exportAllBtn = panelEl.querySelector("#inlineProfileExportAll");
+  const importPickField = panelEl.querySelector("#inlineProfileImportPickField");
+  const importPickEl = panelEl.querySelector("#inlineProfileImportPick");
+  const baseNoticeEl = panelEl.querySelector("#inlineProfileBaseNotice");
+  const baseNoticeTextEl = panelEl.querySelector("#inlineProfileBaseNoticeText");
+  const baseLoadBtn = panelEl.querySelector("#inlineProfileBaseLoad");
+  const baseKeepBtn = panelEl.querySelector("#inlineProfileBaseKeep");
+  const promptSourceEl = panelEl.querySelector("#inlinePromptSource");
+  /** People from the last imported backup file (Import → pick one). */
+  let importBundle = [];
+  /** Built-in a custom copy is compared with: { personId, base, hash }. */
+  let baseNotice = null;
+  /** Set by "Load built-in values": after the next Save of that copy, stamp the built-in's hash. */
+  let pendingBaseStamp = null;
   const saveStatusEl = panelEl.querySelector("#inlineProfileSaveStatus");
   const templateSelectEl = panelEl.querySelector("#inlineTemplateSelect");
   const roleTrackSelectEl = panelEl.querySelector("#inlineRoleTrackSelect");
@@ -120,6 +147,35 @@ export function createInlineProfileEditor(opts) {
       track: activeRoleTrack,
       locked
     });
+    syncPromptSource();
+  }
+
+  /** "— own prompt" / "— track default (AI / ML (AI))" next to the resume prompt field. */
+  function syncPromptSource() {
+    if (!promptSourceEl) return;
+    const own = String(formRoot?.querySelector("#personResumePrompt")?.value || "").trim();
+    promptSourceEl.textContent = own ? "— own prompt" : `— using the track default: ${getRoleTrack(activeRoleTrack)?.label || activeRoleTrack}`;
+  }
+
+  /** Saved custom copy → compare with its built-in; show the notice when the built-in changed (or was never linked). */
+  function syncBaseNotice(person) {
+    baseNotice = null;
+    if (baseNoticeEl) baseNoticeEl.hidden = true;
+    if (!baseNoticeEl || !person?.id || person.builtin || BUILTIN_PROFILES.some((b) => b.id === person.id)) return;
+    const base =
+      BUILTIN_PROFILES.find((b) => b.id === person.basedOn) ||
+      BUILTIN_PROFILES.find((b) => b.id === guessBasedOn(person, BUILTIN_PROFILES));
+    if (!base) return;
+    const hash = personHash(base);
+    if (person.basedOnHash === hash) return;
+    const diff = diffPersons(person, base);
+    if (!diff.length) return;
+    baseNotice = { personId: person.id, base, hash };
+    const who = base.label || base.name;
+    baseNoticeTextEl.textContent = person.basedOnHash
+      ? `The built-in profile ${who} changed since you saved this copy. They differ in: ${fieldList(diff)}.`
+      : `This copy differs from the built-in profile ${who} in: ${fieldList(diff)}.`;
+    baseNoticeEl.hidden = false;
   }
 
   function syncTrackLockForPerson(_person) {
@@ -242,6 +298,9 @@ export function createInlineProfileEditor(opts) {
     populateSelect(person?.id || NEW_PROFILE_ID);
     syncSaveLabel();
     setSaveStatus("");
+    if (pendingBaseStamp && pendingBaseStamp.id !== person?.id) pendingBaseStamp = null;
+    syncPromptSource();
+    syncBaseNotice(person);
   }
 
   async function loadById(profileId) {
@@ -281,7 +340,11 @@ export function createInlineProfileEditor(opts) {
         templateId: templateSelectEl?.value,
         sheetTabName: formRoot.querySelector("#inlineSheetTabName")?.value?.trim() || ""
       });
-      const saved = result?.profile || result;
+      let saved = result?.profile || result;
+      if (pendingBaseStamp && saved?.id === pendingBaseStamp.id) {
+        saved = await updateCustomProfile(saved.id, { basedOn: pendingBaseStamp.basedOn, basedOnHash: pendingBaseStamp.hash });
+        pendingBaseStamp = null;
+      }
       editingPersonId = saved?.id || editingPersonId;
       if (saved?.id) {
         await setActivePersonId(saved.id);
@@ -330,28 +393,108 @@ export function createInlineProfileEditor(opts) {
     }
     if (!String(person.label || person.name || "").trim()) throw new Error("Nothing to export — pick a profile first.");
     const data = makeExport(person, { basedOn: guessBasedOn(saved.id ? saved : person, BUILTIN_PROFILES) });
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = exportFileName(data.basedOn ? { id: data.basedOn } : person);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    const msg = `Exported ${person.label || person.name} (${a.download})`;
+    const name = downloadJson(data, exportFileName(data.basedOn ? { id: data.basedOn } : person));
+    const msg = `Exported ${person.label || person.name} (${name})`;
     setSaveStatus(msg, { ok: true });
     showToast(msg, { kind: "ok" });
   }
 
-  /** Load a .person.json into the form as a new draft; the user reviews it and clicks Save. */
-  async function importFile(file) {
-    const { person } = parseExport(await file.text());
+  function downloadJson(data, fileName) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return fileName;
+  }
+
+  /** Every resume profile (built-in + saved copies) in one backup file — never passwords. */
+  async function exportAll() {
+    const profiles = await getResumeProfiles();
+    const entries = profiles.map((p) => ({ person: p, basedOn: guessBasedOn(p, BUILTIN_PROFILES) }));
+    const name = downloadJson(makeBundle(entries), bundleFileName());
+    const builtins = profiles.filter((p) => p.builtin).length;
+    const msg = `Exported ${profiles.length} profiles (${builtins} built-in, ${profiles.length - builtins} saved copies) to ${name}`;
+    setSaveStatus(msg, { ok: true });
+    showToast(msg, { kind: "ok" });
+  }
+
+  function hideImportPick() {
+    importBundle = [];
+    if (importPickField) importPickField.hidden = true;
+    if (importPickEl) importPickEl.innerHTML = "";
+  }
+
+  /** Load an imported person into the form as a new draft and say how it differs from the saved one. */
+  async function loadImported({ person, basedOn }) {
+    const all = await getResumeProfiles();
+    const base = all.find((p) => p.id && p.id === person.id) || all.find((p) => p.id && p.id === basedOn) || null;
     editingPersonId = null;
     await loadPerson({ ...person, id: null });
     populateSelect(NEW_PROFILE_ID);
     syncTrackLockForPerson(person);
     setActiveTab("apply");
-    setSaveStatus(`Imported ${person.label || person.name} — review, then Save to add it.`, { ok: true });
+    const who = person.label || person.name;
+    let msg = `Imported ${who} — new person; review, then Save to add it.`;
+    if (base) {
+      const diff = diffPersons(person, base, ["label", ...COMPARE_FIELDS]);
+      const was = base.label || base.name;
+      msg = diff.length
+        ? `Imported ${who} — differs from saved ${was} in: ${fieldList(diff)}. Review, then Save to add it as a new profile.`
+        : `Imported ${who} — same as saved ${was}; Save would add a duplicate.`;
+    }
+    setSaveStatus(msg, { ok: true });
+  }
+
+  /** Import button: one person → form; backup → pick a person from it. */
+  async function importFile(file) {
+    const data = parseAny(await file.text());
+    if (data.kind === "person") {
+      hideImportPick();
+      await loadImported(data);
+      return;
+    }
+    importBundle = data.people;
+    importPickEl.innerHTML = "";
+    const first = document.createElement("option");
+    first.value = "";
+    first.textContent = `Choose one of ${importBundle.length} people…`;
+    importPickEl.appendChild(first);
+    importBundle.forEach((e, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      const copy = e.person.id && e.person.id !== e.basedOn ? " (saved copy)" : "";
+      opt.textContent = `${e.person.label || e.person.name}${copy}`;
+      importPickEl.appendChild(opt);
+    });
+    importPickField.hidden = false;
+    setSaveStatus(`Backup with ${importBundle.length} people — choose one to load into the form.`, { ok: true });
+  }
+
+  /** "Load built-in values": fill the copy's form with the built-in's fields; Save keeps them. */
+  async function loadBaseValues() {
+    if (!baseNotice) return;
+    const { personId, base, hash } = baseNotice;
+    const copy = (await getResumeProfiles()).find((p) => p.id === personId);
+    if (!copy) return;
+    const picked = Object.fromEntries(COMPARE_FIELDS.filter((k) => k in base).map((k) => [k, base[k]]));
+    await loadPerson({ ...copy, ...picked, id: copy.id, label: copy.label, basedOn: base.id, basedOnHash: hash });
+    pendingBaseStamp = { id: copy.id, basedOn: base.id, hash };
+    setSaveStatus(`Loaded the built-in values of ${base.label || base.name} — Save to keep them.`, { ok: true });
+  }
+
+  /** "Keep mine": link the copy to the current built-in so the notice stays hidden until it changes again. */
+  async function keepCopy() {
+    if (!baseNotice) return;
+    const { personId, base, hash } = baseNotice;
+    await updateCustomProfile(personId, { basedOn: base.id, basedOnHash: hash });
+    profilesCache = await getResumeProfiles();
+    baseNotice = null;
+    baseNoticeEl.hidden = true;
+    setSaveStatus("Kept your copy.", { ok: true });
   }
 
   function close() {
@@ -430,6 +573,22 @@ export function createInlineProfileEditor(opts) {
         setSaveStatus(String(err?.message || err), { ok: false });
       });
     });
+
+    exportAllBtn?.addEventListener("click", () => {
+      exportAll().catch((err) => setSaveStatus(String(err?.message || err), { ok: false }));
+    });
+    importPickEl?.addEventListener("change", () => {
+      const entry = importBundle[Number(importPickEl.value)];
+      if (importPickEl.value === "" || !entry) return;
+      loadImported(entry).catch((err) => setSaveStatus(String(err?.message || err), { ok: false }));
+    });
+    baseLoadBtn?.addEventListener("click", () => {
+      loadBaseValues().catch((err) => setSaveStatus(String(err?.message || err), { ok: false }));
+    });
+    baseKeepBtn?.addEventListener("click", () => {
+      keepCopy().catch((err) => setSaveStatus(String(err?.message || err), { ok: false }));
+    });
+    formRoot?.querySelector("#personResumePrompt")?.addEventListener("input", syncPromptSource);
 
     importBtn?.addEventListener("click", () => importFileEl?.click());
     importFileEl?.addEventListener("change", () => {

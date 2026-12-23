@@ -898,6 +898,13 @@
                   <select id="inlineProfileSelect"></select>
                 </label>
               </div>
+              <div id="inlineProfileBaseNotice" class="inline-profile-notice" hidden>
+                <p id="inlineProfileBaseNoticeText"></p>
+                <div class="inline-profile-io">
+                  <button type="button" id="inlineProfileBaseLoad" class="ghost compact" title="Fill the form with the built-in values; Save to keep them">Load built-in values</button>
+                  <button type="button" id="inlineProfileBaseKeep" class="ghost compact" title="Keep this copy as it is and hide this notice until the built-in changes again">Keep mine</button>
+                </div>
+              </div>
 
               <label class="field inline-editor-track-field">
                 <span>Engineering track</span>
@@ -1117,7 +1124,7 @@
                     <select id="inlineTemplateSelect"></select>
                   </label>
                   <label class="field">
-                    <span>Custom resume prompt ({JD})</span>
+                    <span>Custom resume prompt ({JD}) <em id="inlinePromptSource" class="inline-prompt-source"></em></span>
                     <textarea id="personResumePrompt" class="prompt-input" rows="6" placeholder="Optional. Must include {JD}."></textarea>
                   </label>
                   <label class="field">
@@ -1138,9 +1145,14 @@
                   </button>
                   <div class="inline-profile-io">
                     <button type="button" id="inlineProfileExport" class="ghost compact" title="Download this person as a .person.json file (no password). Keep it as a backup, or run npm run people:import to save it as the built-in person.">Export</button>
-                    <button type="button" id="inlineProfileImport" class="ghost compact" title="Load a .person.json file into the form, then Save">Import</button>
+                    <button type="button" id="inlineProfileExportAll" class="ghost compact" title="Download every profile (built-in and your saved copies) as one backup file (no passwords)">Export all</button>
+                    <button type="button" id="inlineProfileImport" class="ghost compact" title="Load a .person.json file (or one person from a backup) into the form, then Save">Import</button>
                     <input id="inlineProfileImportFile" type="file" accept=".json,application/json" hidden tabindex="-1" />
                   </div>
+                  <label id="inlineProfileImportPickField" class="field" hidden>
+                    <span>Person from the backup</span>
+                    <select id="inlineProfileImportPick"></select>
+                  </label>
                   <button type="button" id="inlineProfileDelete" class="ghost danger compact inline-profile-delete" hidden title="Delete this profile">
                     Delete profile
                   </button>

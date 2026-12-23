@@ -1,6 +1,7 @@
 import { PROMPT as coverLetterPrompt } from "./prompts/cover-letter.js";
 import { getEnv } from "./env.js";
 import LOCAL_PEOPLE from "./people/index.js";
+import { personHash } from "./person-export.js";
 import { PROMPT as genericSeniorPrompt } from "./prompts/generic-senior.js";
 import {
   getRoleTrack,
@@ -1110,7 +1111,12 @@ export async function savePersonProfile(person) {
       ? payload.educationHistory
       : person?.educationHistory || []
   });
-  const created = await addCustomProfile(forkPayload);
+  let created = await addCustomProfile(forkPayload);
+  if (isBuiltin && created?.id) {
+    // Remember which built-in this copy came from, so the editor can say when the built-in changes later.
+    const base = BUILTIN_PROFILES.find((b) => b.id === person.id);
+    created = await updateCustomProfile(created.id, { basedOn: base.id, basedOnHash: personHash(base) });
+  }
   await setActivePersonId(created.id);
   if (person?.id && created?.id && person.id !== created.id) {
     await cloneQaBank(person.id, created.id).catch(() => 0);

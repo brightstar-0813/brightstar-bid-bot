@@ -282,6 +282,24 @@ h1 {
   opacity: 0.9;
 }
 
+.inline-profile-notice {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+.inline-profile-notice p {
+  margin: 0 0 6px;
+}
+
+.inline-prompt-source {
+  font-style: normal;
+  font-weight: normal;
+  opacity: 0.75;
+}
+
 .inline-profile-save-status {
   font-size: 12px;
   margin: 0;

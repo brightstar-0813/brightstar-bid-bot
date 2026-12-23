@@ -120,3 +120,45 @@ test("buildIndex writes an importable people/index.js using shared prompts", asy
   assert.equal(renderIndex([]).includes("export default ["), true);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+import {
+  diffPersons,
+  personHash,
+  makeBundle,
+  parseAny,
+  missingFields,
+  fieldList,
+  bundleFileName
+} from "../person-export.js";
+
+test("diffPersons / personHash ignore CRLF, whitespace and empty containers", () => {
+  const a = { ...person, masterResume: "Line\r\nTwo  ", requiredExperience: [], autofillExtras: {} };
+  const b = { ...person, masterResume: "Line\nTwo", requiredExperience: undefined, autofillExtras: undefined };
+  assert.deepEqual(diffPersons(a, b), []);
+  assert.equal(personHash(a), personHash(b));
+  const c = { ...b, phone: "555", autofillExtras: { x: 1 } };
+  assert.deepEqual(diffPersons(b, c), ["phone", "autofillExtras"]);
+  assert.notEqual(personHash(b), personHash(c));
+  assert.match(personHash(c), /^[0-9a-f]{8}$/);
+  assert.equal(fieldList(["masterResume", "hispanicLatino", "phone"]), "resume, Hispanic/Latino, phone");
+  assert.equal(fieldList(["a", "b", "c"], { max: 2 }), "a, b +1 more");
+});
+
+test("bundle round-trip strips passwords; parseAny tells person from bundle", () => {
+  const bundle = makeBundle([{ person, basedOn: "jane-doe" }, { person: { ...person, id: "custom_1" }, basedOn: "jane-doe" }]);
+  assert.ok(!JSON.stringify(bundle).includes("secret-should-not-leak"));
+  const back = parseAny(JSON.stringify(bundle));
+  assert.equal(back.kind, "bundle");
+  assert.equal(back.people.length, 2);
+  assert.equal(back.people[1].person.id, "custom_1");
+  assert.equal(back.people[1].basedOn, "jane-doe");
+  assert.equal(parseAny(makeExport(person)).kind, "person");
+  assert.throws(() => parseAny({ format: "brightstar-people", version: 1, people: [] }), /no people/);
+  assert.match(bundleFileName(new Date(2026, 0, 2, 3, 4)), /^brightstar-people-2026-01-02-0304\.json$/);
+});
+
+test("missingFields lists empty contact / authorization / EEO fields", () => {
+  assert.deepEqual(missingFields({ name: "A", email: "a@b", phone: "1", location: "X", masterResume: "r" }), [
+    "citizenship", "workAuthorized", "sponsorship", "gender", "ethnicity", "hispanicLatino", "veteran", "disability"
+  ]);
+});

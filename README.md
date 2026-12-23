@@ -104,8 +104,11 @@ people/index.js              GENERATED — do not edit
 ```
 
 - Edit the files, then `npm run people` (rebuilds `people/index.js`; also run by `check` / `test`) and reload the extension.
-- **Popup → Profile → Export** downloads the selected person, including unsaved edits, as `<id>.person.json` (never the password). **Import** loads such a file into the form as a new profile; review it, then Save.
-- `npm run people:import -- <file> [--as <id>]` writes an export into `people/<id>/` (the built-in person it was exported from, else a new folder), so popup edits become the built-in default. `npm run people:export -- <id> [out]` does the reverse.
+- **Popup → Profile → Export** downloads the selected person, including unsaved edits, as `<id>.person.json` (never the password). **Export all** downloads every person (built-ins and saved copies) as one `brightstar-people-<date>.json` bundle. **Import** loads a person file into the form (a bundle first shows a picker) and says which fields differ from the saved person with that id; review it, then Save.
+- A saved copy of a built-in remembers which built-in version it came from. When `people/<id>/` changes later, the Profile tab shows a notice with **Load built-in values** (fills the form; Save to keep) or **Keep mine**. The *Resume prompt* label says whether the person uses an own prompt or the track default.
+- `npm run people:import -- <file> [--as <id>]` writes an export into `people/<id>/` (the built-in person it was exported from, else a new folder), so popup edits become the built-in default. `npm run people:export -- <id> [out]` does the reverse. A bundle import writes the built-in people in it and lists the saved copies it skipped (import those one by one with `--as`).
+- `npm run people -- check` lists people with empty contact / work-authorization / EEO fields (`npm run check` prints a one-line summary).
+- `npm run people -- backup [dir]` writes a bundle of all people to `dir`, else `BIDBOT_PEOPLE_BACKUP_DIR`, else `Documents/BrightStar people backups` (never inside the repo; newest 30 kept).
 - Fresh clone: `npm run setup:people` copies `people.example/`. An old `people/<id>.js` layout is converted by `npm run people -- migrate` (old files are moved to `people/.legacy-js/`).
 - Tests that check one real person skip when that folder is absent.
 
