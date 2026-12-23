@@ -1136,6 +1136,11 @@
                   <button type="button" id="inlineOpenFullEditor" class="ghost compact" title="Work history and education">
                     Full editor
                   </button>
+                  <div class="inline-profile-io">
+                    <button type="button" id="inlineProfileExport" class="ghost compact" title="Download this person as a .person.json file (no password). Keep it as a backup, or run npm run people:import to save it as the built-in person.">Export</button>
+                    <button type="button" id="inlineProfileImport" class="ghost compact" title="Load a .person.json file into the form, then Save">Import</button>
+                    <input id="inlineProfileImportFile" type="file" accept=".json,application/json" hidden tabindex="-1" />
+                  </div>
                   <button type="button" id="inlineProfileDelete" class="ghost danger compact inline-profile-delete" hidden title="Delete this profile">
                     Delete profile
                   </button>

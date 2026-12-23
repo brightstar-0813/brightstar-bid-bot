@@ -91,10 +91,12 @@ export function setDefaultAtsPasswordForTests(value) {
 loadDefaultAtsPassword();
 
 /**
- * Built-in persons: one file per person in people/<id>.js (gitignored — real
- * contact data, EEO values and master resumes stay off git), listed in
- * people/index.js. Template: people.example/. `npm run setup:people` creates
- * people/ from the example on a fresh clone. The cover-letter generator stays here.
+ * Built-in persons: one folder per person, people/<id>/ (person.json, resume.md,
+ * optional prompt.md / cover-letter.md; gitignored — real contact data, EEO values
+ * and master resumes stay off git). people/order.json = menu order; `npm run people`
+ * generates people/index.js from the folders. Template: people.example/.
+ * `npm run setup:people` creates people/ from the example on a fresh clone.
+ * The cover-letter generator stays here.
  */
 export const BUILTIN_PROFILES = [
   ...LOCAL_PEOPLE.map((p) => ({ builtin: true, kind: "resume", ...p })),
@@ -130,7 +132,7 @@ export function profileMenuLabel(profile) {
   return `${base} (${code})`;
 }
 
-/** First person in people/index.js (menu order); the example person on a fresh clone. */
+/** First person in people/order.json (menu order); the example person on a fresh clone. */
 export const DEFAULT_PROFILE_ID = LOCAL_PEOPLE[0]?.id || "example-person";
 
 /** @deprecated Use BUILTIN_PROFILES or getAllProfiles(). */

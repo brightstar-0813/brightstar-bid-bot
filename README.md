@@ -92,7 +92,22 @@ npm test             # node:test suite (tests/*.test.js)
 
 Run both before every commit, then reload the extension in `chrome://extensions`.
 
-**Person data** (`people/`, gitignored): one file per person, `people/<id>.js`, listed in `people/index.js` (menu order; the first is the default profile). Template: `people.example/`. `npm run setup:people` (also run by `check` / `test`) copies the example when `people/index.js` is missing. To add a person: copy `people.example/example-person.js` to `people/<id>.js`, fill it, add one import line to `people/index.js`, reload the extension. Tests that check one real person skip when that file is absent.
+**Person data** (`people/`, gitignored): one folder per person —
+
+```
+people/order.json            menu order (the first is the default profile)
+people/<id>/person.json      contact, links, EEO, track, settings ("coverLetter": "<shared prompt name>")
+people/<id>/resume.md        master resume
+people/<id>/prompt.md        optional own resume prompt (must contain {JD}; overrides the track prompt)
+people/<id>/cover-letter.md  optional own cover-letter prompt
+people/index.js              GENERATED — do not edit
+```
+
+- Edit the files, then `npm run people` (rebuilds `people/index.js`; also run by `check` / `test`) and reload the extension.
+- **Popup → Profile → Export** downloads the selected person, including unsaved edits, as `<id>.person.json` (never the password). **Import** loads such a file into the form as a new profile; review it, then Save.
+- `npm run people:import -- <file> [--as <id>]` writes an export into `people/<id>/` (the built-in person it was exported from, else a new folder), so popup edits become the built-in default. `npm run people:export -- <id> [out]` does the reverse.
+- Fresh clone: `npm run setup:people` copies `people.example/`. An old `people/<id>.js` layout is converted by `npm run people -- migrate` (old files are moved to `people/.legacy-js/`).
+- Tests that check one real person skip when that folder is absent.
 
 
 **`.env`** (gitignored; copy `.env.example`, then reload the extension):

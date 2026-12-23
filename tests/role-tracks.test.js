@@ -22,7 +22,7 @@ import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
 import { localPerson, needPeople } from "./helpers/local-people.js";
 
-// Person-specific resume prompts now live in that person's people/<id>.js file.
+// Person-specific resume prompts now live in that person's people/<id>/prompt.md.
 const shiraDePrompt = localPerson("nedut-disu")?.promptTemplate || "";
 const xuanDePrompt = localPerson("sabe-fozu")?.promptTemplate || "";
 const patrickDePrompt = localPerson("tirekit-gozofim")?.promptTemplate || "";

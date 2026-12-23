@@ -36,7 +36,7 @@ const bugRules = {
 const browser = { ...globals.browser, ...globals.webextensions };
 
 export default [
-  { ignores: ["node_modules/**", "apps-script/**", "native-host/**"] },
+  { ignores: ["node_modules/**", "apps-script/**", "native-host/**", "people/.legacy-js/**"] },
   {
     files: ["**/*.js"],
     languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: browser },

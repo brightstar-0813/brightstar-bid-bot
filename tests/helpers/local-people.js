@@ -1,5 +1,5 @@
 /**
- * Person data is local (people/<id>.js, gitignored). Tests that check one real
+ * Person data is local (people/<id>/ folders, gitignored). Tests that check one real
  * person's data skip when that file is absent (fresh clone = example person only).
  */
 import { BUILTIN_PROFILES } from "../../profiles.js";

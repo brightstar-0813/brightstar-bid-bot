@@ -267,6 +267,15 @@ h1 {
   width: 100%;
 }
 
+.inline-profile-io {
+  display: flex;
+  gap: 8px;
+}
+
+.inline-profile-io > button {
+  flex: 1;
+}
+
 .inline-profile-delete {
   width: 100%;
   justify-content: center;

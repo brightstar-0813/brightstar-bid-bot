@@ -15,7 +15,8 @@ import {
   DEFAULT_PROFILE_ID,
   resolveCoverLetterTemplateForTrack,
   applyUsApplicantDefaults,
-  profileMenuLabel
+  profileMenuLabel,
+  BUILTIN_PROFILES
 } from "./profiles.js";
 import {
   fillPersonForm,
@@ -28,8 +29,11 @@ import { resolveSheetTabNameForPerson, defaultSheetTabNameForPerson } from "./sh
 import {
   normalizeRoleTrackId,
   resolveRoleTrackForPerson,
-  applyRoleTrackSelectState
+  applyRoleTrackSelectState,
+  isTrackDefaultPrompt,
+  isTrackDefaultCoverLetter
 } from "./role-tracks.js";
+import { makeExport, parseExport, guessBasedOn, exportFileName } from "./person-export.js";
 import { parseRequiredExperienceFromPrompt } from "./experience-rules.js";
 import { parseEmployersFromResume } from "./resume-profile.js";
 import { DEFAULT_TEMPLATE_ID, getAllTemplates } from "./templates/index.js";
@@ -58,6 +62,9 @@ export function createInlineProfileEditor(opts) {
   const saveBtn = panelEl.querySelector("#inlineProfileSave");
   const openFullEditorBtn = panelEl.querySelector("#inlineOpenFullEditor");
   const deleteBtn = panelEl.querySelector("#inlineProfileDelete");
+  const exportBtn = panelEl.querySelector("#inlineProfileExport");
+  const importBtn = panelEl.querySelector("#inlineProfileImport");
+  const importFileEl = panelEl.querySelector("#inlineProfileImportFile");
   const saveStatusEl = panelEl.querySelector("#inlineProfileSaveStatus");
   const templateSelectEl = panelEl.querySelector("#inlineTemplateSelect");
   const roleTrackSelectEl = panelEl.querySelector("#inlineRoleTrackSelect");
@@ -299,6 +306,52 @@ export function createInlineProfileEditor(opts) {
     }
   }
 
+  /** Download the selected person (saved data + unsaved form edits) as .person.json — never the password. */
+  async function exportCurrent() {
+    const id = String(selectEl?.value || "");
+    const saved = id && id !== NEW_PROFILE_ID ? (await getProfileById(id)) || {} : {};
+    const form = readPersonFromForm(formRoot, { roleTrack: activeRoleTrack });
+    const person = {
+      ...saved,
+      ...form,
+      id: saved.id || "",
+      roleTrack: activeRoleTrack,
+      templateId: templateSelectEl?.value || saved.templateId || DEFAULT_TEMPLATE_ID,
+      sheetTabName: formRoot.querySelector("#inlineSheetTabName")?.value?.trim() || saved.sheetTabName || ""
+    };
+    // The form shows the track default when a person has no own prompt — that is not "their" prompt.
+    if (isTrackDefaultPrompt(person.promptTemplate, activeRoleTrack)) person.promptTemplate = "";
+    if (saved.coverLetterPrompt && person.coverLetterPrompt === String(saved.coverLetterPrompt).trim()) {
+      person.coverLetterPrompt = saved.coverLetterPrompt;
+    } else if (isTrackDefaultCoverLetter(person.coverLetterPrompt, activeRoleTrack) && !saved.coverLetterPrompt) {
+      person.coverLetterPrompt = "";
+    }
+    if (!String(person.label || person.name || "").trim()) throw new Error("Nothing to export — pick a profile first.");
+    const data = makeExport(person, { basedOn: guessBasedOn(saved.id ? saved : person, BUILTIN_PROFILES) });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = exportFileName(data.basedOn ? { id: data.basedOn } : person);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    const msg = `Exported ${person.label || person.name} (${a.download})`;
+    setSaveStatus(msg, { ok: true });
+    showToast(msg, { kind: "ok" });
+  }
+
+  /** Load a .person.json into the form as a new draft; the user reviews it and clicks Save. */
+  async function importFile(file) {
+    const { person } = parseExport(await file.text());
+    editingPersonId = null;
+    await loadPerson({ ...person, id: null });
+    populateSelect(NEW_PROFILE_ID);
+    syncTrackLockForPerson(person);
+    setActiveTab("apply");
+    setSaveStatus(`Imported ${person.label || person.name} — review, then Save to add it.`, { ok: true });
+  }
+
   function close() {
     setPanelOpen(false);
   }
@@ -368,6 +421,20 @@ export function createInlineProfileEditor(opts) {
         profileId: id,
         tab: activeTab === "batch" ? "batch" : activeTab
       }).catch((err) => opts.setStatus?.(String(err?.message || err), "err"));
+    });
+
+    exportBtn?.addEventListener("click", () => {
+      exportCurrent().catch((err) => {
+        setSaveStatus(String(err?.message || err), { ok: false });
+      });
+    });
+
+    importBtn?.addEventListener("click", () => importFileEl?.click());
+    importFileEl?.addEventListener("change", () => {
+      const file = importFileEl.files?.[0];
+      importFileEl.value = "";
+      if (!file) return;
+      importFile(file).catch((err) => setSaveStatus(String(err?.message || err), { ok: false }));
     });
 
     deleteBtn?.addEventListener("click", async () => {
