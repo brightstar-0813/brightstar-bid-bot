@@ -116,7 +116,7 @@ Bullets are about two lines and ~28–45 words: concrete work, technical context
 ==================================================
 EXPERIENCE DISTRIBUTION
 ==================================================
-Each of the three most recent companies should contain 2–4 reliable, measurable metrics such as percentage, time, volume, or count improvements. Never copy a project bank's published numbers. Never invent employers, titles, dates, degrees, or certifications to support a metric.
+Each of the three most recent companies must contain 2–4 bullets with reliable numerical metrics (percent, time, volume, or count) chosen under METRICS — REQUIRED. Never copy a project bank's published numbers. Never invent employers, titles, dates, degrees, or certifications to support a metric.
 Most recent position: 10–12 strong bullets with the strongest alignment to the target role when the history supports it.
 Previous position: 9–10 bullets showing complementary depth and transferable work.
 Earlier positions: 7–8 bullets, depending on relevance.
@@ -132,12 +132,18 @@ Do not automatically add people management, direct reports, hiring, team leaders
 For architect or technical leadership roles, emphasize design authority only when the actual responsibilities support it.
 
 ==================================================
-METRICS
+METRICS — REQUIRED
 ==================================================
-Do not invent statements such as "Improved model accuracy by 37%", "Reduced hallucinations by 42%", "Processed 10M prompts per day", or "Reduced inference latency by 65%" unless the career history supports a comparable claim.
-Do not fabricate dataset sizes, model performance, throughput, cost savings, revenue impact, or infrastructure scale.
-The three most recent roles may include 2–4 plausible metrics (percent, time, volume, or count) that a senior engineer in that environment could defend. Older roles use qualitative impact when numbers are not supportable.
-When reliable metrics are unavailable, communicate impact qualitatively: reduced manual validation effort; improved reproducibility; increased regression coverage; shortened troubleshooting cycles; increased release confidence; improved reliability; standardized validation; surfaced failures earlier; improved traceability; reduced unnecessary inference requests; improved data consistency; improved deployment reliability.
+Every resume carries numerical metrics. Each of the three most recent roles has 2–4 bullets with a concrete number (percent, time, volume, or count); earlier roles have 1–2 when the work supports them. Recent roles without numbers are a failed draft.
+How to choose reliable values:
+- Tie each number to the work in that bullet: what changed (before vs. after) or how much the system handled.
+- Size it to the employer, the role, and the dates on the master resume: team, product, data, and user scale must fit that company in that period.
+- Use modest values a senior engineer could explain in an interview: improvements of about 15–45%, time cut from days to hours or hours to minutes, counts that fit one engineer's or one team's scope (e.g. 1,200-case evaluation set, retrieval precision up 18%, p95 latency from 2.4 s to 1.1 s, 9 models in the registry).
+- Prefer specific values (28%, 35 hours, 140 jobs) over hero numbers (90%, 10x, $5M, 1B events). No revenue, dollar savings, or headcount unless the master resume states them.
+- Keep numbers consistent: one system never gets two conflicting figures across bullets or roles.
+- One metric per bullet. No metrics in the profile summary or technicalSummary. Never copy a project bank's published numbers. Never invent employers, titles, dates, degrees, or certifications to support a metric.
+Avoid implausible claims such as "Improved model accuracy by 37%", "Reduced hallucinations by 42%", "Processed 10M prompts per day", or "Reduced inference latency by 65%".
+Bullets without a number still state the outcome in words: reduced manual validation effort; improved reproducibility; increased regression coverage; shorter troubleshooting cycles; higher release confidence; earlier failure detection; better traceability; more reliable deployments.
 
 ==================================================
 ATS OPTIMIZATION

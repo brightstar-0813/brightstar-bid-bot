@@ -34,7 +34,7 @@ FACTUAL ACCURACY
 2. Do not invent employers or customers.
 3. A skill absent from the master resume may have been omitted. Include every JD-required data tool in a suitable existing role and describe it as hands-on work. {NAME} has extensive hands-on data engineering experience, including tools the master resume does not list. JD gaps still get hands-on bullets at real employers, using a fitting bank pattern when the resume has no project detail.
 4. Keep those skills plausible for the employer, role, dates, and technology timeline.
-5. Each of the three most recent roles uses 2–4 reliable metrics under the METRICS rules. Never borrow a project bank's published metrics.
+5. Each of the three most recent roles uses 2–4 reliable metrics under METRICS — REQUIRED. Never borrow a project bank's published metrics.
 6. Do not mention clearance, citizenship, visa, or work authorization.
 
 ==================================================
@@ -99,13 +99,18 @@ PROFESSIONAL EXPERIENCE
 9. Do not copy JD sentences.
 
 ==================================================
-METRICS
+METRICS — REQUIRED
 ==================================================
-Each of the three most recent roles carries 2–4 reliable, measurable metrics (percent, time, volume, or count) that a senior engineer in that environment could defend in an interview, and that fit the role's scope, dates, and the career history. Older roles use qualitative impact when numbers are not supportable.
-Do not invent statements such as "Reduced pipeline runtime by 90%", "Processed 5 PB of data", "Saved $3M in cloud costs", or "Ingested 1B events per day" unless the career history supports a comparable claim.
-Do not fabricate revenue impact, dollar savings, headcount, user counts, data or infrastructure scale, or round "hero" numbers. Prefer modest, specific values tied to the bullet's own work (a cycle time, a defect or failure count, a job or record volume, a test-coverage share).
-One metric per bullet at most. Metrics belong in experience bullets, not in the profile summary or technicalSummary. Never copy a project bank's published numbers.
-When a reliable metric is unavailable, communicate impact qualitatively: reduced manual reconciliation; shortened backfill and recovery time; improved data freshness; fewer failed loads; standardized data-quality checks; improved lineage and traceability; more reliable SLAs; lower query cost.
+Every resume carries numerical metrics. Each of the three most recent roles has 2–4 bullets with a concrete number (percent, time, volume, or count); earlier roles have 1–2 when the work supports them. Recent roles without numbers are a failed draft.
+How to choose reliable values:
+- Tie each number to the work in that bullet: what changed (before vs. after) or how much the system handled.
+- Size it to the employer, the role, and the dates on the master resume: team, product, data, and user scale must fit that company in that period.
+- Use modest values a senior engineer could explain in an interview: improvements of about 15–45%, time cut from days to hours or hours to minutes, counts that fit one engineer's or one team's scope (e.g. 40+ pipelines, 2.5M rows per daily load, batch window cut from 6 hours to 90 minutes, 30% lower warehouse compute).
+- Prefer specific values (28%, 35 hours, 140 jobs) over hero numbers (90%, 10x, $5M, 1B events). No revenue, dollar savings, or headcount unless the master resume states them.
+- Keep numbers consistent: one system never gets two conflicting figures across bullets or roles.
+- One metric per bullet. No metrics in the profile summary or technicalSummary. Never copy a project bank's published numbers. Never invent employers, titles, dates, degrees, or certifications to support a metric.
+Avoid implausible claims such as "Reduced pipeline runtime by 90%", "Processed 5 PB of data", "Saved $3M in cloud costs", or "Ingested 1B events per day".
+Bullets without a number still state the outcome in words: reduced manual reconciliation; shorter backfill and recovery time; fresher data; fewer failed loads; standardized data-quality checks; better lineage and traceability; more reliable SLAs.
 
 ==================================================
 HUMAN VOICE

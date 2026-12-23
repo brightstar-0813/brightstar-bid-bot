@@ -407,7 +407,7 @@ export function buildMustProveBlock(jdText = "", roleTrack = "sf", { companyName
     products.length
       ? `Each of the TWO most recent roles names ≥3 of these products in its bullets. The first three (${products.slice(0, 3).join(", ")}) each get ≥2 bullets AND a skills entry.`
       : "",
-    "Each of the THREE most recent roles has 10–12 bullets. Two to four of those bullets include a reliable metric (percent, time, volume, or count) a senior engineer could defend. Never copy a project bank's published numbers.",
+    "Each of the THREE most recent roles has 10–12 bullets. Two to four of those bullets must include a numerical metric (percent, time, volume, or count) sized to that employer and role, which a senior engineer could defend. Never copy a project bank's published numbers.",
     titleWords.length ? `Target-title words in the headline and profile summary: ${titleWords.join(", ")}` : "",
     keywords.length ? `JD terms — use each at least once (skills, profile or bullets), naturally: ${keywords.join(", ")}` : "",
     "Adapt project patterns into EXISTING employers only — never paste bank titles as companies."
@@ -487,7 +487,7 @@ export function buildAtsScoreRetryPrompt(
     recentCompanies.length
       ? `KEEP THESE EMPLOYERS (rewrite bullets only): ${recentCompanies.join(" · ")}`
       : "",
-    `Each of those roles needs ${RECENT_ROLE_MIN_BULLETS}–${RECENT_ROLE_MAX_BULLETS} bullets, and ${RECENT_ROLE_MIN_METRICS}–${RECENT_ROLE_MAX_METRICS} of them must include a reliable metric (percent, time, volume, or count) that fits the role and the career history. Never copy a project bank's published numbers.`,
+    `Each of those roles needs ${RECENT_ROLE_MIN_BULLETS}–${RECENT_ROLE_MAX_BULLETS} bullets, and ${RECENT_ROLE_MIN_METRICS}–${RECENT_ROLE_MAX_METRICS} of them must include a numerical metric (percent, time, volume, or count) that fits the employer, role, dates, and career history. Never copy a project bank's published numbers.`,
     gapLines.length ? ["ROLE DEPTH TO FIX:", ...gapLines].join("\n") : "",
     missingProducts.length
       ? `MUST-PROVE ${domainLabel.toUpperCase()} (name each inside real project bullets for the two most recent roles, and list them under real skills categories such as "${primaryCategory}"): ${missingProducts.join(", ")}`
