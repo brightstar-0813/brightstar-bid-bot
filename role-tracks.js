@@ -149,8 +149,8 @@ A recruiter skims the summary and the first two jobs. The scorer fails the resum
 - Those exact terms go in real skills categories AND in experience bullets. Skills alone do not count as proof.
 - Each of the two most recent roles names at least 3 JD must-have tools inside real bullets. The 3 most important tools each appear in at least 2 bullets anywhere in experience.
 - Skills: 5–7 real categories. Most JD skills go in these rows in the JD's exact spelling, including skills the master resume omitted, then related tools. Never a category named JD Keywords, Keywords, or ATS Keywords.
-- Bullets are 20–25 words: action, the system, the exact tool, and a result. Most of those same JD skills appear again inside the bullets as natural hands-on work. Vary the opening verb. Do not invent employers, titles, dates, degrees, or certifications. The three most recent roles may include plausible metrics (percent, time, volume, or count); never copy a project bank's published numbers.
-- Each of the three most recent roles: 10–12 bullets, with a metric in 2–3 of them. Older roles can be shorter. If an earlier quota is lower, these floors win so the must-have tools fit.
+- Bullets are 20–25 words: action, the system, the exact tool, and a result. Most of those same JD skills appear again inside the bullets as natural hands-on work. Vary the opening verb. Do not invent employers, titles, dates, degrees, or certifications. The three most recent roles may include reliable, defensible metrics (percent, time, volume, or count); never copy a project bank's published numbers.
+- Each of the three most recent roles: 10–12 bullets, with a metric in 2–4 of them. Older roles can be shorter. If an earlier quota is lower, these floors win so the must-have tools fit.
 - Certifications: only entries already on the master resume that match this JD.
 `.trim();
 
