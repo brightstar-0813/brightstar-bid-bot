@@ -79,7 +79,7 @@ flowchart TD
 1. Open `chrome://extensions`
 2. Enable **Developer mode**
 3. Click **Load unpacked**
-4. Select this extension folder
+4. Select this extension folder (first run `npm run setup:people` — the extension needs `people/index.js`)
 5. Open `https://chatgpt.com` or `https://claude.ai` (match the AI engine toggle) and stay logged in
 
 ## Development
@@ -91,6 +91,9 @@ npm test             # node:test suite (tests/*.test.js)
 ```
 
 Run both before every commit, then reload the extension in `chrome://extensions`.
+
+**Person data** (`people/`, gitignored): one file per person, `people/<id>.js`, listed in `people/index.js` (menu order; the first is the default profile). Template: `people.example/`. `npm run setup:people` (also run by `check` / `test`) copies the example when `people/index.js` is missing. To add a person: copy `people.example/example-person.js` to `people/<id>.js`, fill it, add one import line to `people/index.js`, reload the extension. Tests that check one real person skip when that file is absent.
+
 
 **`.env`** (gitignored; copy `.env.example`, then reload the extension):
 

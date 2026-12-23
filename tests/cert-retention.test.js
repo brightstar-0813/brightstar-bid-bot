@@ -11,11 +11,11 @@ import {
 } from "../resume-text.js";
 import { enforceMasterCertifications } from "../ai-answers.js";
 import { resumeJsonToHtml } from "../templates/index.js";
-import {
-  NEDUT_DISU_MASTER,
-  LEZURA_KUBODUF_SF_MASTER,
-  LEZURA_KUBODUF_DE_MASTER
-} from "../prompts/builtin-master-resumes.js";
+import { masterOf, needPeople } from "./helpers/local-people.js";
+
+const NEDUT_DISU_MASTER = masterOf("nedut-disu");
+const LEZURA_KUBODUF_SF_MASTER = masterOf("lezura-kuboduf");
+const LEZURA_KUBODUF_DE_MASTER = masterOf("lezura-kuboduf-de");
 
 const SOURCE = `Nuliluz Rumesi Vepuko Gonu
 Senior Salesforce Developer
@@ -120,7 +120,7 @@ test("Platform Developer I does not suppress Platform Developer II", () => {
   assert.match(merged.added[0], /Developer II/);
 });
 
-test("built-in Lezura SF master locks six Salesforce credentials", () => {
+test("built-in Lezura SF master locks six Salesforce credentials", needPeople("lezura-kuboduf"), () => {
   const out = enforceMasterCertifications(
     { name: "Lezura", certifications: ["Made Up"] },
     LEZURA_KUBODUF_SF_MASTER
@@ -129,7 +129,7 @@ test("built-in Lezura SF master locks six Salesforce credentials", () => {
   assert.ok(out.certifications.every((c) => /Salesforce Certified/i.test(c)));
 });
 
-test("built-in Lezura DE master clears invented certs (explicit None)", () => {
+test("built-in Lezura DE master clears invented certs (explicit None)", needPeople("lezura-kuboduf-de"), () => {
   const out = enforceMasterCertifications(
     { name: "Lezura", certifications: ["AWS Solutions Architect"] },
     LEZURA_KUBODUF_DE_MASTER
@@ -137,7 +137,7 @@ test("built-in Lezura DE master clears invented certs (explicit None)", () => {
   assert.deepEqual(out.certifications, []);
 });
 
-test("built-in Nedut master keeps every DE credential including Teaching Certificate", () => {
+test("built-in Nedut master keeps every DE credential including Teaching Certificate", needPeople("nedut-disu"), () => {
   const certs = certificationsFromSourceText(NEDUT_DISU_MASTER);
   assert.ok(certs.length >= 7);
   assert.ok(certs.some((c) => /SnowPro/i.test(c)));
@@ -159,7 +159,7 @@ const PASTE_ISSUER_LINES = [
   "Teaching Certificate – Beth Jacob of Jerusalem Teachers Seminary"
 ];
 
-test("print lock restores every Nedut certification the model dropped", () => {
+test("print lock restores every Nedut certification the model dropped", needPeople("nedut-disu"), () => {
   const out = certificationsForOutput(
     { name: "Nedut Disu", certifications: TRUNCATED_CERTS },
     { masterText: NEDUT_DISU_MASTER }
@@ -172,7 +172,7 @@ test("print lock restores every Nedut certification the model dropped", () => {
   assert.match(html, /Lynda\.com/);
 });
 
-test("preserveCertifications keeps pasted issuer lines instead of the master list", () => {
+test("preserveCertifications keeps pasted issuer lines instead of the master list", needPeople("nedut-disu"), () => {
   const pasted = { name: "Nedut Disu", certifications: PASTE_ISSUER_LINES };
   const out = certificationsForOutput(pasted, {
     masterText: NEDUT_DISU_MASTER,
@@ -186,7 +186,7 @@ test("preserveCertifications keeps pasted issuer lines instead of the master lis
   assert.doesNotMatch(html, /SnowPro Core Certification \(Snowflake\)/);
 });
 
-test("applyCertificationsForOutput notes a lock from a truncated model list", () => {
+test("applyCertificationsForOutput notes a lock from a truncated model list", needPeople("nedut-disu"), () => {
   const result = applyCertificationsForOutput(
     { name: "Nedut Disu", certifications: TRUNCATED_CERTS },
     { masterText: NEDUT_DISU_MASTER }
@@ -198,7 +198,7 @@ test("applyCertificationsForOutput notes a lock from a truncated model list", ()
   assert.match(result.note, /locked 8 certifications from master/);
 });
 
-test("applyCertificationsForOutput preserve note keeps the preview count", () => {
+test("applyCertificationsForOutput preserve note keeps the preview count", needPeople("nedut-disu"), () => {
   const result = applyCertificationsForOutput(
     { name: "Nedut Disu", certifications: PASTE_ISSUER_LINES },
     { masterText: NEDUT_DISU_MASTER, preserveCertifications: true }
