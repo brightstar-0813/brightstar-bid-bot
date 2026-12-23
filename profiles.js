@@ -411,10 +411,24 @@ export async function getAllProfiles() {
   ];
 }
 
-/** Profiles shown in the resume generator dropdown (excludes CoverLetter). */
+/** Menu label sort key: label, else name, else id. */
+function profileSortKey(p) {
+  return String(p?.label || p?.name || p?.id || "").trim();
+}
+
+/** Sort profiles alphabetically by label (case- and accent-insensitive); ties keep built-ins first. */
+export function sortProfilesByLabel(list) {
+  return [...list].sort(
+    (a, b) =>
+      profileSortKey(a).localeCompare(profileSortKey(b), "en", { sensitivity: "base", numeric: true }) ||
+      Number(b.builtin !== false) - Number(a.builtin !== false)
+  );
+}
+
+/** Profiles shown in the resume generator dropdown (excludes CoverLetter), sorted A–Z by label. */
 export async function getResumeProfiles() {
   const profiles = await getAllProfiles();
-  return profiles.filter((p) => p.kind !== "coverLetter" && p.id !== COVER_LETTER_PROFILE_ID);
+  return sortProfilesByLabel(profiles.filter((p) => p.kind !== "coverLetter" && p.id !== COVER_LETTER_PROFILE_ID));
 }
 
 export async function getProfileById(profileId) {

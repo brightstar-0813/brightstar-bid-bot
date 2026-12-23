@@ -162,3 +162,15 @@ test("missingFields lists empty contact / authorization / EEO fields", () => {
     "citizenship", "workAuthorized", "sponsorship", "gender", "ethnicity", "hispanicLatino", "veteran", "disability"
   ]);
 });
+
+test("sortProfilesByLabel sorts A-Z by label, case/accent-insensitive, built-in first on ties", async () => {
+  const { sortProfilesByLabel } = await import("../profiles.js");
+  const out = sortProfilesByLabel([
+    { id: "c", label: "zeta", builtin: true },
+    { id: "x", label: "Alpha", builtin: false },
+    { id: "a", label: "alpha", builtin: true },
+    { id: "e", label: "Émile", builtin: true },
+    { id: "n", name: "Bob" }
+  ]);
+  assert.deepEqual(out.map((p) => p.id), ["a", "x", "n", "e", "c"]);
+});
