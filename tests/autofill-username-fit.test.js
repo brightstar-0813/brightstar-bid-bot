@@ -33,5 +33,5 @@ test("pattern rejecting '@' → local part", () => {
 test("AppOne hint '8-18 characters, letters and numbers' → local part, padded with the mail domain", () => {
   const hint = "Username (must be 8-18 characters, letters and numbers only)";
   assert.equal(fitUsernameToField("jane.doe1@example.com", { hint }), "janedoe1");
-  assert.equal(fitUsernameToField("wpncn@gmail.com", { hint }), "avashgmail");
+  assert.equal(fitUsernameToField("sam@gmail.com", { hint }), "samgmail");
 });

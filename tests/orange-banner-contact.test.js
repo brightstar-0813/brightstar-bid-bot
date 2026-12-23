@@ -7,9 +7,9 @@ import { resumeJsonToHtml } from "../templates/index.js";
 const base = {
   name: "Michael Haries Namuco Ibea",
   headline: "Salesforce Systems & Automation Engineer",
-  phone: "5550197066",
-  email: "azjprzwsfrvwsmtvz7@gmail.com",
-  linkedin: "https://linkedin.com/in/rlvmswk-clemhh-kmmb-2tfz8v033/",
+  phone: "5550100199",
+  email: "jordanaveryexample@gmail.com",
+  linkedin: "https://linkedin.com/in/jordan-avery-example-0abc1234/",
   location: "Trece Martires, Cavite, Philippines",
   profile: "Salesforce Systems and automation engineer with ten years of experience in platforms."
 };
@@ -26,10 +26,10 @@ test("LinkedIn URL sits on the same contact row, shown in full", () => {
   const rows = [...html.matchAll(/<p class="contact[^"]*">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
   assert.equal(rows.length, 1);
   const [row] = rows;
-  assert.match(row, /5550197066/);
+  assert.match(row, /5550100199/);
   assert.match(row, /LI:/);
-  assert.match(row, />linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033</);
-  assert.match(row, /href="https:\/\/linkedin\.com\/in\/rlvmswk-clemhh-kmmb-2tfz8v033\/"/);
+  assert.match(row, />linkedin\.com\/in\/jordan-avery-example-0abc1234</);
+  assert.match(row, /href="https:\/\/linkedin\.com\/in\/jordan-avery-example-0abc1234\/"/);
 });
 
 test("without a LinkedIn value there is only the one contact row", () => {
