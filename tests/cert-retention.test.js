@@ -11,11 +11,11 @@ import {
 } from "../resume-text.js";
 import { enforceMasterCertifications } from "../ai-answers.js";
 import { resumeJsonToHtml } from "../templates/index.js";
-import {
-  SHIRA_LEFF_MASTER,
-  VICTOR_HOLANDA_SF_MASTER,
-  VICTOR_HOLANDA_DE_MASTER
-} from "../prompts/builtin-master-resumes.js";
+import { masterOf, needPeople } from "./helpers/local-people.js";
+
+const SHIRA_LEFF_MASTER = masterOf("shira-leff");
+const VICTOR_HOLANDA_SF_MASTER = masterOf("victor-holanda");
+const VICTOR_HOLANDA_DE_MASTER = masterOf("victor-holanda-de");
 
 const SOURCE = `Michael Haries Namuco Ibea
 Senior Salesforce Developer
@@ -120,7 +120,7 @@ test("Platform Developer I does not suppress Platform Developer II", () => {
   assert.match(merged.added[0], /Developer II/);
 });
 
-test("built-in Victor SF master locks six Salesforce credentials", () => {
+test("built-in Victor SF master locks six Salesforce credentials", needPeople("victor-holanda"), () => {
   const out = enforceMasterCertifications(
     { name: "Victor", certifications: ["Made Up"] },
     VICTOR_HOLANDA_SF_MASTER
@@ -129,7 +129,7 @@ test("built-in Victor SF master locks six Salesforce credentials", () => {
   assert.ok(out.certifications.every((c) => /Salesforce Certified/i.test(c)));
 });
 
-test("built-in Victor DE master clears invented certs (explicit None)", () => {
+test("built-in Victor DE master clears invented certs (explicit None)", needPeople("victor-holanda-de"), () => {
   const out = enforceMasterCertifications(
     { name: "Victor", certifications: ["AWS Solutions Architect"] },
     VICTOR_HOLANDA_DE_MASTER
@@ -137,7 +137,7 @@ test("built-in Victor DE master clears invented certs (explicit None)", () => {
   assert.deepEqual(out.certifications, []);
 });
 
-test("built-in Shira master keeps every DE credential including Teaching Certificate", () => {
+test("built-in Shira master keeps every DE credential including Teaching Certificate", needPeople("shira-leff"), () => {
   const certs = certificationsFromSourceText(SHIRA_LEFF_MASTER);
   assert.ok(certs.length >= 7);
   assert.ok(certs.some((c) => /SnowPro/i.test(c)));
@@ -159,7 +159,7 @@ const PASTE_ISSUER_LINES = [
   "Teaching Certificate – Beth Jacob of Jerusalem Teachers Seminary"
 ];
 
-test("print lock restores every Shira certification the model dropped", () => {
+test("print lock restores every Shira certification the model dropped", needPeople("shira-leff"), () => {
   const out = certificationsForOutput(
     { name: "Shira Leff", certifications: TRUNCATED_CERTS },
     { masterText: SHIRA_LEFF_MASTER }
@@ -172,7 +172,7 @@ test("print lock restores every Shira certification the model dropped", () => {
   assert.match(html, /Lynda\.com/);
 });
 
-test("preserveCertifications keeps pasted issuer lines instead of the master list", () => {
+test("preserveCertifications keeps pasted issuer lines instead of the master list", needPeople("shira-leff"), () => {
   const pasted = { name: "Shira Leff", certifications: PASTE_ISSUER_LINES };
   const out = certificationsForOutput(pasted, {
     masterText: SHIRA_LEFF_MASTER,
@@ -186,7 +186,7 @@ test("preserveCertifications keeps pasted issuer lines instead of the master lis
   assert.doesNotMatch(html, /SnowPro Core Certification \(Snowflake\)/);
 });
 
-test("applyCertificationsForOutput notes a lock from a truncated model list", () => {
+test("applyCertificationsForOutput notes a lock from a truncated model list", needPeople("shira-leff"), () => {
   const result = applyCertificationsForOutput(
     { name: "Shira Leff", certifications: TRUNCATED_CERTS },
     { masterText: SHIRA_LEFF_MASTER }
@@ -198,7 +198,7 @@ test("applyCertificationsForOutput notes a lock from a truncated model list", ()
   assert.match(result.note, /locked 8 certifications from master/);
 });
 
-test("applyCertificationsForOutput preserve note keeps the preview count", () => {
+test("applyCertificationsForOutput preserve note keeps the preview count", needPeople("shira-leff"), () => {
   const result = applyCertificationsForOutput(
     { name: "Shira Leff", certifications: PASTE_ISSUER_LINES },
     { masterText: SHIRA_LEFF_MASTER, preserveCertifications: true }

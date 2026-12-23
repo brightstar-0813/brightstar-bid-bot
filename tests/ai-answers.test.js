@@ -21,7 +21,9 @@ import {
   normalizeRecentRoles
 } from "../ai-answers.js";
 import { shouldFallbackCodexToChatgpt } from "../codex-fallback.js";
-import { AVASH_CHAPAGAIN_MASTER } from "../prompts/builtin-master-resumes.js";
+import { masterOf, needPeople } from "./helpers/local-people.js";
+
+const AVASH_CHAPAGAIN_MASTER = masterOf("avash-chapagain");
 
 const CERTS = [
   "Salesforce Certified Administrator",
@@ -29,7 +31,7 @@ const CERTS = [
   "Salesforce Certified Platform App Builder"
 ];
 
-test("certificationsFromText reads every Avash master credential including AI Specialist", () => {
+test("certificationsFromText reads every Avash master credential including AI Specialist", needPeople("avash-chapagain"), () => {
   const certs = certificationsFromText(AVASH_CHAPAGAIN_MASTER);
   assert.equal(certs.length, 5);
   assert.match(certs[0], /Data Architect/i);
@@ -39,7 +41,7 @@ test("certificationsFromText reads every Avash master credential including AI Sp
   assert.match(certs[4], /Nonprofit Cloud Consultant/i);
 });
 
-test("enforceMasterCertifications replaces a truncated AI cert list", () => {
+test("enforceMasterCertifications replaces a truncated AI cert list", needPeople("avash-chapagain"), () => {
   const out = enforceMasterCertifications(
     {
       name: "Avash Chapagain",

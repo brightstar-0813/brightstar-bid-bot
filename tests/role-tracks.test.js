@@ -20,10 +20,13 @@ import {
 } from "../profiles.js";
 import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
-import { PROMPT as shiraDePrompt } from "../prompts/shira-de.js";
-import { PROMPT as xuanDePrompt } from "../prompts/xuan-de.js";
-import { PROMPT as patrickDePrompt } from "../prompts/patrick-de.js";
-import { PROMPT as geoffDePrompt } from "../prompts/geoff-de.js";
+import { localPerson, needPeople } from "./helpers/local-people.js";
+
+// Person-specific resume prompts now live in that person's people/<id>.js file.
+const shiraDePrompt = localPerson("shira-leff")?.promptTemplate || "";
+const xuanDePrompt = localPerson("xuan-zhao")?.promptTemplate || "";
+const patrickDePrompt = localPerson("patrick-clerveaux")?.promptTemplate || "";
+const geoffDePrompt = localPerson("geoff-beaven")?.promptTemplate || "";
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -74,7 +77,7 @@ test("isRoleTrackLockedForPerson locks built-ins and saved customs", () => {
   assert.equal(isRoleTrackLockedForPerson({ id: "", roleTrack: "ai" }), false);
 });
 
-test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () => {
+test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", needPeople("dmario-lewis", "sandeep-mahankali", "avash-chapagain", "raquel-oliveira"), () => {
   assert.equal(resolveRoleTrackForPerson({ id: "dmario-lewis" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ id: "sandeep-mahankali" }), "sf");
   assert.equal(resolveRoleTrackForPerson({ id: "avash-chapagain" }), "sf");
@@ -82,7 +85,7 @@ test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", () 
   assert.equal(resolveRoleTrackForPerson({ roleTrack: "de" }), "de");
 });
 
-test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles", () => {
+test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles", needPeople("raquel-oliveira-de", "thayanne-lopes", "jessel-tampus-de", "shira-leff", "ewerton-luis", "patrick-clerveaux", "seth-poynter", "geoff-beaven", "eugene-weinstein"), () => {
   assert.equal(resolveRoleTrackForPerson({ id: "raquel-oliveira-de" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "thayanne-lopes" }), "de");
   assert.equal(resolveRoleTrackForPerson({ id: "jessel-tampus-de" }), "de");
@@ -125,7 +128,7 @@ test("rolesMissingJdSkills uses track catalog", () => {
   assert.ok(gaps.length > 0);
 });
 
-test("profile menu label puts the track acronym beside the name", () => {
+test("profile menu label puts the track acronym beside the name", needPeople("dmario-lewis", "sandeep-mahankali", "avash-chapagain", "raquel-oliveira", "raquel-oliveira-de", "jessel-tampus-de", "shira-leff", "thayanne-lopes", "ewerton-luis", "patrick-clerveaux", "xuan-zhao", "seth-poynter", "geoff-beaven", "eugene-weinstein"), () => {
   const byId = (id) => BUILTIN_PROFILES.find((p) => p.id === id);
   assert.equal(profileMenuLabel(byId("dmario-lewis")), "D'Mario Lewis (SF)");
   assert.equal(profileMenuLabel(byId("sandeep-mahankali")), "Sandeep Mahankali (SF)");
@@ -172,7 +175,7 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
   }
 });
 
-test("Shira uses her shipped resume prompt instead of the shared DE prompt", () => {
+test("Shira uses her shipped resume prompt instead of the shared DE prompt", needPeople("shira-leff"), () => {
   const shira = BUILTIN_PROFILES.find((p) => p.id === "shira-leff");
   assert.equal(shira.promptTemplate, shiraDePrompt);
   assert.equal(resolveResumePrompt(shira, "de"), shiraDePrompt);
@@ -188,7 +191,7 @@ test("Shira uses her shipped resume prompt instead of the shared DE prompt", () 
   assert.equal(resolveResumePrompt(otherDe, "de"), deSeniorPrompt);
 });
 
-test("Xuan uses her shipped resume prompt instead of the shared DE prompt", () => {
+test("Xuan uses her shipped resume prompt instead of the shared DE prompt", needPeople("xuan-zhao"), () => {
   const xuan = BUILTIN_PROFILES.find((p) => p.id === "xuan-zhao");
   assert.equal(xuan.promptTemplate, xuanDePrompt);
   assert.equal(resolveResumePrompt(xuan, "de"), xuanDePrompt);
@@ -203,7 +206,7 @@ test("Xuan uses her shipped resume prompt instead of the shared DE prompt", () =
   assert.match(xuanDePrompt, /clear 95/);
 });
 
-test("Patrick uses his shipped resume prompt instead of the shared DE prompt", () => {
+test("Patrick uses his shipped resume prompt instead of the shared DE prompt", needPeople("patrick-clerveaux"), () => {
   const patrick = BUILTIN_PROFILES.find((p) => p.id === "patrick-clerveaux");
   assert.equal(patrick.promptTemplate, patrickDePrompt);
   assert.equal(resolveResumePrompt(patrick, "de"), patrickDePrompt);
@@ -223,7 +226,7 @@ test("Patrick uses his shipped resume prompt instead of the shared DE prompt", (
   );
 });
 
-test("Geoff uses his shipped resume prompt instead of the shared DE prompt", () => {
+test("Geoff uses his shipped resume prompt instead of the shared DE prompt", needPeople("geoff-beaven"), () => {
   const geoff = BUILTIN_PROFILES.find((p) => p.id === "geoff-beaven");
   assert.ok(geoff);
   assert.equal(geoff.roleTrack, "de");
@@ -269,7 +272,7 @@ test("resolveResumePrompt uses the track prompt when the custom prompt is empty"
   assert.match(deSeniorPrompt, /\{MASTER_RESUME\}/);
 });
 
-test("AI track default is the builtin master AI/ML resume prompt", () => {
+test("AI track default is the builtin master AI/ML resume prompt", needPeople("eugene-weinstein"), () => {
   const aiPrompt = getRoleTrack("ai").prompt;
   const eugene = BUILTIN_PROFILES.find((p) => p.id === "eugene-weinstein");
   assert.equal(eugene.promptTemplate, "");
@@ -513,7 +516,7 @@ test("DE bank excerpt prefers warehouse projects for a Snowflake JD", async () =
   assert.ok(excerpt.length <= 3200, `DE bank excerpt too large (${excerpt.length})`);
 });
 
-test("Patrick assembled prompt stays under ChatGPT-safe budget", async () => {
+test("Patrick assembled prompt stays under ChatGPT-safe budget", needPeople("patrick-clerveaux"), async () => {
   const { buildPrompt } = await import("../profiles.js");
   const prompt = await buildPrompt("patrick-clerveaux", "Senior Data Engineer Snowflake dbt Airflow AWS.", {
     strongHumanizeMode: "off",

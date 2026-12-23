@@ -16,3 +16,6 @@ playwright-report/
 test-results/
 .next/
 .storage/
+
+# Person data — one file per person, local only (template: people.example/)
+people/
