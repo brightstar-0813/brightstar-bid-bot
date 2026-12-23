@@ -42,6 +42,8 @@ const NOT_SMS = [
 
 const builtinIdWith = (value) => BUILTIN_PROFILES.find((p) => normalizeSmsConsent(p.smsConsent) === value)?.id;
 const builtinIdWithout = () => BUILTIN_PROFILES.find((p) => !normalizeSmsConsent(p.smsConsent))?.id;
+// Needs one local person with SMS consent Yes and one without (people/; absent on a fresh clone).
+const needSmsPeople = () => (builtinIdWith("Yes") && builtinIdWithout() ? {} : { skip: "local person data missing: a person with and one without SMS consent" });
 
 test("SMS / text opt-in questions are detected; phone labels and other consents are not", () => {
   for (const q of SMS) assert.equal(isSmsConsentQuestion(q), true, q);
@@ -61,7 +63,7 @@ test("SMS questions never go to AI", () => {
   for (const q of SMS) assert.equal(shouldExcludeFromAi(q, ["Yes", "No"]), true, q);
 });
 
-test("resolveSmsConsent: own field → built-in with the same id → No", () => {
+test("resolveSmsConsent: own field → built-in with the same id → No", needSmsPeople(), () => {
   const yesId = builtinIdWith("Yes");
   const otherId = builtinIdWithout();
   assert.ok(yesId, "one built-in profile carries smsConsent Yes");
@@ -78,7 +80,7 @@ test("resolveSmsConsent: own field → built-in with the same id → No", () => 
   assert.equal(resolveSmsConsent({ id: otherId, smsConsent: "maybe" }), "No");
 });
 
-test("applicant info: smsConsent yes only when the resolved value is Yes", () => {
+test("applicant info: smsConsent yes only when the resolved value is Yes", needSmsPeople(), () => {
   const yesId = builtinIdWith("Yes");
   const otherId = builtinIdWithout();
   assert.equal(personToApplicantInfo({ id: yesId, name: "A B" }).smsConsent, "yes");

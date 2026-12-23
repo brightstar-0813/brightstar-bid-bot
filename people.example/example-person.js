@@ -41,7 +41,10 @@ Senior engineer (example data).
 
 EXPERIENCE
 Example Corp — Senior Engineer — 2020 – Present
-- Example bullet.`,
+- Example bullet.
+
+EDUCATION
+B.S. Computer Science — Example University`,
   coverLetterPrompt,
   autofillExtras: {},
   requiredExperience: ["Example Corp"] // employers every generated resume must keep
