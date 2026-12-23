@@ -319,6 +319,8 @@ export function createInlineProfileEditor(opts) {
       templateId: templateSelectEl?.value || saved.templateId || DEFAULT_TEMPLATE_ID,
       sheetTabName: formRoot.querySelector("#inlineSheetTabName")?.value?.trim() || saved.sheetTabName || ""
     };
+    // The inline form has no output-folder field; keep the saved one (save derives it from the sheet tab).
+    if (!String(person.outputDir || "").trim()) person.outputDir = saved.outputDir || person.sheetTabName || "";
     // The form shows the track default when a person has no own prompt — that is not "their" prompt.
     if (isTrackDefaultPrompt(person.promptTemplate, activeRoleTrack)) person.promptTemplate = "";
     if (saved.coverLetterPrompt && person.coverLetterPrompt === String(saved.coverLetterPrompt).trim()) {
