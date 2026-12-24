@@ -113,7 +113,7 @@ test("folderFitsJob accepts the row-prefixed form", () => {
 });
 
 test("folderFitsJob rejects an old folder that only shares the row number", () => {
-  const stale = "Zuzog-SF/42_11-2_Bright Vision Technologies-Salesforce Technical Architect";
+  const stale = "Jordan-SF/42_11-2_Bright Vision Technologies-Salesforce Technical Architect";
   assert.equal(folderFitsJob(stale, { company: "Penn State", title: "Salesforce Administrator" }), false);
   assert.equal(
     folderFitsJob(stale, { company: "Bright Vision Technologies", title: "Salesforce Technical Architect" }),

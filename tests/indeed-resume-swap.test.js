@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { indeedResumeGateDecision, isSmartApplyUrl, smartApplyResumePageKind } from "../indeed-resume.js";
 
 // Row #83 (2026-11-29): SmartApply opened at Review with an OLD stored resume
-// ("Zuzog Labapek_Resume.pdf", water/wastewater-tailored, Oct 30) — same name as the row's file.
+// ("Jordan Avery_Resume.pdf", water/wastewater-tailored, Oct 30) — same name as the row's file.
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const src = readFileSync(join(root, "content/autofill.js"), "utf8");
@@ -29,14 +29,14 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 const REVIEW = "https://smartapply.indeed.com/beta/indeedapply/form/review-module";
 const SELECTION = "https://smartapply.indeed.com/beta/indeedapply/form/resume-selection-module/resume-selection";
-const ROW_FILE = "Zuzog Labapek_Resume.pdf";
+const ROW_FILE = "Jordan Avery_Resume.pdf";
 
 const REVIEW_TEXT = `Please review your application
 You will not be able to make changes after you submit your application.
 Contact information  Edit
-Zuzog Labapek
+Jordan Avery
 Resume  Edit resume
-Zuzog Labapek_Resume.pdf
+Jordan Avery_Resume.pdf
 Uploaded Oct 30, 2026
 Submit your application`;
 
@@ -91,7 +91,7 @@ test("gate: swapped this run and Review shows the row's file → ok", () => {
       hasRowFile: true,
       swappedThisRun: true,
       swapAttempted: true,
-      reviewNames: ["Resume Zuzog Labapek_Resume.pdf"]
+      reviewNames: ["Resume Jordan Avery_Resume.pdf"]
     }),
     { verdict: "ok" }
   );

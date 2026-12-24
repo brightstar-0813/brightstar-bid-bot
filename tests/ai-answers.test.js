@@ -21,9 +21,19 @@ import {
   normalizeRecentRoles
 } from "../ai-answers.js";
 import { shouldFallbackCodexToChatgpt } from "../codex-fallback.js";
-import { masterOf, needPeople } from "./helpers/local-people.js";
+import { builtinPeople, needAnyPerson } from "./helpers/local-people.js";
+import { extractMasterCertifications } from "../resume-text.js";
 
-const ZUZOG_LABAPEK_MASTER = masterOf("dazevas");
+const SYNTHETIC_SF_MASTER = `Jordan Avery
+Senior Salesforce Developer
+
+Certifications
+- Salesforce Certified Data Architect
+- Salesforce Certified AI Specialist
+- Salesforce Certified Platform Developer I
+- Salesforce Certified Administrator
+- Salesforce Certified Nonprofit Cloud Consultant
+`;
 
 const CERTS = [
   "Salesforce Certified Administrator",
@@ -31,8 +41,8 @@ const CERTS = [
   "Salesforce Certified Platform App Builder"
 ];
 
-test("certificationsFromText reads every Zuzog master credential including AI Specialist", needPeople("dazevas"), () => {
-  const certs = certificationsFromText(ZUZOG_LABAPEK_MASTER);
+test("certificationsFromText reads every master credential including AI Specialist", () => {
+  const certs = certificationsFromText(SYNTHETIC_SF_MASTER);
   assert.equal(certs.length, 5);
   assert.match(certs[0], /Data Architect/i);
   assert.match(certs[1], /AI Specialist/i);
@@ -41,16 +51,32 @@ test("certificationsFromText reads every Zuzog master credential including AI Sp
   assert.match(certs[4], /Nonprofit Cloud Consultant/i);
 });
 
-test("enforceMasterCertifications replaces a truncated AI cert list", needPeople("dazevas"), () => {
+test("enforceMasterCertifications replaces a truncated AI cert list", () => {
   const out = enforceMasterCertifications(
     {
-      name: "Zuzog Labapek",
+      name: "Jordan Avery",
       certifications: ["Salesforce Certified Data Architect", "Salesforce Certified AI Specialist"]
     },
-    ZUZOG_LABAPEK_MASTER
+    SYNTHETIC_SF_MASTER
   );
   assert.equal(out.certifications.length, 5);
   assert.match(out.certifications[4], /Nonprofit Cloud Consultant/i);
+});
+
+test("certificationsFromText matches the master Certifications section for every built-in", needAnyPerson((p) => p.masterResume), () => {
+  for (const person of builtinPeople((p) => p.masterResume)) {
+    const fromText = certificationsFromText(person.masterResume);
+    const extracted = extractMasterCertifications(person.masterResume);
+    if (extracted.hasSection) assert.deepEqual(fromText, extracted.certifications, person.id);
+  }
+});
+
+test("enforceMasterCertifications restores every built-in's full list over a truncated AI list", needAnyPerson((p) => certificationsFromText(p.masterResume).length >= 2, "person with 2+ master certs"), () => {
+  for (const person of builtinPeople((p) => certificationsFromText(p.masterResume).length >= 2)) {
+    const full = certificationsFromText(person.masterResume);
+    const out = enforceMasterCertifications({ name: "Test", certifications: full.slice(0, 2) }, person.masterResume);
+    assert.equal(out.certifications.length, full.length, person.id);
+  }
 });
 
 test("enforceMasterCertifications clears AI inventions when master Certifications is None", () => {
@@ -97,16 +123,16 @@ Professional Certifications
   assert.equal(out.certifications.length, 2);
 });
 
-const DE_STYLE_MASTER = `Nuliluz Rumesi Vepuko Gonu
+const DE_STYLE_MASTER = `Morgan Blake Quinn Ellison
 Senior Salesforce Developer
 
 Certifications
 - AWS Data Analytics Specialty — Amazon Web Services (AWS)
 - SnowPro Core Certification — Snowflake
-- AWS Big Data Specialty — Amazon Web Services (AWS)
+- Astronomer Certified Airflow Fundamentals — Astronomer
 - AWS Cloud Practitioner — Amazon Web Services (AWS)
 - Datorama Certified Consultant — Datorama, a Salesforce company
-- Data Science Foundations: Fundamentals — Lynda.com
+- Data Science Foundations: Fundamentals — Coursera
 - Domo Certified Consultant — Domo
 `;
 
@@ -123,7 +149,7 @@ test("certificationsFromText keeps every DE-style section credential without key
 test("enforceMasterCertifications restores full DE-style master list over truncated AI certs", () => {
   const out = enforceMasterCertifications(
     {
-      name: "Nuliluz Rumesi Vepuko Gonu",
+      name: "Morgan Blake Quinn Ellison",
       certifications: ["Datorama Certified Consultant", "Domo Certified Consultant"]
     },
     DE_STYLE_MASTER

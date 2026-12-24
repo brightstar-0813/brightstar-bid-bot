@@ -20,13 +20,14 @@ import {
 } from "../profiles.js";
 import { PROMPT as sfSeniorPrompt } from "../prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "../prompts/de-senior.js";
-import { localPerson, needPeople } from "./helpers/local-people.js";
+import { existsSync } from "node:fs";
+import { builtinPeople, needAnyPerson, personIdForTrack } from "./helpers/local-people.js";
 
-// Person-specific resume prompts now live in that person's people/<id>/prompt.md.
-const shiraDePrompt = localPerson("nedut-disu")?.promptTemplate || "";
-const xuanDePrompt = localPerson("sabe-fozu")?.promptTemplate || "";
-const patrickDePrompt = localPerson("tirekit-gozofim")?.promptTemplate || "";
-const geoffDePrompt = localPerson("puzal-bosuni")?.promptTemplate || "";
+// Person-specific resume prompts live in that person's people/<id>/prompt.md (local only).
+const hasPromptFile = (person) => existsSync(new URL(`../people/${person.id}/prompt.md`, import.meta.url));
+const hasShippedPrompt = (person) => String(person.promptTemplate || "").trim() !== "";
+const SF_PERSON_ID = personIdForTrack("sf");
+const DE_PERSON_ID = personIdForTrack("de");
 import { ATS_RECRUITER_PASS, profileStoryBlock } from "../role-tracks.js";
 
 test("normalizeRoleTrackId defaults invalid values to sf", () => {
@@ -56,8 +57,8 @@ test("resolveEffectiveRoleTrack prefers session override", () => {
 });
 
 test("resolveEffectiveRoleTrack ignores session override for built-in profiles", () => {
-  const sfBuiltin = { id: "zuzeger", roleTrack: "sf", builtin: true };
-  const deBuiltin = { id: "fofare-lilobin-de", roleTrack: "de", builtin: true };
+  const sfBuiltin = { id: "person-a-sf", roleTrack: "sf", builtin: true };
+  const deBuiltin = { id: "person-b-de", roleTrack: "de", builtin: true };
   assert.equal(resolveEffectiveRoleTrack(sfBuiltin, "de"), "sf");
   assert.equal(resolveEffectiveRoleTrack(sfBuiltin, "fs"), "sf");
   assert.equal(resolveEffectiveRoleTrack(deBuiltin, "sf"), "de");
@@ -77,24 +78,20 @@ test("isRoleTrackLockedForPerson locks built-ins and saved customs", () => {
   assert.equal(isRoleTrackLockedForPerson({ id: "", roleTrack: "ai" }), false);
 });
 
-test("resolveRoleTrackForPerson infers sf for built-in Salesforce profiles", needPeople("zuzeger", "zivuruf-ledomag", "dazevas", "fofare-lilobin"), () => {
-  assert.equal(resolveRoleTrackForPerson({ id: "zuzeger" }), "sf");
-  assert.equal(resolveRoleTrackForPerson({ id: "zivuruf-ledomag" }), "sf");
-  assert.equal(resolveRoleTrackForPerson({ id: "dazevas" }), "sf");
-  assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin" }), "sf");
+test("resolveRoleTrackForPerson: an explicit roleTrack wins; unknown ids fall back to sf", () => {
   assert.equal(resolveRoleTrackForPerson({ roleTrack: "de" }), "de");
+  assert.equal(resolveRoleTrackForPerson({ id: "person-a-sf", roleTrack: "ai" }), "ai");
+  assert.equal(resolveRoleTrackForPerson({ id: "no-such-person-zz" }), "sf");
+  assert.equal(resolveRoleTrackForPerson({}), "sf");
+  assert.equal(resolveRoleTrackForPerson(null), "sf");
 });
 
-test("resolveRoleTrackForPerson infers de for built-in data-engineering profiles", needPeople("fofare-lilobin-de", "duzukaz-mogus", "kutiti-kamodo-de", "nedut-disu", "pisozif-talo", "tirekit-gozofim", "malasoz", "puzal-bosuni", "momini-lezetuv"), () => {
-  assert.equal(resolveRoleTrackForPerson({ id: "fofare-lilobin-de" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "duzukaz-mogus" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "kutiti-kamodo-de" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "nedut-disu" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "pisozif-talo" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "tirekit-gozofim" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "malasoz" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "puzal-bosuni" }), "de");
-  assert.equal(resolveRoleTrackForPerson({ id: "momini-lezetuv" }), "ai");
+test("every built-in person resolves to its own roleTrack by id alone", needAnyPerson((p) => p.roleTrack, "person with a roleTrack"), () => {
+  for (const person of builtinPeople((p) => p.roleTrack)) {
+    // A saved copy without roleTrack still gets the built-in's track via its id.
+    assert.equal(resolveRoleTrackForPerson({ id: person.id }), normalizeRoleTrackId(person.roleTrack), person.id);
+    assert.equal(resolveRoleTrackForPerson(person), normalizeRoleTrackId(person.roleTrack), person.id);
+  }
 });
 
 test("enforceJdSkills adds DE tools to skills rows", () => {
@@ -128,28 +125,11 @@ test("rolesMissingJdSkills uses track catalog", () => {
   assert.ok(gaps.length > 0);
 });
 
-test("profile menu label puts the track acronym beside the name", needPeople("zuzeger", "zivuruf-ledomag", "dazevas", "fofare-lilobin", "fofare-lilobin-de", "kutiti-kamodo-de", "nedut-disu", "duzukaz-mogus", "pisozif-talo", "tirekit-gozofim", "sabe-fozu", "malasoz", "puzal-bosuni", "momini-lezetuv"), () => {
-  const byId = (id) => BUILTIN_PROFILES.find((p) => p.id === id);
-  assert.equal(profileMenuLabel(byId("zuzeger")), "Gusorup Dirat (SF)");
-  assert.equal(profileMenuLabel(byId("zivuruf-ledomag")), "Zivuruf Ledomag (SF)");
-  assert.equal(profileMenuLabel(byId("dazevas")), "Zuzog Labapek (SF)");
-  assert.equal(profileMenuLabel(byId("fofare-lilobin")), "Fofare Ganif (SF)");
-  assert.equal(profileMenuLabel(byId("fofare-lilobin-de")), "Fofare Ganif De Lilobin (DE)");
-  assert.equal(profileMenuLabel(byId("kutiti-kamodo-de")), "Kutiti Kamodo (DE)");
-  assert.equal(profileMenuLabel(byId("nedut-disu")), "Nedut Disu (DE)");
-  assert.equal(
-    profileMenuLabel(byId("duzukaz-mogus")),
-    "Duzukaz Gedim Mogus da Ganif (DE)"
-  );
-  assert.equal(
-    profileMenuLabel(byId("pisozif-talo")),
-    "Pisozif Talo Nivava da Ganif (DE)"
-  );
-  assert.equal(profileMenuLabel(byId("tirekit-gozofim")), "Tirekit Gozofim (DE)");
-  assert.equal(profileMenuLabel(byId("sabe-fozu")), "Sabe Fozu (DE)");
-  assert.equal(profileMenuLabel(byId("malasoz")), "Zodo Pazelof (DE)");
-  assert.equal(profileMenuLabel(byId("puzal-bosuni")), "Puzal Bosuni (DE)");
-  assert.equal(profileMenuLabel(byId("momini-lezetuv")), "Momini Lezetuv (AI)");
+test("profile menu label puts the track acronym beside the name", () => {
+  assert.equal(profileMenuLabel({ id: "person-a-sf", label: "D'Andre Hollis", roleTrack: "sf", builtin: true }), "D'Andre Hollis (SF)");
+  assert.equal(profileMenuLabel({ id: "person-b-de", label: "Riley Hart De Santana", roleTrack: "de", builtin: true }), "Riley Hart De Santana (DE)");
+  assert.equal(profileMenuLabel({ id: "person-c-de", label: "Taylor Brooks (DE)", roleTrack: "de" }), "Taylor Brooks (DE)");
+  assert.equal(profileMenuLabel({ id: "person-d-ai", label: "Drew Ellison", roleTrack: "ai" }), "Drew Ellison (AI)");
   assert.equal(
     profileMenuLabel({ label: "Jane Doe (custom)", name: "Jane Doe", roleTrack: "fs", builtin: false }),
     "Jane Doe (FS)"
@@ -157,17 +137,22 @@ test("profile menu label puts the track acronym beside the name", needPeople("zu
   assert.equal(profileMenuLabel({ name: "Ada Lovelace", roleTrack: "ai" }), "Ada Lovelace (AI)");
 });
 
+test("every built-in profile menu label is its name plus its track acronym", needAnyPerson(() => true, "person"), () => {
+  for (const person of builtinPeople()) {
+    const code = getRoleTrack(resolveRoleTrackForPerson(person)).shortLabel;
+    const label = profileMenuLabel(person);
+    assert.ok(label.endsWith(` (${code})`), `${person.id}: ${code}`);
+    assert.ok(label.startsWith(String(person.label || person.name).replace(/\s*\([^)]*\)\s*$/, "").trim()), person.id);
+  }
+});
+
 test("built-in resume profiles keep career facts and no resume prompt", () => {
   const resumes = BUILTIN_PROFILES.filter((p) => p.kind !== "coverLetter");
   assert.ok(resumes.length >= 1);
   for (const person of resumes) {
-    if (
-      person.id !== "nedut-disu" &&
-      person.id !== "sabe-fozu" &&
-      person.id !== "tirekit-gozofim" &&
-      person.id !== "puzal-bosuni"
-    ) {
-      assert.equal(String(person.promptTemplate || "").trim(), "");
+    // Only people with their own people/<id>/prompt.md carry a resume prompt.
+    if (!hasPromptFile(person)) {
+      assert.equal(String(person.promptTemplate || "").trim(), "", person.id);
     }
     assert.match(person.masterResume, new RegExp(person.requiredExperience[0], "i"));
     assert.match(person.masterResume, /EDUCATION/i);
@@ -175,91 +160,57 @@ test("built-in resume profiles keep career facts and no resume prompt", () => {
   }
 });
 
-test("Nedut uses her shipped resume prompt instead of the shared DE prompt", needPeople("nedut-disu"), () => {
-  const nedut = BUILTIN_PROFILES.find((p) => p.id === "nedut-disu");
-  assert.equal(nedut.promptTemplate, shiraDePrompt);
-  assert.equal(resolveResumePrompt(nedut, "de"), shiraDePrompt);
-  assert.notEqual(resolveResumePrompt(nedut, "de"), deSeniorPrompt);
-  assert.match(shiraDePrompt, /\{JD\}/);
-  assert.match(shiraDePrompt, /\{MASTER_RESUME\}/);
-  assert.match(shiraDePrompt, /\{DE_PROJECT_BANK\}/);
-  assert.match(shiraDePrompt, /Return ONLY one complete, valid JSON object/);
-  assert.match(shiraDePrompt, /10–12 enterprise-level bullets/);
-  assert.match(shiraDePrompt, /one or two technologies/i);
-  assert.match(shiraDePrompt, /healthcare/i);
-  const otherDe = BUILTIN_PROFILES.find((p) => p.id === "duzukaz-mogus");
-  assert.equal(resolveResumePrompt(otherDe, "de"), deSeniorPrompt);
+test("every built-in with a shipped resume prompt uses it instead of the shared track prompt", needAnyPerson(hasShippedPrompt, "person with a shipped resume prompt"), () => {
+  for (const person of builtinPeople(hasShippedPrompt)) {
+    const track = resolveRoleTrackForPerson(person);
+    const own = person.promptTemplate;
+    assert.ok(hasPromptFile(person), `${person.id}: prompt comes from people/<id>/prompt.md`);
+    assert.equal(resolveResumePrompt(person, track), own, person.id);
+    assert.notEqual(resolveResumePrompt(person, track), getRoleTrack(track).prompt, person.id);
+    assert.match(own, /\{JD\}/, person.id);
+    if (own.includes("{MASTER_RESUME}")) {
+      // Templated prompt: same placeholders and output contract as the shared track prompt.
+      if (track === "de") assert.match(own, /\{DE_PROJECT_BANK\}/, person.id);
+      if (track === "sf") assert.match(own, /\{SF_PROJECT_BANK\}/, person.id);
+      assert.match(own, /Return ONLY one complete, valid JSON object/, person.id);
+      assert.ok(own.length <= 14000, `${person.id} prompt too large for ChatGPT Send (${own.length})`);
+    } else {
+      // Self-contained prompt with the career history written in: carries the person's own contact.
+      assert.ok(person.email && own.includes(person.email), `${person.id}: self-contained prompt names the email`);
+    }
+  }
 });
 
-test("Sabe uses her shipped resume prompt instead of the shared DE prompt", needPeople("sabe-fozu"), () => {
-  const sabe = BUILTIN_PROFILES.find((p) => p.id === "sabe-fozu");
-  assert.equal(sabe.promptTemplate, xuanDePrompt);
-  assert.equal(resolveResumePrompt(sabe, "de"), xuanDePrompt);
-  assert.notEqual(resolveResumePrompt(sabe, "de"), deSeniorPrompt);
-  assert.match(xuanDePrompt, /\{JD\}/);
-  assert.match(xuanDePrompt, /\{MASTER_RESUME\}/);
-  assert.match(xuanDePrompt, /\{DE_PROJECT_BANK\}/);
-  assert.match(xuanDePrompt, /Return ONLY one complete, valid JSON object/);
-  assert.match(xuanDePrompt, /hands-on experience with every JD gap|every JD gap/i);
-  assert.match(xuanDePrompt, /10–12 enterprise-level bullets/);
-  assert.match(xuanDePrompt, /2–3 lines/);
-  assert.match(xuanDePrompt, /clear 95/);
+test("every built-in without a shipped prompt resolves to its shared track prompt", needAnyPerson((p) => !hasShippedPrompt(p), "person without a shipped prompt"), () => {
+  for (const person of builtinPeople((p) => !hasShippedPrompt(p))) {
+    const track = resolveRoleTrackForPerson(person);
+    assert.equal(resolveResumePrompt(person, track), getRoleTrack(track).prompt, person.id);
+    assert.equal(resolvePromptTemplateForTrack(person, track), getRoleTrack(track).prompt, person.id);
+  }
+  const de = builtinPeople((p) => !hasShippedPrompt(p) && p.roleTrack === "de")[0];
+  if (de) assert.equal(resolveResumePrompt(de, "de"), deSeniorPrompt);
 });
 
-test("Tirekit uses his shipped resume prompt instead of the shared DE prompt", needPeople("tirekit-gozofim"), () => {
-  const tirekit = BUILTIN_PROFILES.find((p) => p.id === "tirekit-gozofim");
-  assert.equal(tirekit.promptTemplate, patrickDePrompt);
-  assert.equal(resolveResumePrompt(tirekit, "de"), patrickDePrompt);
-  assert.notEqual(resolveResumePrompt(tirekit, "de"), deSeniorPrompt);
-  assert.match(patrickDePrompt, /\{JD\}/);
-  assert.match(patrickDePrompt, /\{MASTER_RESUME\}/);
-  assert.match(patrickDePrompt, /\{DE_PROJECT_BANK\}/);
-  assert.match(patrickDePrompt, /Return ONLY one complete, valid JSON object/);
-  assert.match(patrickDePrompt, /Deloitte Manager/);
-  assert.match(patrickDePrompt, /JPMorganChase/);
-  assert.match(patrickDePrompt, /absolute numbers only|NEVER use (?:the )?%|Percentages are prohibited/i);
-  assert.match(patrickDePrompt, /6 bullets/);
-  assert.match(patrickDePrompt, /clear 95/);
-  assert.ok(
-    patrickDePrompt.length <= 14000,
-    `Tirekit prompt too large for ChatGPT Send (${patrickDePrompt.length})`
-  );
-});
-
-test("Puzal uses his shipped resume prompt instead of the shared DE prompt", needPeople("puzal-bosuni"), () => {
-  const puzal = BUILTIN_PROFILES.find((p) => p.id === "puzal-bosuni");
-  assert.ok(puzal);
-  assert.equal(puzal.roleTrack, "de");
-  assert.equal(puzal.promptTemplate, geoffDePrompt);
-  assert.equal(resolveResumePrompt(puzal, "de"), geoffDePrompt);
-  assert.notEqual(resolveResumePrompt(puzal, "de"), deSeniorPrompt);
-  assert.equal(resolveRoleTrackForPerson(puzal), "de");
-  assert.match(geoffDePrompt, /\{JD\}/);
-  assert.match(geoffDePrompt, /Uturn Data Solutions/);
-  assert.match(geoffDePrompt, /The CRM Firm/);
-  assert.match(geoffDePrompt, /Blackbaud/);
-  assert.match(geoffDePrompt, /Old National Bank/);
-  assert.match(geoffDePrompt, /Accuride Corporation/);
-  assert.ok(puzal.email && geoffDePrompt.includes(puzal.email));
-  assert.match(puzal.masterResume, /Uturn Data Solutions/);
-  assert.match(puzal.masterResume, /EDUCATION/i);
-  assert.match(puzal.email, /@/);
-  assert.match(puzal.phone, /\d{3}\D+\d{4}$/);
-  assert.match(puzal.zip, /^\d{5}$/);
-  assert.match(puzal.autofillExtras?.dob || "", /^\d{2}\/\d{2}\/\d{4}$/);
-  assert.match(puzal.autofillExtras?.ssn || "", /^\d{3}-\d{2}-\d{4}$/);
-  assert.match(puzal.autofillExtras?.["driver license"] || "", /^\d+$/);
+test("every built-in keeps contact and autofill extras in their expected shape", needAnyPerson(() => true, "person"), () => {
+  for (const person of builtinPeople()) {
+    assert.match(person.masterResume, /EDUCATION/i, person.id);
+    if (person.email) assert.match(person.email, /@/, person.id);
+    const extras = person.autofillExtras || {};
+    if (extras.dob) assert.match(extras.dob, /^\d{2}\/\d{2}\/\d{4}$/, person.id);
+    if (extras.ssn) assert.match(extras.ssn, /^\d{3}-\d{2}-\d{4}$/, person.id);
+    if (extras["driver license"]) assert.match(extras["driver license"], /^\d+$/, person.id);
+  }
 });
 
 test("resolvePromptTemplateForTrack is the track senior prompt for every track", () => {
-  const person = { id: "zuzeger", promptTemplate: "Custom {JD}", roleTrack: "sf" };
+  const person = { id: "person-a-sf", promptTemplate: "Custom {JD}", roleTrack: "sf" };
   for (const id of ["sf", "de", "fs", "ai"]) {
     assert.equal(resolvePromptTemplateForTrack(person, id), getRoleTrack(id).prompt);
   }
 });
 
 test("resolveResumePrompt uses the track prompt when the custom prompt is empty", () => {
-  const builtin = { id: "zuzeger", promptTemplate: "", roleTrack: "sf" };
+  const builtin = { id: "person-a-sf", promptTemplate: "", roleTrack: "sf" };
   const customPerson = { id: "custom-jane", promptTemplate: "   ", roleTrack: "de" };
   assert.equal(resolveResumePrompt(builtin, "sf"), sfSeniorPrompt);
   assert.equal(resolveResumePrompt(builtin, "sf", "v3"), sfSeniorPrompt);
@@ -272,12 +223,18 @@ test("resolveResumePrompt uses the track prompt when the custom prompt is empty"
   assert.match(deSeniorPrompt, /\{MASTER_RESUME\}/);
 });
 
-test("AI track default is the builtin master AI/ML resume prompt", needPeople("momini-lezetuv"), () => {
+const isAiWithoutPrompt = (p) => p.roleTrack === "ai" && !hasShippedPrompt(p);
+
+test("every built-in AI person without its own prompt uses the AI track prompt", needAnyPerson(isAiWithoutPrompt, "AI-track person without a shipped prompt"), () => {
   const aiPrompt = getRoleTrack("ai").prompt;
-  const momini = BUILTIN_PROFILES.find((p) => p.id === "momini-lezetuv");
-  assert.equal(momini.promptTemplate, "");
-  assert.equal(resolveResumePrompt(momini, "ai"), aiPrompt);
-  assert.equal(resolvePromptTemplateForTrack(momini, "ai"), aiPrompt);
+  for (const person of builtinPeople(isAiWithoutPrompt)) {
+    assert.equal(resolveResumePrompt(person, "ai"), aiPrompt, person.id);
+    assert.equal(resolvePromptTemplateForTrack(person, "ai"), aiPrompt, person.id);
+  }
+});
+
+test("AI track default is the builtin master AI/ML resume prompt", () => {
+  const aiPrompt = getRoleTrack("ai").prompt;
   assert.match(aiPrompt, /\{JD\}/);
   assert.match(aiPrompt, /\{MASTER_RESUME\}/);
   assert.match(aiPrompt, /Return ONLY one complete, valid JSON object/);
@@ -302,7 +259,7 @@ test("resolveResumePrompt uses a saved custom prompt for built-in and custom peo
   const person = { id: "custom-jane", promptTemplate: custom, roleTrack: "de" };
   assert.equal(resolveResumePrompt(person, "de"), custom);
   assert.equal(resolveResumePrompt(person, "de", "track"), custom);
-  assert.equal(resolveResumePrompt({ id: "zuzeger", promptTemplate: custom, roleTrack: "sf" }, "sf"), custom);
+  assert.equal(resolveResumePrompt({ id: "person-a-sf", promptTemplate: custom, roleTrack: "sf" }, "sf"), custom);
   assert.equal(
     resolveResumePrompt({ id: "custom-jane", promptTemplate: "", roleTrack: "de" }, "de"),
     deSeniorPrompt
@@ -379,7 +336,7 @@ test("profile summary block names this job's tools and lands after the ATS pass"
     }
   };
   const { buildPrompt } = await import("../profiles.js");
-  const prompt = await buildPrompt("zuzeger", "Salesforce Service Cloud role.", {
+  const prompt = await buildPrompt(SF_PERSON_ID, "Salesforce Service Cloud role.", {
     strongHumanizeMode: "off",
     companyName: "Deliveroo",
     jobTitle: "Senior Data Engineer",
@@ -437,7 +394,7 @@ test("a stored prompt id does not switch off the track prompt", async () => {
     }
   };
   const { buildPrompt } = await import("../profiles.js");
-  const prompt = await buildPrompt("zuzeger", "Salesforce Service Cloud role.", {
+  const prompt = await buildPrompt(SF_PERSON_ID, "Salesforce Service Cloud role.", {
     resumePromptId: "vector",
     strongHumanizeMode: "off",
     jobTitle: "Salesforce Architect",
@@ -470,7 +427,7 @@ test("first prompt includes hands-on JD match and the track bank", async () => {
   };
   const { buildPrompt } = await import("../profiles.js");
   const deJd = "Senior Data Engineer. Snowflake, dbt, and Apache Airflow pipelines.";
-  const dePrompt = await buildPrompt("posudes", deJd, {
+  const dePrompt = await buildPrompt(DE_PERSON_ID, deJd, {
     resumePromptId: "track",
     strongHumanizeMode: "off",
     roleTrack: "de",
@@ -482,7 +439,7 @@ test("first prompt includes hands-on JD match and the track bank", async () => {
   assert.match(dePrompt, /never paste bank company names/i);
   assert.doesNotMatch(dePrompt, /ENTERPRISE SALESFORCE PROJECTS REFERENCE LIBRARY/);
 
-  const sfPrompt = await buildPrompt("zuzeger", "Salesforce Service Cloud role.", {
+  const sfPrompt = await buildPrompt(SF_PERSON_ID, "Salesforce Service Cloud role.", {
     resumePromptId: "track",
     strongHumanizeMode: "off",
     roleTrack: "sf",
@@ -493,7 +450,7 @@ test("first prompt includes hands-on JD match and the track bank", async () => {
   assert.doesNotMatch(sfPrompt, /ENTERPRISE DATA ENGINEERING PROJECTS REFERENCE LIBRARY/);
 
   for (const track of ["fs", "ai"]) {
-    const prompt = await buildPrompt("zuzeger", "Build production software for this role.", {
+    const prompt = await buildPrompt(SF_PERSON_ID, "Build production software for this role.", {
       resumePromptId: "track",
       strongHumanizeMode: "off",
       roleTrack: track,
@@ -516,22 +473,24 @@ test("DE bank excerpt prefers warehouse projects for a Snowflake JD", async () =
   assert.ok(excerpt.length <= 3200, `DE bank excerpt too large (${excerpt.length})`);
 });
 
-test("Tirekit assembled prompt stays under ChatGPT-safe budget", needPeople("tirekit-gozofim"), async () => {
+test("every built-in DE assembled prompt stays under the ChatGPT-safe budget", needAnyPerson((p) => p.roleTrack === "de", "DE-track person"), async () => {
   const { buildPrompt } = await import("../profiles.js");
-  const prompt = await buildPrompt("tirekit-gozofim", "Senior Data Engineer Snowflake dbt Airflow AWS.", {
-    strongHumanizeMode: "off",
-    roleTrack: "de",
-    jobTitle: "Senior Data Engineer",
-    companyName: "Protos IT"
-  });
-  assert.match(prompt, /Protos IT|Senior Data Engineer/);
-  assert.match(prompt, /ENTERPRISE DATA ENGINEERING PROJECTS REFERENCE LIBRARY/);
-  assert.match(prompt, /opening project-bank library|Assign these bank patterns/i);
-  const assignAt = prompt.indexOf("RECENT ROLE DEPTH");
-  assert.ok(assignAt > 0);
-  const assignment = prompt.slice(assignAt, assignAt + 2500);
-  assert.doesNotMatch(assignment, /Reported outcomes:/i);
-  const bankBodies = prompt.slice(0, assignAt).split(/Reported outcomes:/i).length - 1;
-  assert.ok(bankBodies <= 3, `expected <=3 bank case studies, got ${bankBodies}`);
-  assert.ok(prompt.length < 42000, `Tirekit assembled prompt too large (${prompt.length})`);
+  for (const person of builtinPeople((p) => p.roleTrack === "de")) {
+    const prompt = await buildPrompt(person.id, "Senior Data Engineer Snowflake dbt Airflow AWS.", {
+      strongHumanizeMode: "off",
+      roleTrack: "de",
+      jobTitle: "Senior Data Engineer",
+      companyName: "Protos IT"
+    });
+    assert.match(prompt, /Protos IT|Senior Data Engineer/, person.id);
+    assert.match(prompt, /ENTERPRISE DATA ENGINEERING PROJECTS REFERENCE LIBRARY/, person.id);
+    assert.match(prompt, /opening project-bank library|Assign these bank patterns/i, person.id);
+    const assignAt = prompt.indexOf("RECENT ROLE DEPTH");
+    assert.ok(assignAt > 0, person.id);
+    const assignment = prompt.slice(assignAt, assignAt + 2500);
+    assert.doesNotMatch(assignment, /Reported outcomes:/i, person.id);
+    const bankBodies = prompt.slice(0, assignAt).split(/Reported outcomes:/i).length - 1;
+    assert.ok(bankBodies <= 3, `${person.id}: expected <=3 bank case studies, got ${bankBodies}`);
+    assert.ok(prompt.length < 42000, `${person.id}: assembled prompt too large (${prompt.length})`);
+  }
 });

@@ -215,7 +215,7 @@ describe("composeEmailBid", () => {
         role: "Sr. IT recruiter"
       },
       job: { title: "Salesforce Developer", company: "RaceDog" },
-      person: { name: "Zivuruf Ledomag" }
+      person: { name: "Riley Hartwell" }
     });
     assert.match(filled.body, /Salesforce Developer/);
     assert.match(filled.body, /RaceDog/);
@@ -237,7 +237,7 @@ describe("composeEmailBid", () => {
   });
 
   it("writes title and company into the reply subject and message", () => {
-    const subject = applyReplyJobTokens("Resume for [Role Title] — Zivuruf Ledomag", {
+    const subject = applyReplyJobTokens("Resume for [Role Title] — Riley Hartwell", {
       title: "Salesforce Architect",
       company: "Comtec"
     });
@@ -245,13 +245,13 @@ describe("composeEmailBid", () => {
       "Thank you for contacting me regarding [Role Title] at [Company].",
       { title: "Salesforce Architect", company: "Comtec" }
     );
-    assert.equal(subject, "Resume for Salesforce Architect - Zivuruf Ledomag");
+    assert.equal(subject, "Resume for Salesforce Architect - Riley Hartwell");
     assert.equal(body, "Thank you for contacting me regarding Salesforce Architect at Comtec.");
     const revised = applyReplyJobTokens(subject, {
       title: "Salesforce Developer",
       previousTitle: "Salesforce Architect"
     });
-    assert.equal(revised, "Resume for Salesforce Developer - Zivuruf Ledomag");
+    assert.equal(revised, "Resume for Salesforce Developer - Riley Hartwell");
     let typing = "Confirming [Rate] for [Role Title] at [Company].";
     typing = applyReplyJobTokens(typing, { title: "C" });
     typing = applyReplyJobTokens(typing, { title: "CR", previousTitle: "C" });

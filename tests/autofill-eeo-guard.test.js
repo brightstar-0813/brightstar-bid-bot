@@ -112,9 +112,9 @@ test("'--Select One--' and friends are placeholders; real picks are not", () => 
   }
 });
 
-// Zuzog's profile values as the bot maps them (male / asian / not_veteran / no).
-const zuzog = personToApplicantInfo({
-  name: "Zuzog Labapek",
+// A sample profile's values as the bot maps them (male / asian / not_veteran / no).
+const jordan = personToApplicantInfo({
+  name: "Jordan Avery",
   gender: "Male",
   ethnicity: "Asian",
   disability: "No, I do not have a disability",
@@ -122,20 +122,20 @@ const zuzog = personToApplicantInfo({
   hispanicLatino: "No"
 });
 
-test("Zuzog profile maps to real EEO tokens (no decline)", () => {
-  assert.equal(zuzog.gender, "male");
-  assert.equal(zuzog.raceEthnicity, "asian");
-  assert.equal(zuzog.veteranStatus, "not_veteran");
-  assert.equal(zuzog.disabilityStatus, "no");
-  assert.equal(zuzog.hispanicLatino, "no");
+test("Jordan profile maps to real EEO tokens (no decline)", () => {
+  assert.equal(jordan.gender, "male");
+  assert.equal(jordan.raceEthnicity, "asian");
+  assert.equal(jordan.veteranStatus, "not_veteran");
+  assert.equal(jordan.disabilityStatus, "no");
+  assert.equal(jordan.hispanicLatino, "no");
 });
 
 function adpFields(current = {}) {
   return [
-    { key: "gender", label: "Gender", required: false, current: current.gender ?? "Man/Male", profileValue: zuzog.gender },
-    { key: "raceEthnicity", label: "Race/Ethnicity", required: false, current: current.race ?? "Asian (Not Hispanic or Latino)", profileValue: zuzog.raceEthnicity },
-    { key: "veteranStatus", label: "Veteran Status", required: false, current: current.veteran ?? "I am not a protected veteran.", profileValue: zuzog.veteranStatus },
-    { key: "disabilityStatus", label: "Disability", required: false, current: current.disability ?? ADP.disability[2], profileValue: zuzog.disabilityStatus }
+    { key: "gender", label: "Gender", required: false, current: current.gender ?? "Man/Male", profileValue: jordan.gender },
+    { key: "raceEthnicity", label: "Race/Ethnicity", required: false, current: current.race ?? "Asian (Not Hispanic or Latino)", profileValue: jordan.raceEthnicity },
+    { key: "veteranStatus", label: "Veteran Status", required: false, current: current.veteran ?? "I am not a protected veteran.", profileValue: jordan.veteranStatus },
+    { key: "disabilityStatus", label: "Disability", required: false, current: current.disability ?? ADP.disability[2], profileValue: jordan.disabilityStatus }
   ];
 }
 
@@ -256,11 +256,11 @@ vm.runInNewContext(
   matcher
 );
 
-test("ADP selects: Zuzog's real values are picked, never a decline option", () => {
-  assert.equal(matcher.pick("gender", zuzog.gender, ADP.gender), "Man/Male");
-  assert.equal(matcher.pick("raceEthnicity", zuzog.raceEthnicity, ADP.race), "Asian (Not Hispanic or Latino)");
-  assert.equal(matcher.pick("veteranStatus", zuzog.veteranStatus, ADP.veteran), "I am not a protected veteran.");
-  assert.equal(matcher.pick("disabilityStatus", zuzog.disabilityStatus, ADP.disability), ADP.disability[2]);
+test("ADP selects: Jordan's real values are picked, never a decline option", () => {
+  assert.equal(matcher.pick("gender", jordan.gender, ADP.gender), "Man/Male");
+  assert.equal(matcher.pick("raceEthnicity", jordan.raceEthnicity, ADP.race), "Asian (Not Hispanic or Latino)");
+  assert.equal(matcher.pick("veteranStatus", jordan.veteranStatus, ADP.veteran), "I am not a protected veteran.");
+  assert.equal(matcher.pick("disabilityStatus", jordan.disabilityStatus, ADP.disability), ADP.disability[2]);
 });
 
 test("a decline profile value picks nothing (field left for the gate / user)", () => {

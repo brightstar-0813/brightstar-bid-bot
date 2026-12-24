@@ -43,7 +43,7 @@ function sameFileName(a, b) {
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   const shown = norm(a);
   const want = norm(b);
-  // Page text may put a label before the name on the same line ("Resume Zuzog_Resume.pdf").
+  // Page text may put a label before the name on the same line ("Resume Jordan_Resume.pdf").
   return Boolean(shown && want) && (shown === want || shown.endsWith(` ${want}`));
 }
 

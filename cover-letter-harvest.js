@@ -126,7 +126,7 @@ export function coverLetterProblem(text) {
   return coverLetterBodyProblem(text) || coverLetterCompleteness(text).reason;
 }
 
-/** Sign-off word + at most a name ("Best regards, Zuzog Labapek"); not "Best practices …". */
+/** Sign-off word + at most a name ("Best regards, Jordan Avery"); not "Best practices …". */
 const SHORT_SIGNOFF_RE =
   /^(sincerely|regards|best regards|kind regards|warm regards|best|respectfully|yours truly|thank you)\b\s*[,.!]?(?:\s+\S+){0,4}\s*$/i;
 
@@ -152,7 +152,7 @@ export function coverLetterEndsMidSentence(text) {
     .map((l) => l.replace(/\s+/g, " ").trim())
     .filter(Boolean);
   // A sign-off in the last lines ends the body: name / title / contact lines after it
-  // ("Zuzog Labapek | Senior Salesforce Engineer | …") are not prose.
+  // ("Jordan Avery | Senior Salesforce Engineer | …") are not prose.
   for (let j = lines.length - 1; j >= Math.max(0, lines.length - 8); j -= 1) {
     if (SHORT_SIGNOFF_RE.test(lines[j]) && !/^thank you\b/i.test(lines[j])) {
       lines.length = j;
@@ -163,7 +163,7 @@ export function coverLetterEndsMidSentence(text) {
   while (i >= 0 && (isLetterTailLine(lines[i]) || /\s\|\s/.test(lines[i]))) i -= 1;
   if (i < 0) return true;
   let last = lines[i];
-  // "… consideration. Sincerely, Zuzog Labapek" joined on one line.
+  // "… consideration. Sincerely, Jordan Avery" joined on one line.
   last = last.replace(/\s+(sincerely|best regards|kind regards|warm regards|regards|respectfully|yours truly)\b[,.!]?.{0,80}$/i, "");
   last = last.replace(/[*_~`]+$/g, "").trim();
   if (/[.!?…]["'”’)\]]*$/.test(last)) return false;

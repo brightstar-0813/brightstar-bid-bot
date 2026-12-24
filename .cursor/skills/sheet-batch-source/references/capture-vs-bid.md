@@ -20,7 +20,7 @@ Typical name: `US-SF-Jobs` (configurable via full sheet URL + `gid=`).
 
 ## Person bid tab
 
-Typical name: `{Firstname}-{TRACK}` (e.g. `Dirat-SF`) from active person `sheetTabName`.
+Typical name: `{Firstname}-{TRACK}` (e.g. `Jordan-SF`) from active person `sheetTabName`.
 
 | A | B | C | D | E | F | G | H |
 |---|---|---|---|---|---|---|---|

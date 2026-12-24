@@ -5,7 +5,7 @@ import { contactSizeClass } from "../templates/orange-banner.js";
 import { resumeJsonToHtml } from "../templates/index.js";
 
 const base = {
-  name: "Nuliluz Rumesi Vepuko Gonu",
+  name: "Morgan Blake Quinn Ellison",
   headline: "Salesforce Systems & Automation Engineer",
   phone: "5550100199",
   email: "jordanaveryexample@gmail.com",

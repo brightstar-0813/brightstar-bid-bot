@@ -28,7 +28,7 @@ Progressive disclosure:
 1. Capture bot (separate) **appends** jobs to a capture tab (e.g. `US-SF-Jobs`)
 2. Brightstar popup **Load from sheet** reads that tab into `all_us_jobs` / `job_queue`
 3. User reviews channel filter → **Start** (never auto-start on load)
-4. Ready / Applied / Bid mode write only to the **active person’s bid tab** (`Dirat-SF`, …)
+4. Ready / Applied / Bid mode write only to the **active person’s bid tab** (`Jordan-SF`, …)
 
 ## Ownership map
 

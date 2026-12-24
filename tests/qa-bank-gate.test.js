@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isBankableQa } from "../autofill-junk.js";
 
-// Real entries found in the Zuzog / Dirat banks on 2026-11-15.
+// Real entries found in two people's banks on 2026-11-15.
 const JUNK = [
   ["expv2 13", "ah0"],
   ["AspireIT Solutions", "Save Job"],

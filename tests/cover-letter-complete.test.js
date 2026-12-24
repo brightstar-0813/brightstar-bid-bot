@@ -48,12 +48,12 @@ test("a letter cut in its last sentence is not complete (#38 Exavalu)", () => {
 test("a finished letter passes, with or without a sign-off block and chips", () => {
   assert.equal(isCompleteCoverLetter(fullLetter), true);
   assert.equal(looksLikeCoverLetterBody(fullLetter), true);
-  const signed = `${fullLetter}\n\nSincerely,\nAvash Labapek\navash@example.com\nMake it shorter`;
+  const signed = `${fullLetter}\n\nSincerely,\nAvash Avery\navash@example.com\nMake it shorter`;
   assert.equal(isCompleteCoverLetter(signed), true);
-  const joined = fullLetter.replace(/consideration\.$/, "consideration. Sincerely, Zuzog Labapek");
+  const joined = fullLetter.replace(/consideration\.$/, "consideration. Sincerely, Jordan Avery");
   assert.equal(coverLetterEndsMidSentence(joined), false);
   assert.equal(isCompleteCoverLetter(`${fullLetter}\n:::`), true);
-  const titled = `${fullLetter}\n\nBest regards,\nAvash Labapek\nSenior Salesforce Engineer | Administrator | Certified Data Architect`;
+  const titled = `${fullLetter}\n\nBest regards,\nAvash Avery\nSenior Salesforce Engineer | Administrator | Certified Data Architect`;
   assert.equal(isCompleteCoverLetter(titled), true);
   assert.equal(looksLikeCoverLetterBody(titled), true);
   // A body line that merely starts with "Best" is prose, not a sign-off.

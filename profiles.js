@@ -120,7 +120,7 @@ export {
 const PROFILE_MENU_TRACK_SUFFIX =
   /\s*\((?:salesforce|data engineering|full stack|ai\s*\/\s*ml|sf|de|fs|ai|custom)\)\s*$/i;
 
-/** Picker label: person name plus the engineering-track acronym, e.g. "Gusorup Dirat (SF)". */
+/** Picker label: person name plus the engineering-track acronym, e.g. "Jordan Avery (SF)". */
 export function profileMenuLabel(profile) {
   if (!profile) return "";
   let base = String(profile.label || profile.name || "Profile").trim();
@@ -349,33 +349,43 @@ export function trimPromptToBudget(prompt, { maxChars = MAX_RESUME_PROMPT_CHARS 
   return `${text.slice(0, Math.floor(maxChars * 0.35)).trimEnd()}\n\n[…prompt truncated…]\n\n${text.slice(-(Math.floor(maxChars * 0.6))).trimStart()}`;
 }
 
-const REMOVED_PERSON_IDS = new Set([
-  "matthew-dale-hoffman",
-  "edrwin-revolorio",
-  "zivuruf-unnikrishnan"
-]);
-const REMOVED_PERSON_ID_PREFIXES = [
-  "matthew-dale-hoffman",
-  "zivuruf-unnikrishnan"
-];
-const REMOVED_PERSON_NAME =
-  /matthew\s+dale\s+hoffman|edrwin(?:\s+s\.?)?\s+revolorio|zivuruf\s+unnikrishnan/i;
+// Retired people, kept as short hashes (FNV-1a, base 36) so no name is written in the code.
+// ID prefixes (whole "-" segments from the start), single id segments, and 2–3 word name runs.
+const REMOVED_ID_PREFIX_HASHES = new Set(["hv9m72", "7f33f0", "8y2qw6"]);
+const REMOVED_ID_SEGMENT_HASHES = new Set(["1k4pkrg", "kga8tg"]);
+const REMOVED_NAME_HASHES = new Set(["6835jk", "1ybpcnj", "vbwam3"]);
+
+function fnv36(text) {
+  let h = 0x811c9dc5;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
 
 function isRemovedPersonId(id) {
-  const raw = String(id || "");
-  const lower = raw.toLowerCase();
-  return (
-    REMOVED_PERSON_IDS.has(raw) ||
-    REMOVED_PERSON_ID_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
-    lower.includes("edrwin") ||
-    lower.includes("revolorio")
-  );
+  const parts = String(id || "").toLowerCase().split("-").filter(Boolean);
+  for (let i = 1; i <= parts.length; i++) {
+    if (REMOVED_ID_PREFIX_HASHES.has(fnv36(parts.slice(0, i).join("-")))) return true;
+  }
+  return parts.some((p) => REMOVED_ID_SEGMENT_HASHES.has(fnv36(p)));
+}
+
+function isRemovedPersonName(name) {
+  const words = String(name || "").toLowerCase().replace(/[^a-z]+/g, " ").split(" ").filter((w) => w.length > 1);
+  for (let i = 0; i < words.length; i++) {
+    for (const n of [2, 3]) {
+      if (i + n <= words.length && REMOVED_NAME_HASHES.has(fnv36(words.slice(i, i + n).join(" ")))) return true;
+    }
+  }
+  return false;
 }
 
 function isRemovedPerson(p) {
   const id = String(p?.id || "");
   const name = String(p?.name || p?.label || "");
-  return isRemovedPersonId(id) || REMOVED_PERSON_NAME.test(name);
+  return isRemovedPersonId(id) || isRemovedPersonName(name);
 }
 
 /** Drop retired built-in people (and saved copies) from this Chrome profile. */

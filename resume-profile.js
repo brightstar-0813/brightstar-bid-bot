@@ -352,14 +352,14 @@ export function resumeFilePrefixFromName(name) {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  // Prefer last name so Applications-Dirat matches built-in convention.
+  // Prefer last name so Applications-Avery matches built-in convention.
   const tokenSource = parts.length > 1 ? parts[parts.length - 1] : parts[0] || "";
   const token = tokenSource.replace(/[^A-Za-z0-9]/g, "");
   return token ? `${token}_Resume` : "Applicant_Resume";
 }
 
 /**
- * Bare "Resume" / empty is not a configured prefix — built-ins use Dirat_Resume etc.
+ * Bare "Resume" / empty is not a configured prefix — built-ins use Avery_Resume etc.
  * After stripping a trailing _Resume, there must still be a name token.
  */
 export function isGenericResumeFilePrefix(prefix) {
@@ -448,7 +448,7 @@ function cleanPathSegment(seg) {
 /**
  * chrome.downloads only accepts paths relative to the Downloads folder.
  * Absolute Windows/Unix paths are rejected (Chrome then saves as "download").
- * Allows nested routes such as BrightstarBids/Dirat (max 4 segments).
+ * Allows nested routes such as BrightstarBids/Avery (max 4 segments).
  */
 export function normalizeDownloadsRelativeDir(raw, fallback = "Applications") {
   let s = String(raw || "")

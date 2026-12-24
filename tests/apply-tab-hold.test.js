@@ -18,7 +18,7 @@ const paused = {
   csvRow: 189,
   company: "The Home Depot",
   status: "done",
-  jobDir: "Zuzog-SF/189 - The Home Depot - Salesforce Developer",
+  jobDir: "Jordan-SF/189 - The Home Depot - Salesforce Developer",
   jdLink: "https://homedepot.wd5.myworkdayjobs.com/job/189",
   applied: false,
   applyAttempted: true,

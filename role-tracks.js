@@ -1,3 +1,4 @@
+import LOCAL_PEOPLE from "./people/index.js";
 import { PROMPT as sfSeniorPrompt } from "./prompts/sf-senior.js";
 import { PROMPT as deSeniorPrompt } from "./prompts/de-senior.js";
 import { PROMPT as fsSeniorPrompt } from "./prompts/fs-senior.js";
@@ -362,40 +363,17 @@ export function jdRequiredSkills(jdText, roleTrack = "sf") {
   return catalog.filter((p) => p.re.test(jd));
 }
 
+/** Track of each built-in person (people/<id>/person.json), for saved copies without a roleTrack. */
+const BUILTIN_TRACK_BY_ID = new Map(
+  (Array.isArray(LOCAL_PEOPLE) ? LOCAL_PEOPLE : [])
+    .filter((p) => p?.id && p?.roleTrack)
+    .map((p) => [String(p.id), String(p.roleTrack)])
+);
+
 export function resolveRoleTrackForPerson(person) {
   if (person?.roleTrack) return normalizeRoleTrackId(person.roleTrack);
-  const id = String(person?.id || "");
-  if (
-    id === "fofare-lilobin-de" ||
-    id === "kutiti-kamodo-de" ||
-    id === "nedut-disu" ||
-    id === "duzukaz-mogus" ||
-    id === "pisozif-talo" ||
-    id === "tirekit-gozofim" ||
-    id === "sabe-fozu" ||
-    id === "malasoz" ||
-    id === "puzal-bosuni" ||
-    id === "posudes" ||
-    id === "lezura-kuboduf-de" ||
-    id === "vepalug"
-  ) {
-    return "de";
-  }
-  if (id === "momini-lezetuv") {
-    return "ai";
-  }
-  if (
-    id === "zuzeger" ||
-    id === "zivuruf-ledomag" ||
-    id === "nuliluz-gonu" ||
-    id === "peverer" ||
-    id === "dazevas" ||
-    id === "fofare-lilobin" ||
-    id === "kutiti-kamodo"
-  ) {
-    return "sf";
-  }
-  return "sf";
+  const builtin = BUILTIN_TRACK_BY_ID.get(String(person?.id || ""));
+  return builtin ? normalizeRoleTrackId(builtin) : "sf";
 }
 
 /**

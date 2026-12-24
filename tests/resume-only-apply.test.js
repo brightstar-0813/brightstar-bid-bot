@@ -16,8 +16,8 @@ import {
   uploadDocsApplyDecision
 } from "../resume-only-apply.js";
 
-const resume = { fileName: "Labapek_Resume.pdf", base64: "JVBERi0=" };
-const cover = { fileName: "Labapek_Cover Letter.pdf", base64: "JVBERi0=" };
+const resume = { fileName: "Avery_Resume.pdf", base64: "JVBERi0=" };
+const cover = { fileName: "Avery_Cover Letter.pdf", base64: "JVBERi0=" };
 
 test("setting apply_without_cover_letter defaults to on; only false turns it off", () => {
   assert.equal(isApplyWithoutCoverEnabled({}), true);
@@ -41,7 +41,7 @@ test("both PDFs → normal apply; cover slot holding a resume counts as no cover
   });
   const swapped = uploadDocsApplyDecision({
     resume,
-    coverLetter: { fileName: "Labapek_Resume.pdf", base64: "JVBERi0=" }
+    coverLetter: { fileName: "Avery_Resume.pdf", base64: "JVBERi0=" }
   });
   assert.equal(swapped.apply, true);
   assert.equal(swapped.resumeOnly, true);

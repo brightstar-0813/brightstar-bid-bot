@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { extractSpreadsheetGid, extractSpreadsheetId } from "../sheets.js";
 import { captureRowToJob, captureRowsToJobs } from "../sheet-jobs.js";
 
+// Obviously fake id of the real 44-char shape (built at runtime, so no id-shaped URL sits in the source).
+const FAKE_SHEET_ID = `1${"A".repeat(43)}`;
+const FAKE_SHEET_URL = `https://docs.google.com/spreadsheets/d/${FAKE_SHEET_ID}/edit?gid=1039755249#gid=1039755249`;
+
 test("extractSpreadsheetGid reads ?gid= and #gid=", () => {
   assert.equal(
     extractSpreadsheetGid(
-      "https://docs.google.com/spreadsheets/d/1UCHuLKjnEDvH-Q8NYBvspmyts0evq2lfT5ZQF_djmcE/edit?gid=1039755249#gid=1039755249"
+      FAKE_SHEET_URL
     ),
     "1039755249"
   );
@@ -23,9 +27,9 @@ test("extractSpreadsheetGid reads ?gid= and #gid=", () => {
 test("extractSpreadsheetId still works on capture URLs with gid", () => {
   assert.equal(
     extractSpreadsheetId(
-      "https://docs.google.com/spreadsheets/d/1UCHuLKjnEDvH-Q8NYBvspmyts0evq2lfT5ZQF_djmcE/edit?gid=1039755249#gid=1039755249"
+      FAKE_SHEET_URL
     ),
-    "1UCHuLKjnEDvH-Q8NYBvspmyts0evq2lfT5ZQF_djmcE"
+    FAKE_SHEET_ID
   );
 });
 

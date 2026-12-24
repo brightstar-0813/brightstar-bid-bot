@@ -29,7 +29,7 @@ test("state names and codes normalize to the code", () => {
   assert.equal(normalizeUsState("Calabarzon"), "");
 });
 
-test("residency: requirement wording names the state (Dirat queue rows 52, 79, 87, 108, 109)", () => {
+test("residency: requirement wording names the state", () => {
   assert.deepEqual(
     detectRequiredResidencyStates({ title: "Sr. Salesforce Developer | Applicant Must Be Current WI Resident | No C2C" }),
     ["WI"]

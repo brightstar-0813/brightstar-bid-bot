@@ -36,6 +36,6 @@ test("other placeholders do not map", () => {
 });
 
 test("fullName falls back to the profile's name when first/last are empty", () => {
-  assert.equal(rs.resolve({ name: "Zuzog Labapek" }, "fullName"), "Zuzog Labapek");
-  assert.equal(rs.resolve({ firstName: "Zuzog", lastName: "Labapek", name: "X" }, "fullName"), "Zuzog Labapek");
+  assert.equal(rs.resolve({ name: "Jordan Avery" }, "fullName"), "Jordan Avery");
+  assert.equal(rs.resolve({ firstName: "Jordan", lastName: "Avery", name: "X" }, "fullName"), "Jordan Avery");
 });

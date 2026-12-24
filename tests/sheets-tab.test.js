@@ -18,7 +18,7 @@ import {
 } from "../sheets.js";
 
 test("sanitizeSheetTabName strips illegal Google Sheets characters", () => {
-  assert.equal(sanitizeSheetTabName("Disavu / Dirat?"), "Disavu Dirat");
+  assert.equal(sanitizeSheetTabName("Dandre / Hollis?"), "Dandre Hollis");
   assert.equal(sanitizeSheetTabName("A\\B*C[D]"), "A B C D");
 });
 
@@ -30,12 +30,12 @@ test("sanitizeSheetTabName trims and caps length", () => {
 
 test("defaultSheetTabNameForPerson uses Firstname-TRACK", () => {
   assert.equal(
-    defaultSheetTabNameForPerson({ label: "Zivuruf Ledomag", name: "Zivuruf Ledomag", roleTrack: "sf" }),
-    "Zivuruf-SF"
+    defaultSheetTabNameForPerson({ label: "Riley Hartwell", name: "Riley Hartwell", roleTrack: "sf" }),
+    "Riley-SF"
   );
   assert.equal(
-    defaultSheetTabNameForPerson({ name: "Kutiti Kamodo", roleTrack: "de" }),
-    "Kutiti-DE"
+    defaultSheetTabNameForPerson({ name: "Taylor Brooks", roleTrack: "de" }),
+    "Taylor-DE"
   );
   assert.equal(defaultSheetTabNameForPerson({ name: "Edrwin" }), "Edrwin-SF");
   assert.equal(defaultSheetTabNameForPerson({}), "Profile-SF");
@@ -44,21 +44,21 @@ test("defaultSheetTabNameForPerson uses Firstname-TRACK", () => {
 test("resolveSheetTabNameForPerson keeps explicit tabs, regenerates full-name leftovers", () => {
   assert.equal(
     resolveSheetTabNameForPerson({
-      label: "Zivuruf Ledomag",
-      name: "Zivuruf Ledomag",
+      label: "Riley Hartwell",
+      name: "Riley Hartwell",
       roleTrack: "sf",
-      sheetTabName: "Zivuruf-SF"
+      sheetTabName: "Riley-SF"
     }),
-    "Zivuruf-SF"
+    "Riley-SF"
   );
   assert.equal(
     resolveSheetTabNameForPerson({
-      label: "Zivuruf Ledomag",
-      name: "Zivuruf Ledomag",
+      label: "Riley Hartwell",
+      name: "Riley Hartwell",
       roleTrack: "sf",
-      sheetTabName: "Zivuruf Ledomag"
+      sheetTabName: "Riley Hartwell"
     }),
-    "Zivuruf-SF"
+    "Riley-SF"
   );
   assert.equal(
     resolveSheetTabNameForPerson({

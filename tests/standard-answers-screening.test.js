@@ -58,7 +58,7 @@ test("content/autofill.js uses the same rule (Ashby yes/no groups, checkboxes, s
 });
 
 test("every profile answers consent Yes unless its extras say otherwise", () => {
-  const info = personToApplicantInfo({ name: "Zuzog Labapek" });
+  const info = personToApplicantInfo({ name: "Jordan Avery" });
   assert.equal(info.backgroundCheckConsent, "yes");
   assert.equal(info.drugTestConsent, "yes");
   const own = personToApplicantInfo({ name: "X Y", autofillExtras: { "drug test": "No" } });

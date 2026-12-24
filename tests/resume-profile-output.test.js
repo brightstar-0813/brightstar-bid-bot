@@ -19,30 +19,30 @@ test("resumeFilePrefixFromName uses last name token", () => {
   assert.equal(resumeFilePrefixFromName(""), "Applicant_Resume");
 });
 
-test("bare Resume is generic; Dirat_Resume is not", () => {
+test("bare Resume is generic; Hollis_Resume is not", () => {
   assert.equal(isGenericResumeFilePrefix(""), true);
   assert.equal(isGenericResumeFilePrefix("Resume"), true);
   assert.equal(isGenericResumeFilePrefix("_Resume"), true);
-  assert.equal(isGenericResumeFilePrefix("Dirat_Resume"), false);
+  assert.equal(isGenericResumeFilePrefix("Hollis_Resume"), false);
   assert.equal(isGenericResumeFilePrefix("Garcia"), false);
 });
 
 test("normalizeResumeFilePrefix upgrades bare Resume from person name", () => {
-  assert.equal(normalizeResumeFilePrefix("Resume", "Zivuruf Kumar"), "Kumar_Resume");
-  assert.equal(normalizeResumeFilePrefix("Dirat_Resume", "Other"), "Dirat_Resume");
+  assert.equal(normalizeResumeFilePrefix("Resume", "Riley Kumar"), "Kumar_Resume");
+  assert.equal(normalizeResumeFilePrefix("Hollis_Resume", "Other"), "Hollis_Resume");
   assert.equal(normalizeResumeFilePrefix("", "Maria Garcia"), "Garcia_Resume");
 });
 
 test("outputDirFromPerson prefers sheet tab, then Applications-{Token}", () => {
-  assert.equal(outputDirFromPerson({ resumeFilePrefix: "Dirat_Resume" }), "Applications-Dirat");
+  assert.equal(outputDirFromPerson({ resumeFilePrefix: "Hollis_Resume" }), "Applications-Hollis");
   assert.equal(
-    outputDirFromPerson({ resumeFilePrefix: "Resume", name: "Zivuruf Kumar" }),
+    outputDirFromPerson({ resumeFilePrefix: "Resume", name: "Riley Kumar" }),
     "Applications-Kumar"
   );
   assert.equal(outputDirFromPerson({ name: "Ada Lovelace" }), "Applications-Lovelace");
   assert.equal(
-    outputDirFromPerson({ sheetTabName: "Dirat-SF", resumeFilePrefix: "Dirat_Resume" }),
-    "Dirat-SF"
+    outputDirFromPerson({ sheetTabName: "Hollis-SF", resumeFilePrefix: "Hollis_Resume" }),
+    "Hollis-SF"
   );
 });
 
@@ -60,8 +60,8 @@ test("normalizeDownloadsRelativeDir rejects absolute paths", () => {
     "Applications-Pat"
   );
   assert.equal(
-    normalizeDownloadsRelativeDir("C:/Users/me/Downloads/BrightstarBids/Dirat"),
-    "BrightstarBids/Dirat"
+    normalizeDownloadsRelativeDir("C:/Users/me/Downloads/BrightstarBids/Hollis"),
+    "BrightstarBids/Hollis"
   );
   assert.equal(
     normalizeDownloadsRelativeDir("D:\\Work\\JobHunting\\Applications-Custom\\x"),
@@ -73,38 +73,38 @@ test("normalizeDownloadsRelativeDir rejects absolute paths", () => {
 });
 
 test("resolveOutputDirForPerson uses sheet tab as the single save folder", () => {
-  assert.equal(joinDownloadsRelativeDirs("BrightstarBids", "Applications-Dirat"), "BrightstarBids/Applications-Dirat");
+  assert.equal(joinDownloadsRelativeDirs("BrightstarBids", "Applications-Hollis"), "BrightstarBids/Applications-Hollis");
   assert.equal(
     resolveOutputDirForPerson(
-      { resumeFilePrefix: "Dirat_Resume", outputDir: "", sheetTabName: "Dirat-SF" },
+      { resumeFilePrefix: "Hollis_Resume", outputDir: "", sheetTabName: "Hollis-SF" },
       { saveRoot: "BrightstarBids" }
     ),
-    "Dirat-SF"
+    "Hollis-SF"
   );
   assert.equal(
-    resolveOutputDirForPerson({ outputDir: "TeamA/Dirat" }, { saveRoot: "BrightstarBids" }),
-    "TeamA/Dirat"
+    resolveOutputDirForPerson({ outputDir: "TeamA/Hollis" }, { saveRoot: "BrightstarBids" }),
+    "TeamA/Hollis"
   );
   assert.equal(
-    resolveOutputDirForPerson({ resumeFilePrefix: "Dirat_Resume", outputDir: "" }),
-    "Applications-Dirat"
+    resolveOutputDirForPerson({ resumeFilePrefix: "Hollis_Resume", outputDir: "" }),
+    "Applications-Hollis"
   );
 });
 
 test("outputDirFromPerson prefers custom outputDir over sheet tab", () => {
   assert.equal(
     outputDirFromPerson({
-      outputDir: "TeamA/Dirat",
-      sheetTabName: "Dirat-SF",
-      resumeFilePrefix: "Dirat_Resume"
+      outputDir: "TeamA/Hollis",
+      sheetTabName: "Hollis-SF",
+      resumeFilePrefix: "Hollis_Resume"
     }),
-    "TeamA/Dirat"
+    "TeamA/Hollis"
   );
 });
 
 test("isGenericApplicationsDir detects bare Applications only", () => {
   assert.equal(isGenericApplicationsDir("Applications"), true);
-  assert.equal(isGenericApplicationsDir("Applications-Dirat"), false);
-  assert.equal(isGenericApplicationsDir("BrightstarBids/Dirat"), false);
+  assert.equal(isGenericApplicationsDir("Applications-Hollis"), false);
+  assert.equal(isGenericApplicationsDir("BrightstarBids/Hollis"), false);
   assert.equal(isGenericApplicationsDir(""), true);
 });

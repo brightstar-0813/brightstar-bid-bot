@@ -20,7 +20,7 @@ const handSkipped = {
   company: "DaVita",
   title: "Salesforce Developer",
   status: "done",
-  jobDir: "Zuzog-SF/179 - DaVita - Salesforce Developer",
+  jobDir: "Jordan-SF/179 - DaVita - Salesforce Developer",
   jdLink: "https://careers.davita.com/job/123",
   applied: false,
   applyAttempted: true,

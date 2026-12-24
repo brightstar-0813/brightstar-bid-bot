@@ -4,8 +4,8 @@ import { isCoverLetterTextQuestion, pickRowCoverText } from "../cover-letter-sou
 import { isBankableQa, shouldExcludeFromAiAndBank } from "../autofill-junk.js";
 import { activeRowContextPatch } from "../autofill-job-context.js";
 
-const marlabsDir = "Zuzog-SF/92_11-29_Marlabs LLC-Salesforce Solution Architect";
-const exavaluDir = "Zuzog-SF/38_11-29_Exavalu-Sr. Salesforce Developer";
+const marlabsDir = "Jordan-SF/92_11-29_Marlabs LLC-Salesforce Solution Architect";
+const exavaluDir = "Jordan-SF/38_11-29_Exavalu-Sr. Salesforce Developer";
 const marlabsLetter = "Dear Marlabs Hiring Team,\n\nI lead Salesforce architecture work.\n\nThank you for your consideration.";
 const yogaLetter = "Dear Yoga Alliance Hiring Team,\n\nYoga Alliance's focus on supporting a global community";
 
@@ -37,7 +37,7 @@ test("row-scoped: only this row's own letter is used (#92 never gets #38's)", ()
   const mislabeled = { csvRow: 92, jobDir: exavaluDir, coverText: yogaLetter };
   assert.equal(pickRowCoverText(mislabeled, { csvRow: 92, jobDir: marlabsDir }), "");
   // Same row number, older build in another folder (rebuilt row) → not used.
-  const olderBuild = { csvRow: 92, jobDir: "Zuzog-SF/92_11-15_Yoga Alliance-Salesforce Developer", coverText: yogaLetter };
+  const olderBuild = { csvRow: 92, jobDir: "Jordan-SF/92_11-15_Yoga Alliance-Salesforce Developer", coverText: yogaLetter };
   assert.equal(pickRowCoverText(olderBuild, { csvRow: 92, jobDir: marlabsDir }), "");
 });
 

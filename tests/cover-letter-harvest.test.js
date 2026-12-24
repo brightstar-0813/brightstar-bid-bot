@@ -28,7 +28,7 @@ const taproot = [
 ].join("\n\n");
 
 const resumeJson = JSON.stringify({
-  name: "Gusorup Dirat",
+  name: "D'Andre Hollis",
   experience: [{ company: "Culligan", title: "Architect", bullets: ["Revenue Cloud"] }],
   technicalSummary: ["Apex", "LWC"],
   certifications: ["PD1"]
@@ -47,7 +47,7 @@ test("keeps the letter and drops a leading resume JSON object", () => {
   assert.match(letter, /^At Culligan International/);
   assert.equal(/"experience"\s*:/.test(letter), false);
   assert.equal(/"technicalSummary"\s*:/.test(letter), false);
-  assert.equal(letter.includes("Gusorup Dirat"), false);
+  assert.equal(letter.includes("D'Andre Hollis"), false);
 });
 
 test("still accepts a Dear Hiring Manager letter", () => {
@@ -142,7 +142,7 @@ function node({ role = "", roleAttr = "data-message-author-role", testid = "", t
 
 test("keeps a finished letter on a turn that also contains the user prompt", () => {
   const resume = JSON.stringify({
-    name: "Gusorup Dirat",
+    name: "D'Andre Hollis",
     experience: [{ company: "Culligan", title: "Architect", bullets: ["Revenue Cloud"] }],
     technicalSummary: ["Apex"],
     certifications: ["PD1"]

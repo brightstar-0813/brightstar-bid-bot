@@ -17,21 +17,21 @@ Each person has a default **engineering track** that selects the resume engine, 
 
 | Track | Roles |
 |-------|--------|
-| **SF** | Salesforce (built-in Gusorup / Zivuruf Ledomag presets + generic SF template) |
+| **SF** | Salesforce (built-in SF presets + generic SF template) |
 | **DE** | Data Engineering — Snowflake, dbt, Airflow, Kafka, etc. |
 | **FS** | Full Stack — React, Node.js, TypeScript, cloud, CI/CD |
 | **AI** | AI / ML Evaluation — LLM quality, eval pipelines, Python/SQL |
 
 - Set **Engineering track** under **Active person** (top of Section 1). It applies immediately to **CSV batch** and **manual one-off** runs — prompts and ATS engine switch for the session.
 - Click **Save person** to persist the track and prompts as that person’s default. Changing track without saving is session-only (safe for experiments).
-- Built-in Salesforce presets (Gusorup / Zivuruf Ledomag) keep their embedded SF prompts when track is SF; other tracks use the matching track template at runtime.
+- Built-in Salesforce presets keep their embedded SF prompts when track is SF; other tracks use the matching track template at runtime.
 
 After each resume build, calculate a local **ATS match score (0–100)** from JD keywords, title alignment, domain products (Salesforce, data tools, stack, or AI tools depending on track), experience evidence, and resume structure; hover its queue badge for the breakdown
 - Saves under `Downloads / Applications-{Person} / [N] - [Company] - [Title] /` (only these three files):
   - `jd.txt`
   - `[Name]_Resume.pdf` (US senior templates — ATS, Silicon Valley, consulting, NYC finance, executive)
   - `[Name]_Cover Letter.pdf` (body + signature only — no top header block)
-  - `N` = CSV data row number (1 = first job after the header); `[Name]` from the person / PDF prefix (e.g. Zivuruf)
+  - `N` = CSV data row number (1 = first job after the header); `[Name]` from the person / PDF prefix (e.g. Jordan)
 - **Apply assist**: Open job URL, reveal saved files, autofill name/email/phone/LinkedIn on the application page
 - Manual one-off job still available (also auto — no JSON paste)
 
@@ -217,21 +217,21 @@ The **Manual one-off** form also remembers whether it was expanded, and collapse
 ## Output folder naming
 
 ```
-Downloads / Dirat-SF / 16_9-29_Acme Inc-Senior Salesforce Developer /
+Downloads / Jordan-SF / 16_9-29_Acme Inc-Senior Salesforce Developer /
   jd.txt
-  Dirat_Resume.pdf
-  Dirat_Cover Letter.pdf
+  Avery_Resume.pdf
+  Avery_Cover Letter.pdf
 ```
 
 Manual bid / profile apply omit the row and use the date only:
 
 ```
-Downloads / Dirat-SF / 9-29_Synthires-Salesforce Specialist /
+Downloads / Jordan-SF / 9-29_Synthires-Salesforce Specialist /
   jd.txt
-  Dirat_Resume.pdf
+  Avery_Resume.pdf
 ```
 
-The output folder follows the active person (sheet tab / person folder, e.g. `Dirat-SF`). Legacy `Resume Applications` and `Applications-*` folders are still found for Apply.
+The output folder follows the active person (sheet tab / person folder, e.g. `Jordan-SF`). Legacy `Resume Applications` and `Applications-*` folders are still found for Apply.
 
 ## Notes
 
@@ -263,7 +263,7 @@ Jobs queue can load from **CSV** or a **Google Sheet** capture tab (e.g. `US-SF-
 1. Toggle **Load from → Google Sheet**
 2. Paste the full edit URL of that tab (include `gid=` so the correct tab is selected)
 3. Click **Load from sheet** — review the queue, then **Start** (never auto-starts)
-4. Ready/Applied still write to the **active person’s** tab (`Dirat-SF`, etc.), not back onto the capture tab
+4. Ready/Applied still write to the **active person’s** tab (`Jordan-SF`, etc.), not back onto the capture tab
 
 Uses the same Apps Script **Web App URL**. After updating `apps-script/Code.gs`, redeploy so **`listCaptureJobs`** is live. Do not use Sync/`listRows` on capture tabs — that path mutates bid-tracking layout and can delete the JD column.
 

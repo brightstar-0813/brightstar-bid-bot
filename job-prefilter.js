@@ -4,7 +4,7 @@
  * answer; nothing here opens a tab or calls the network. Rows that fail are marked skipped
  * (with the reason) by the batch, never deleted.
  *
- * Calibrated on the Dirat SF queue (2026-11-22): Wisconsin-resident Dice rows, "(m/f/d)" and
+ * Calibrated on an SF queue (2026-11-22): Wisconsin-resident Dice rows, "(m/f/d)" and
  * "(all genders)" German postings, Jobgether "Remote from:" lists. Known false positives it must
  * NOT trip on: California privacy notices ("California residents should read…"), salary notes
  * ("for residents of the United States only"), "US or Canada", "not eligible for relocation

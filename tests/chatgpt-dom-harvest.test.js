@@ -113,7 +113,7 @@ function buildDoc(children) {
 
 const head = [
   "{",
-  '  "name": "D\'Mario Dirat",',
+  '  "name": "D\'Mario Hollis",',
   '  "experience": [',
   "    {",
   '      "company": "Culligan",'
@@ -157,7 +157,7 @@ test("flags a bullets-only viewport and a few characters", () => {
 
 test("does not flag a payload that already has name and experience", () => {
   const full = JSON.stringify({
-    name: "Gusorup Dirat",
+    name: "D'Andre Hollis",
     experience: [{ company: "Culligan", bullets: ["Supported software development"] }]
   });
   assert.equal(domTextLooksIncomplete(full), false);
@@ -220,7 +220,7 @@ test("treats an overflow JSON fragment as a code scroller", () => {
 
 test("reads a resume turn that has no data-message-author-role", () => {
   const json = JSON.stringify({
-    name: "Gusorup Dirat",
+    name: "D'Andre Hollis",
     experience: [{ company: "Culligan", bullets: ["Supported software development and delivery"] }]
   });
   const doc = buildDoc([

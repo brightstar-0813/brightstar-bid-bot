@@ -15,14 +15,14 @@ const EXPECTED_BULLET_COUNTS = [
   { match: /scholastic/i, count: 4 },
   { match: /vonage/i, count: 4 },
   { match: /forefront/i, count: 4 },
-  // Gusorup Dirat — deep on the three senior roles; short floors on the 2014 internships
+  // Built-in SF person 1 — deep on the three senior roles; short floors on the 2014 internships
   { match: /culligan/i, count: 10 },
   { match: /fusion\s*academy/i, count: 9 },
   { match: /hexarmor/i, count: 10 },
   { match: /christian\s*reformed\s*church/i, count: 6 },
   { match: /bostwick\s*lake/i, count: 2 },
   { match: /wolverine\s*world\s*wide/i, count: 2 },
-  // Zivuruf Ledomag
+  // Built-in SF person 2
   { match: /taproot/i, count: 10 },
   { match: /deloitte/i, count: 10 },
   { match: /^salesforce$/i, count: 3 },

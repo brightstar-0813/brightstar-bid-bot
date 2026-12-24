@@ -11,7 +11,7 @@ import {
 import { contactLine, linkedInDisplay } from "../templates/shared.js";
 
 function resumeWithEducation(eduBody) {
-  return `KUGOL GIVEDIR DE LILOBIN
+  return `DREW ELLIOTT DE SANTANA
 SENIOR SALESFORCE SPECIALIST
 Paulista, Pernambuco, Brazil | jztrertvnghnr1757v@gmail.com
 
@@ -35,9 +35,9 @@ Salesforce Clouds: Sales Cloud, Service Cloud
 
 test("title-first pipe meta roles keep company, location, project, and five jobs", () => {
   const dash = "\u2013";
-  const text = `Lezura de Kuboduf
+  const text = `Casey de Rivera
 Senior Data Engineer | Azure Databricks Engineer | Cloud Data Platforms
-Paulista, Pernambuco, Brazil | +55 81 95550199 | lezura.example201@gmail.com | LinkedIn
+Paulista, Pernambuco, Brazil | +55 81 95550199 | casey.example201@gmail.com | LinkedIn
 Professional Summary
 Senior Data Engineer with nearly 10 years of experience in backend development and data engineering.
 Technical Skills
@@ -75,11 +75,11 @@ Federal University of Pernambuco (UFPE) | Recife, Pernambuco, Brazil
 March 2014 ${dash} December 2017
 `;
   const data = plainTextToResumeData(text);
-  assert.equal(data.name, "Lezura de Kuboduf");
+  assert.equal(data.name, "Casey de Rivera");
   assert.match(data.headline, /Senior Data Engineer/i);
   assert.match(data.location, /Paulista,\s*Pernambuco,\s*Brazil/i);
   assert.match(data.phone, /\+55/);
-  assert.equal(data.email, "lezura.example201@gmail.com");
+  assert.equal(data.email, "casey.example201@gmail.com");
   assert.equal(data.experience.length, 5);
 
   const expected = [
@@ -463,7 +463,7 @@ Record-Triggered Flows, Screen Flows`)
 test("preview HTML annotates editable paths and applyPathEdits round-trips", async () => {
   const { applyPathEdits } = await import("../templates/shared.js");
   const { sampleResumeForPerson } = await import("../templates/preview-sample.js");
-  const data = sampleResumeForPerson({ name: "Gusorup Dirat" });
+  const data = sampleResumeForPerson({ name: "D'Andre Hollis" });
   const html = resumeJsonToHtml(data, "ats-modern");
   assert.match(html, /data-bs-path="name"/);
   assert.match(html, /data-bs-path="profile"/);
@@ -562,7 +562,7 @@ test("contact line: phone, email, location, and LinkedIn on one row", () => {
   assert.match(line, /white-space:nowrap/);
   const orange = resumeJsonToHtml(
     {
-      name: "Nuliluz Rumesi Vepuko Gonu",
+      name: "Morgan Blake Quinn Ellison",
       headline: "Senior Salesforce Developer",
       phone: "5550100199",
       email: "jordanaveryexample@gmail.com",
@@ -666,7 +666,7 @@ test("retired template ids resolve to a kept layout", () => {
 });
 
 test("Salesforce Certifications heading parses all cert bullets (not into Education)", () => {
-  const text = `# LEZURA NIKIGO DE KUBODUF
+  const text = `# CASEY MARSH DE RIVERA
 **Senior Salesforce UI Developer | LWC | Apex | Visualforce**
 
 ## EDUCATION
@@ -745,7 +745,7 @@ Lead Developer
 });
 
 test("core technical skills stays out of the summary and keeps a wrapped category", () => {
-  const text = `Zivuruf Ledomag
+  const text = `Riley Hartwell
 Senior Salesforce Technical Architect
 Round Rock, Texas, United States | bjtwpfbc225@outlook.com
 

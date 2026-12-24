@@ -114,7 +114,7 @@ Do not change without an explicit product decision:
 9. Bad row: retry once → `failed` → continue batch.
 10. Never commit `.env` / secrets.
 11. After code changes, remind: **Reload** unpacked extension on `chrome://extensions`.
-12. **PDF output:** custom people must get `LastName_Resume` (never bare `Resume`). Save folder under Downloads defaults to the person's **sheet tab name** (e.g. `Dirat-SF`); fallback is `Applications-{Token}`. Source of truth is the active person (`resume-profile.js` + `syncActivePersonOutputContext`); do not freeze batch on generic `Applications` or absolute paths (Chrome saves those as `download`).
+12. **PDF output:** custom people must get `LastName_Resume` (never bare `Resume`). Save folder under Downloads defaults to the person's **sheet tab name** (e.g. `Jordan-SF`); fallback is `Applications-{Token}`. Source of truth is the active person (`resume-profile.js` + `syncActivePersonOutputContext`); do not freeze batch on generic `Applications` or absolute paths (Chrome saves those as `download`).
 13. **Custom profile parity:** Save-as-mine copies the master resume and employers. A custom resume prompt is optional and, when it includes `{JD}`, replaces the track default (`resetEeo` ≠ `resetPrompts`); person template + sheet config are isolated; `last_resume_json` is scoped by `profileId`; queue rows get `profileId` on ingest/Start.
 14. **Profile apply (1-click / site profile):** Manual Bid **Log apply** saves `jd.txt` only and marks sheet **Applied** with bid mode `Profile apply` (`bidSource: profile-apply`). Never auto-clicks 1-Click Apply; never generates resume/cover PDFs.
 
@@ -153,7 +153,7 @@ Do not change without an explicit product decision:
 ### Tracks / prompts / scoring
 
 1. New track: `ROLE_TRACK_IDS` + catalogs + defaults in `role-tracks.js` + `prompts/*`.
-2. Each engineering track has one default resume prompt. A profile overrides it only when the Setup tab has a custom resume prompt that includes `{JD}`. Built-in profiles store career facts in `masterResume`, not a resume prompt, except Nedut Disu (`prompts/nedut-de.js`) and Sabe Fozu (`prompts/sabe-de.js`), whose shipped defaults sit on `promptTemplate`. The top resume rule is that most JD skills appear in both the skills section and the experience bullets, in the JD's exact spelling, as natural work. On SF and DE, a JD tool missing from the master resume is still written that way at a real employer, using a fitting bank pattern. Bank companies and their published metrics are not copied.
+2. Each engineering track has one default resume prompt. A profile overrides it only when the Setup tab has a custom resume prompt that includes `{JD}`. Built-in profiles store career facts in `masterResume`, not a resume prompt, except people whose folder has a `prompt.md` (`people/<id>/prompt.md`), whose shipped default sits on `promptTemplate`. The top resume rule is that most JD skills appear in both the skills section and the experience bullets, in the JD's exact spelling, as natural work. On SF and DE, a JD tool missing from the master resume is still written that way at a real employer, using a fitting bank pattern. Bank companies and their published metrics are not copied.
 3. ATS score stays local and track-aware (`ats-score.js`).
 
 ## Verify

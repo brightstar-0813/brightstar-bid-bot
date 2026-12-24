@@ -38,7 +38,6 @@ export const DEFAULT_TEMPLATE_ID = atsModernTemplate.id;
 
 /** Old ids kept so saved people still resolve after renames. */
 const TEMPLATE_ID_ALIASES = {
-  "zivuruf-classic": "ats-modern",
   "ruled-sans": "ats-modern",
   "classic-blue": "ats-modern",
   "modern-timeline": "modern-sans",

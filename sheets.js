@@ -53,7 +53,7 @@ export function personSheetFirstNameToken(person = {}) {
 }
 
 /**
- * Default tab / Downloads folder: [Firstname]-[TRACK] (e.g. Zivuruf-SF, Kugol-DE).
+ * Default tab / Downloads folder: [Firstname]-[TRACK] (e.g. Jordan-SF, Alex-DE).
  */
 export function defaultSheetTabNameForPerson(person = {}) {
   const track = normalizeRoleTrackId(person?.roleTrack).toUpperCase();
@@ -274,7 +274,7 @@ async function postSheetWebApp(webAppUrl, payload) {
     let response;
     let text = "";
     // The web app runs "as me, anyone can access": no Google cookies needed. Sending them made the
-    // Apps Script redirect hang forever in a profile with several Google logins (Dirat, 2026-12-03),
+    // Apps Script redirect hang forever in a profile with several Google logins (2026-12-03),
     // and the load sat on "Checking Google Sheet…" with no timeout.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SHEET_FETCH_TIMEOUT_MS);

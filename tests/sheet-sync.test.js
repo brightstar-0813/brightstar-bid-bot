@@ -33,11 +33,11 @@ const readyRow = {
 };
 const folder = {
   csvRow: 19,
-  jobDir: "Dirat-SF/19_10-6_American Society for the Prevention of Cruelty to Animals-Salesforce Technical Lead",
+  jobDir: "Hollis-SF/19_10-6_American Society for the Prevention of Cruelty to Animals-Salesforce Technical Lead",
   hasResume: true,
   hasCover: true,
-  resumeName: "Dirat_Resume.pdf",
-  coverName: "Dirat_Cover Letter.pdf"
+  resumeName: "Hollis_Resume.pdf",
+  coverName: "Hollis_Cover Letter.pdf"
 };
 
 test("sheet status helpers", () => {
@@ -49,7 +49,7 @@ test("sheet status helpers", () => {
 
 test("csvRowFromFolderName reads 19_10-6_ prefixes", () => {
   assert.equal(
-    csvRowFromFolderName("Dirat-SF/19_10-6_American Society-Salesforce Technical Lead"),
+    csvRowFromFolderName("Hollis-SF/19_10-6_American Society-Salesforce Technical Lead"),
     19
   );
   assert.equal(csvRowFromListedFolder({ jobDir: folder.jobDir, csvRow: null }), 19);
@@ -133,11 +133,11 @@ test("reconcileQueueWithSheetRows counts only the queue and patches allUsJobs", 
 
 test("formatSheetSyncStatus mentions native host when it is off", () => {
   const msg = formatSheetSyncStatus({
-    sheetName: "Dirat-SF",
+    sheetName: "Hollis-SF",
     counts: { ready: 12, applied: 40, inactive: 3, missing: 2 },
     nativeHost: false
   });
-  assert.match(msg, /^Synced Dirat-SF: 12 ready to apply, 40 applied, 3 inactive, 2 missing folders\./);
+  assert.match(msg, /^Synced Hollis-SF: 12 ready to apply, 40 applied, 3 inactive, 2 missing folders\./);
   assert.match(msg, /Native host is off/);
 });
 
@@ -162,11 +162,11 @@ test("sync sets sheetJobNo for badge without changing csvRow", () => {
   };
   const folderOne = {
     csvRow: 145,
-    jobDir: "Dirat-SF/145_10-15_Dia Software Solutions-Senior Salesforce Developer",
+    jobDir: "Hollis-SF/145_10-15_Dia Software Solutions-Senior Salesforce Developer",
     hasResume: true,
     hasCover: true,
-    resumeName: "Dirat_Resume.pdf",
-    coverName: "Dirat_Cover Letter.pdf"
+    resumeName: "Hollis_Resume.pdf",
+    coverName: "Hollis_Cover Letter.pdf"
   };
   const { queue, counts } = reconcileQueueWithSheetRows({
     queue: [local],

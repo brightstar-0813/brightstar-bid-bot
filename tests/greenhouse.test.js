@@ -145,7 +145,7 @@ test("compensation style detection and formatting", () => {
 
 test("Greenhouse security code extraction from email body", () => {
   const sample = `
-Hi Gusorup,
+Hi D'andre,
 
 Copy and paste this code into the security code field on your application:
 

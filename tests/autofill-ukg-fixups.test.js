@@ -26,11 +26,11 @@ test("UKG hosts", () => {
 });
 
 test("name parts come from the profile, full name split only as fallback", () => {
-  assert.deepEqual(plain(ukgNameParts({ firstName: "Zuzog", lastName: "Labapek" })), {
-    first: "Zuzog",
-    last: "Labapek"
+  assert.deepEqual(plain(ukgNameParts({ firstName: "Jordan", lastName: "Avery" })), {
+    first: "Jordan",
+    last: "Avery"
   });
-  assert.deepEqual(plain(ukgNameParts({ fullName: "Dirat M Smith" })), { first: "Dirat", last: "M Smith" });
+  assert.deepEqual(plain(ukgNameParts({ fullName: "Hollis M Smith" })), { first: "Hollis", last: "M Smith" });
   assert.deepEqual(plain(ukgNameParts({})), { first: "", last: "" });
 });
 
@@ -49,13 +49,13 @@ test("First / Last field detection", () => {
 });
 
 test("full name in a split field is replaced; other values stay", () => {
-  const parts = { first: "Zuzog", last: "Labapek" };
-  assert.equal(ukgNameFixValue("first", "Zuzog Labapek", parts), "Zuzog");
-  assert.equal(ukgNameFixValue("last", " zuzog  labapek ", parts), "Labapek");
-  assert.equal(ukgNameFixValue("first", "", parts), "Zuzog");
-  assert.equal(ukgNameFixValue("first", "Zuzog", parts), null);
+  const parts = { first: "Jordan", last: "Avery" };
+  assert.equal(ukgNameFixValue("first", "Jordan Avery", parts), "Jordan");
+  assert.equal(ukgNameFixValue("last", " jordan  avery ", parts), "Avery");
+  assert.equal(ukgNameFixValue("first", "", parts), "Jordan");
+  assert.equal(ukgNameFixValue("first", "Jordan", parts), null);
   assert.equal(ukgNameFixValue("last", "Someone", parts), null);
-  assert.equal(ukgNameFixValue("last", "Zuzog Labapek", { first: "Zuzog", last: "" }), null);
+  assert.equal(ukgNameFixValue("last", "Jordan Avery", { first: "Jordan", last: "" }), null);
 });
 
 test("truncateAtBoundary keeps a sentence or word boundary", () => {

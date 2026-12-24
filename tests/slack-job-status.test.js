@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildSlackJobStatusText } from "../slack.js";
 import { isHandoffBoard } from "../batch-apply-policy.js";
 
-const base = { csvRow: 12, company: "Acme", jobTitle: "Salesforce Dev", personLabel: "Zuzog Labapek" };
+const base = { csvRow: 12, company: "Acme", jobTitle: "Salesforce Dev", personLabel: "Jordan Avery" };
 
 test("applied message names the site and status", () => {
   const t = buildSlackJobStatusText({ ...base, outcome: "applied", board: "Dice", message: "Submitted by the bot — sheet marked Applied" });

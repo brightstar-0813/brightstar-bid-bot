@@ -5,7 +5,7 @@ import { getAllTemplates, resumeJsonToHtml } from "../templates/index.js";
 import { contactLine, contactRows } from "../templates/shared.js";
 
 const base = {
-  name: "Nuliluz Rumesi Vepuko Gonu",
+  name: "Morgan Blake Quinn Ellison",
   headline: "Senior Salesforce Developer",
   phone: "5550100199",
   email: "jordanaveryexample@gmail.com",

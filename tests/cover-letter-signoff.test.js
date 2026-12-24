@@ -9,25 +9,25 @@ const body = [
 ];
 
 test("drops 'Sincerely, <name>' and the ChatGPT suggestion chips after it (#119)", () => {
-  const paras = [...body, "Sincerely, Zuzog Labapek", "Tailor my opening to Monks Add a concrete architecture outcome"];
-  assert.deepEqual(dropTrailingSignoff(paras, "Zuzog Labapek"), body);
+  const paras = [...body, "Sincerely, Jordan Avery", "Tailor my opening to Monks Add a concrete architecture outcome"];
+  assert.deepEqual(dropTrailingSignoff(paras, "Jordan Avery"), body);
 });
 
 test("drops a bare closing line", () => {
-  assert.deepEqual(dropTrailingSignoff([...body, "Best regards,"], "Zuzog Labapek"), body);
+  assert.deepEqual(dropTrailingSignoff([...body, "Best regards,"], "Jordan Avery"), body);
 });
 
 test("keeps a closing sentence that is part of the body", () => {
-  assert.deepEqual(dropTrailingSignoff(body, "Zuzog Labapek"), body);
+  assert.deepEqual(dropTrailingSignoff(body, "Jordan Avery"), body);
 });
 
 test("keeps 'Sincerely' followed by something that is not the name", () => {
   const paras = [...body, "Sincerely hope to hear from you about next steps soon"];
-  assert.deepEqual(dropTrailingSignoff(paras, "Zuzog Labapek"), paras);
+  assert.deepEqual(dropTrailingSignoff(paras, "Jordan Avery"), paras);
 });
 
 test("first-name-only signature", () => {
-  assert.deepEqual(dropTrailingSignoff([...body, "Regards, Zuzog"], "Zuzog Labapek"), body);
+  assert.deepEqual(dropTrailingSignoff([...body, "Regards, Jordan"], "Jordan Avery"), body);
 });
 
 import { stripWritingBlockFence } from "../cover-letter-harvest.js";

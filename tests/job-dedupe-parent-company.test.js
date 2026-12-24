@@ -44,7 +44,7 @@ test("unrelated names are not pulled into a parent", () => {
   assert.equal(companyNamesMatch("Optimum Healthcare IT", "Optum"), false);
 });
 
-test("Omnicare row is skipped against applied CVS Health history (Dirat #50, 12-03)", () => {
+test("Omnicare row is skipped against applied CVS Health history", () => {
   const { map } = addAppliedCompanies({}, [{ company: "CVS Health", link: "https://cvs.example/job/1" }]);
   const hit = findAppliedCompanyInHistory({ company: "Omnicare" }, map, { linkKey: "https://dayforce.example/637" });
   assert.equal(hit?.name, "CVS Health");

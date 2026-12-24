@@ -2540,7 +2540,7 @@
     const [local, domain = ""] = v.split("@");
     let user = local.replace(/[^A-Za-z0-9]/g, "");
     if (!user) return v;
-    // Too short for the minimum: add the mail domain's name ("zuzog" + "gmail").
+    // Too short for the minimum: add the mail domain's name ("jordan" + "gmail").
     if (min && user.length < min) user += domain.split(".")[0].replace(/[^A-Za-z0-9]/g, "");
     if (max && user.length > max) user = user.slice(0, max);
     return user;
@@ -11198,7 +11198,7 @@
     return String(text || "").replace(/\s+/g, " ").trim();
   }
 
-  /** Resume-like file names in page text ("Zuzog Labapek_Resume.pdf"). */
+  /** Resume-like file names in page text ("Jordan Avery_Resume.pdf"). */
   function fileNamesInText(text) {
     const out = [];
     const re = /([^\n\r\t"<>|\/:*?]{1,160}?\.(?:pdf|docx?|rtf|txt))(?![a-z0-9])/gi;
